@@ -280,3 +280,97 @@ fn a_popover_button_toggles_by_itself() {
     dkey(&mut s, keyboard::key::Named::Escape);
     assert!(s.find("About colors").is_err());
 }
+
+// ---------------------------------------------------------------------------
+// Calendar, date and time
+// ---------------------------------------------------------------------------
+
+use ewe::widget::calendar::{Date, Time};
+
+#[derive(Debug, Clone, PartialEq)]
+enum C {
+    Day(Date),
+    Time(Time),
+}
+
+fn csim<'a>(el: impl Into<Element<'a, C>>) -> Simulator<'a, C, Theme, Renderer> {
+    let _ = sim(text("warm up"));
+    let settings = Settings {
+        fonts: ewe::font::FILES.iter().map(|f| Cow::Borrowed(*f)).collect(),
+        default_font: ewe::font::SANS,
+        ..Settings::default()
+    };
+    Simulator::with_size(settings, Size::new(800.0, 600.0), ewe::focus::scope(el.into()))
+}
+
+fn ckey(s: &mut Simulator<'_, C, Theme, Renderer>, named: keyboard::key::Named) {
+    let _ = s.tap_key(keyboard::Key::Named(named));
+}
+
+const SEP17: Date = jiff::civil::date(2026, 9, 17);
+
+#[test]
+fn a_calendar_selects_a_day_and_pages_months() {
+    let cal = ewe::widget::calendar(Some(SEP17)).today(SEP17).on_select(C::Day);
+    let mut s = csim(cal);
+    assert!(s.find("September 2026").is_ok());
+    s.click("24").unwrap();
+    s.click("Next month").unwrap();
+    assert!(s.find("October 2026").is_ok(), "the arrow pages the month");
+    s.click("Previous month").unwrap();
+    s.click("Previous month").unwrap();
+    assert!(s.find("August 2026").is_ok());
+    assert_eq!(s.into_messages().collect::<Vec<_>>(), vec![C::Day(jiff::civil::date(2026, 9, 24))]);
+}
+
+#[test]
+fn a_calendar_is_a_tab_stop_with_arrow_keys() {
+    use keyboard::key::Named::*;
+    let cal = ewe::widget::calendar(Some(SEP17)).today(SEP17).on_select(C::Day);
+    let mut s = csim(cal);
+    ckey(&mut s, Tab); // focus on the selected day
+    ckey(&mut s, ArrowDown); // a week later
+    ckey(&mut s, ArrowRight); // and a day
+    ckey(&mut s, Enter);
+    ckey(&mut s, PageDown); // into October
+    assert!(s.find("October 2026").is_ok(), "Page Down shows the next month");
+    ckey(&mut s, Enter);
+    assert_eq!(
+        s.into_messages().collect::<Vec<_>>(),
+        vec![C::Day(jiff::civil::date(2026, 9, 25)), C::Day(jiff::civil::date(2026, 10, 25))]
+    );
+}
+
+#[test]
+fn unavailable_days_cannot_be_chosen() {
+    let cal = ewe::widget::calendar(None).today(SEP17).min(SEP17).on_select(C::Day);
+    let mut s = csim(cal);
+    s.click("10").unwrap();
+    s.click("18").unwrap();
+    assert_eq!(s.into_messages().collect::<Vec<_>>(), vec![C::Day(jiff::civil::date(2026, 9, 18))]);
+}
+
+#[test]
+fn a_date_picker_opens_a_calendar_and_closes_on_a_choice() {
+    let picker = ewe::widget::date_picker(Some(SEP17), C::Day).label("Start date").today(SEP17);
+    let mut s = csim(picker);
+    assert!(s.find("September 2026").is_err(), "closed");
+    s.click("17 Sep 2026").expect("the field");
+    let month = s.find("September 2026").expect("the calendar opened");
+    let field = s.find("17 Sep 2026").unwrap();
+    assert!(month.bounds().y > field.bounds().y, "below the field");
+    s.click("21").unwrap();
+    assert!(s.find("September 2026").is_err(), "choosing closes it");
+    assert_eq!(s.into_messages().collect::<Vec<_>>(), vec![C::Day(jiff::civil::date(2026, 9, 21))]);
+}
+
+#[test]
+fn a_time_field_takes_digits_and_arrows() {
+    let field = ewe::widget::time_field(jiff::civil::time(20, 0, 0, 0)).on_change(C::Time);
+    let mut s = csim(field);
+    s.click("20").unwrap(); // the hours segment
+    let _ = s.typewrite("0730");
+    let _ = s.tap_key(keyboard::Key::Named(keyboard::key::Named::ArrowUp)); // minutes 30 → 31
+    let got: Vec<_> = s.into_messages().collect();
+    assert_eq!(got.last(), Some(&C::Time(jiff::civil::time(7, 31, 0, 0))), "{got:?}");
+}
