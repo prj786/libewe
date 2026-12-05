@@ -1,13 +1,23 @@
 [package]
 name = "libewe-gallery"
+description = "ewe Gallery: every libewe component, and ewe-shot, its headless screenshots"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish = false
 
+[lib]
+path = "src/lib.rs"
+
 [[bin]]
 name = "ewe-gallery"
 path = "src/main.rs"
 
+[[bin]]
+name = "ewe-shot"
+path = "src/bin/ewe-shot.rs"
+
 [dependencies]
 libewe = { workspace = true }
+iced_test = "0.14"
+serde_json = { workspace = true }

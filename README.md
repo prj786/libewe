@@ -1,0 +1,51 @@
+# libewe
+
+The ewe toolkit: [iced](https://iced.rs) with ewe's design system, app shell
+and desktop integration. What libcosmic is to COSMIC, libewe is to ewe.
+
+```rust
+use ewe::prelude::*;
+use ewe::app::{App, Core};
+use ewe::widget::{app_shell, button, list, list_row, page, side_nav, toggler};
+
+impl App for Settings {
+    type Message = Message;
+    const ID: &'static str = "ewe-settings";
+    const NAME: &'static str = "ewe Settings";
+    const VERSION: &'static str = env!("CARGO_PKG_VERSION");
+    fn init(core: &Core) -> (Self, Task<Message>) { … }
+    fn update(&mut self, core: &Core, m: Message) -> Task<Message> { … }
+    fn view<'a>(&'a self, core: &'a Core) -> Element<'a, Message> {
+        app_shell(
+            side_nav(&SECTIONS, self.section, Message::Go).brand("ewe Settings").compact(core.compact()),
+            page().title("Displays").push(list([
+                list_row("Night light").tile("moon").trailing(toggler(self.night)).into(),
+            ])),
+        )
+    }
+}
+
+fn main() -> iced::Result { ewe::app::run::<Settings>() }
+```
+
+## What you get
+
+- **The look, live.** Every colour, size, radius, type style and duration comes
+  from the person's `theme-tokens.json` (scheme, accent, look presets, Text
+  size, Increase contrast, Reduce motion). Change it in ewe Settings and every
+  libewe window repaints, like the shell.
+- **The design system's components** as iced widgets, every iced widget drawn
+  with ewe classes.
+- **The app shell**: rail, pane, page, header bar; the rail folds below 720px.
+- **The runtime**: `--version` JSON, one instance per app over D-Bus, the
+  Wayland app id, Geist and Lucide embedded.
+
+## Run
+
+```sh
+cargo run -p libewe-gallery --bin ewe-gallery            # every component
+ICED_TEST_BACKEND=tiny-skia cargo run -p libewe-gallery --bin ewe-shot -- --out target/shots
+```
+
+Licence: MPL-2.0 (to be confirmed by the owner). Fonts: Geist (OFL),
+Lucide (ISC) — see `assets/fonts/`.

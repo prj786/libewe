@@ -1,0 +1,23 @@
+//! The design system's components, as iced widgets drawn with the ewe theme.
+//!
+//! Each module follows one card in `design/system/components/<Name>/README.md`
+//! (anatomy, sizes, states) and its `ewe-*` rules in `bundle.css`. Layout values
+//! come from [`crate::theme::tokens`], paint from the theme classes — no
+//! component carries a raw colour, size or duration.
+//!
+//! The iced building blocks (`column`, `row`, `container`, `scrollable`, …) are
+//! re-exported here so an app needs one import.
+
+pub mod button;
+pub mod list;
+pub mod shell;
+
+pub use button::{ButtonMetrics, ControlSize, Variant, button, icon_button, with_tooltip};
+pub use list::{list, list_row, section_header};
+pub use shell::{NavGroup, NavItem, app_shell, header_bar, mark, nav_order, page, side_nav, window};
+
+pub use iced::widget::{
+    Column, Row, Space, Stack, checkbox, column, combo_box, container, keyed_column, lazy,
+    mouse_area, opaque, pick_list, progress_bar, radio, responsive, row, rule, scrollable, slider,
+    space, stack, text, text_editor, text_input, toggler,
+};

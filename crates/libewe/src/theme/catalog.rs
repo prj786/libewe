@@ -1,0 +1,931 @@
+//! Every iced widget `Catalog`, implemented for the ewe [`Theme`] with ewe classes.
+//!
+//! Values follow `design/system/components/bundle.css` (the `ewe-*` rules) and
+//! the component READMEs; each class names the component it draws. Sizes that
+//! are layout (heights, padding) live in the widget constructors in
+//! `crate::widget`; what is here is paint: fills, outlines, radii, text colour.
+
+use iced::widget::overlay::menu;
+use iced::widget::{
+    button, checkbox, container, markdown, pane_grid, pick_list, progress_bar, qr_code, radio,
+    rule, scrollable, slider, svg, table, text, text_editor, text_input, toggler,
+};
+use iced::{Background, Border, Color, Padding, Shadow, border};
+
+use super::{Theme, bg, color, outline, rounded, shadow};
+use ewe_tokens::Rgba;
+
+/// A boxed style function: the escape hatch every class has.
+pub type StyleFn<'a, S, St> = Box<dyn Fn(&Theme, St) -> S + 'a>;
+
+fn mix_toward(base: Rgba, toward: Rgba, amount: f32) -> Rgba {
+    // The CSS mixes in OKLab; an sRGB mix is close enough at 12–24 % and keeps
+    // this crate free of a colour-science dependency.
+    base.mix(toward, amount)
+}
+
+// ---------------------------------------------------------------------------
+// Button
+// ---------------------------------------------------------------------------
+
+/// What an icon button looks like at rest.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum IconVariant {
+    #[default]
+    Ghost,
+    Secondary,
+    Primary,
+}
+
+/// Button classes: the Button and Icon button components, and every other
+/// pressable surface that is a button underneath (nav items, list rows, menu
+/// items, segments, tabs, cards, links).
+pub enum Button<'a> {
+    /// The one main action (`accent` fill, `on-accent` label).
+    Primary,
+    /// Other actions of equal weight (`surface-raised`, `border-strong`).
+    Secondary,
+    /// Low emphasis: Cancel, toolbar buttons (transparent).
+    Ghost,
+    /// Destructive actions that were confirmed first (`danger` fill).
+    Danger,
+    /// Icon button. `selected` is the toggle-on state; `round` is the media variant.
+    Icon { variant: IconVariant, round: bool, selected: bool },
+    /// A side navigation item.
+    Nav { selected: bool },
+    /// An interactive list row.
+    Row { selected: bool },
+    /// A menu item.
+    MenuItem { danger: bool },
+    /// One segment of a segmented control (`accent` = the accent variant).
+    Segment { selected: bool, accent: bool },
+    /// A tab label (the underline is drawn by the Tabs widget).
+    Tab { selected: bool },
+    /// An interactive card.
+    Card,
+    /// A text link (`quiet` = secondary text, underlined by the widget).
+    Link { quiet: bool },
+    /// A tag chip (`selected` = filter on).
+    Tag { selected: bool },
+    /// No chrome at all: for custom content that only needs a click.
+    Plain,
+    Custom(StyleFn<'a, button::Style, button::Status>),
+}
+
+impl<'a> Button<'a> {
+    pub fn custom(f: impl Fn(&Theme, button::Status) -> button::Style + 'a) -> Self {
+        Button::Custom(Box::new(f))
+    }
+}
+
+impl button::Catalog for Theme {
+    type Class<'a> = Button<'a>;
+
+    fn default<'a>() -> Self::Class<'a> {
+        Button::Secondary
+    }
+
+    fn style(&self, class: &Self::Class<'_>, status: button::Status) -> button::Style {
+        use button::Status::*;
+        let t = self.tokens();
+        let c = &t.color;
+        let s = &t.shape;
+        let bw = s.border_1;
+        let base = |fill: Option<Rgba>, border: Option<Rgba>, text: Rgba, radius: f32| button::Style {
+            background: fill.map(bg),
+            text_color: color(text),
+            border: match border {
+                Some(b) => outline(b, bw, radius),
+                None => rounded(radius),
+            },
+            shadow: Shadow::default(),
+            snap: true,
+        };
+        let disabled_filled =
+            |radius| base(Some(c.surface_raised), Some(c.border_subtle), c.text_disabled, radius);
+        match class {
+            Button::Primary => match status {
+                Disabled => disabled_filled(s.primary),
+                Hovered => base(Some(c.accent_hover), None, c.on_accent, s.primary),
+                Pressed => base(Some(c.accent_pressed), None, c.on_accent, s.primary),
+                Active => base(Some(c.accent), None, c.on_accent, s.primary),
+            },
+            Button::Secondary => match status {
+                Disabled => disabled_filled(s.primary),
+                Hovered => base(Some(c.surface_hover), Some(c.border_strong), c.text_primary, s.primary),
+                Pressed => base(Some(c.surface_pressed), Some(c.border_strong), c.text_primary, s.primary),
+                Active => base(Some(c.surface_raised), Some(c.border_strong), c.text_primary, s.primary),
+            },
+            Button::Ghost => match status {
+                Disabled => base(None, None, c.text_disabled, s.primary),
+                Hovered => base(Some(c.surface_hover), None, c.text_primary, s.primary),
+                Pressed => base(Some(c.surface_pressed), None, c.text_primary, s.primary),
+                Active => base(None, None, c.text_primary, s.primary),
+            },
+            Button::Danger => match status {
+                Disabled => disabled_filled(s.primary),
+                Hovered => base(Some(mix_toward(c.danger, c.text_primary, 0.12)), None, c.on_status, s.primary),
+                Pressed => base(Some(mix_toward(c.danger, c.text_primary, 0.24)), None, c.on_status, s.primary),
+                Active => base(Some(c.danger), None, c.on_status, s.primary),
+            },
+            Button::Icon { variant, round, selected } => {
+                let r = if *round { s.full } else { s.primary };
+                if *selected && status != Disabled {
+                    return base(Some(c.accent_subtle), None, c.accent_text, r);
+                }
+                match (variant, status) {
+                    (IconVariant::Ghost, Disabled) => base(None, None, c.text_disabled, r),
+                    (IconVariant::Ghost, Hovered) => base(Some(c.surface_hover), None, c.text_primary, r),
+                    (IconVariant::Ghost, Pressed) => base(Some(c.surface_pressed), None, c.text_primary, r),
+                    (IconVariant::Ghost, Active) => base(None, None, c.text_secondary, r),
+                    (IconVariant::Secondary, Disabled) => disabled_filled(r),
+                    (IconVariant::Secondary, Hovered) => {
+                        base(Some(c.surface_hover), Some(c.border_strong), c.text_primary, r)
+                    }
+                    (IconVariant::Secondary, Pressed) => {
+                        base(Some(c.surface_pressed), Some(c.border_strong), c.text_primary, r)
+                    }
+                    (IconVariant::Secondary, Active) => {
+                        base(Some(c.surface_raised), Some(c.border_strong), c.text_primary, r)
+                    }
+                    (IconVariant::Primary, Disabled) => disabled_filled(r),
+                    (IconVariant::Primary, Hovered) => base(Some(c.accent_hover), None, c.on_accent, r),
+                    (IconVariant::Primary, Pressed) => base(Some(c.accent_pressed), None, c.on_accent, r),
+                    (IconVariant::Primary, Active) => base(Some(c.accent), None, c.on_accent, r),
+                }
+            }
+            Button::Nav { selected } => match (selected, status) {
+                (_, Disabled) => base(None, None, c.text_disabled, s.secondary),
+                (true, _) => base(Some(c.accent_subtle), None, c.text_primary, s.secondary),
+                (false, Hovered) => base(Some(c.surface_hover), None, c.text_primary, s.secondary),
+                (false, Pressed) => base(Some(c.surface_pressed), None, c.text_primary, s.secondary),
+                (false, Active) => base(None, None, c.text_secondary, s.secondary),
+            },
+            Button::Row { selected } => match (selected, status) {
+                (_, Disabled) => base(None, None, c.text_disabled, s.secondary),
+                (true, _) => base(Some(c.accent_subtle), None, c.text_primary, s.secondary),
+                (false, Hovered) => base(Some(c.surface_hover), None, c.text_primary, s.secondary),
+                (false, Pressed) => base(Some(c.surface_pressed), None, c.text_primary, s.secondary),
+                (false, Active) => base(None, None, c.text_primary, s.secondary),
+            },
+            Button::MenuItem { danger } => match (danger, status) {
+                (_, Disabled) => base(None, None, c.text_disabled, s.secondary),
+                (true, Hovered | Pressed) => base(Some(c.danger_subtle), None, c.danger, s.secondary),
+                (true, Active) => base(None, None, c.danger, s.secondary),
+                (false, Hovered) => base(Some(c.surface_hover), None, c.text_primary, s.secondary),
+                (false, Pressed) => base(Some(c.surface_pressed), None, c.text_primary, s.secondary),
+                (false, Active) => base(None, None, c.text_primary, s.secondary),
+            },
+            Button::Segment { selected, accent } => match (selected, accent, status) {
+                (_, _, Disabled) => base(None, None, c.text_disabled, s.secondary),
+                (true, true, _) => base(Some(c.accent), None, c.on_accent, s.secondary),
+                (true, false, _) => button::Style {
+                    shadow: shadow(t.shadow.sm),
+                    ..base(Some(c.surface_selected), Some(c.border_subtle), c.text_primary, s.secondary)
+                },
+                (false, _, Hovered | Pressed) => base(None, None, c.text_primary, s.secondary),
+                (false, _, Active) => base(None, None, c.text_secondary, s.secondary),
+            },
+            Button::Tab { selected } => match (selected, status) {
+                (_, Disabled) => base(None, None, c.text_disabled, s.slight),
+                (true, _) | (false, Hovered | Pressed) => base(None, None, c.text_primary, s.slight),
+                (false, Active) => base(None, None, c.text_secondary, s.slight),
+            },
+            Button::Card => match status {
+                Hovered => base(Some(c.surface_hover), Some(c.border_subtle), c.text_primary, s.rounded),
+                Pressed => base(Some(c.surface_pressed), Some(c.border_subtle), c.text_primary, s.rounded),
+                Disabled => base(Some(c.surface_raised), Some(c.border_subtle), c.text_disabled, s.rounded),
+                Active => base(Some(c.surface_raised), Some(c.border_subtle), c.text_primary, s.rounded),
+            },
+            Button::Link { quiet } => {
+                let text = match (quiet, status) {
+                    (_, Disabled) => c.text_disabled,
+                    (true, Hovered | Pressed) => c.text_primary,
+                    (true, Active) => c.text_secondary,
+                    (false, Hovered | Pressed) => c.accent_hover,
+                    (false, Active) => c.accent_text,
+                };
+                base(None, None, text, s.border_2)
+            }
+            Button::Tag { selected } => match (selected, status) {
+                (_, Disabled) => base(None, Some(c.border_subtle), c.text_disabled, s.full),
+                (true, _) => base(Some(c.accent_subtle), Some(c.accent_text), c.accent_text, s.full),
+                (false, Hovered) => base(Some(c.surface_hover), Some(c.border_strong), c.text_primary, s.full),
+                (false, Pressed) => base(Some(c.surface_pressed), Some(c.border_strong), c.text_primary, s.full),
+                (false, Active) => base(None, Some(c.border_strong), c.text_secondary, s.full),
+            },
+            Button::Plain => button::Style {
+                background: None,
+                text_color: color(c.text_primary),
+                border: Border::default(),
+                shadow: Shadow::default(),
+                snap: true,
+            },
+            Button::Custom(f) => f(self, status),
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Container
+// ---------------------------------------------------------------------------
+
+/// A status tone: badges, alerts, toasts, icon tints.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Tone {
+    #[default]
+    Neutral,
+    Accent,
+    Success,
+    Warning,
+    Danger,
+    Info,
+}
+
+impl Tone {
+    /// The strong colour of the tone (text, icon).
+    pub fn strong(self, c: &ewe_tokens::Colors) -> Rgba {
+        match self {
+            Tone::Neutral => c.text_secondary,
+            Tone::Accent => c.accent_text,
+            Tone::Success => c.success,
+            Tone::Warning => c.warning,
+            Tone::Danger => c.danger,
+            Tone::Info => c.info,
+        }
+    }
+    /// The subtle wash of the tone (badge and alert fills).
+    pub fn subtle(self, c: &ewe_tokens::Colors) -> Rgba {
+        match self {
+            Tone::Neutral => c.surface_hover,
+            Tone::Accent => c.accent_subtle,
+            Tone::Success => c.success_subtle,
+            Tone::Warning => c.warning_subtle,
+            Tone::Danger => c.danger_subtle,
+            Tone::Info => c.info_subtle,
+        }
+    }
+    /// The solid fill of the tone and the text that goes on it.
+    pub fn solid(self, c: &ewe_tokens::Colors) -> (Rgba, Rgba) {
+        match self {
+            Tone::Neutral => (c.text_muted, c.surface_base),
+            Tone::Accent => (c.accent, c.on_accent),
+            Tone::Success => (c.success, c.on_status),
+            Tone::Warning => (c.warning, c.on_status),
+            Tone::Danger => (c.danger, c.on_status),
+            Tone::Info => (c.info, c.on_status),
+        }
+    }
+}
+
+/// Container classes: every surface of the design system.
+pub enum Container<'a> {
+    /// Nothing drawn (the default).
+    Transparent,
+    /// The window ground: `surface-base`, `text-primary`.
+    Window,
+    /// The app shell's content pane: `surface-raised`, `border-subtle`, `rounded`.
+    Pane,
+    /// A list well (List rows inside), in a pane: `surface-overlay`.
+    List,
+    /// A list well on the window ground (not in a pane): `surface-raised`.
+    ListRaised,
+    /// A card.
+    Card,
+    /// A sunken well (code, previews).
+    Sunken,
+    /// Menus and dropdowns: `surface-overlay`, `rounded`, `shadow-float`.
+    Menu,
+    /// Popovers and sheets: `surface-raised`, `rounded`, `shadow-float`.
+    Popover,
+    /// A dialog (the popover surface; named for intent).
+    Dialog,
+    /// A tooltip: `surface-overlay`, `slight` radius, `shadow-sm`.
+    Tooltip,
+    /// A toast: `surface-overlay`, `rounded`, `shadow-float`.
+    Toast,
+    /// The dimming behind a modal.
+    Scrim,
+    /// An inline alert in a tone (neutral = raised with a subtle outline).
+    Alert(Tone),
+    /// A badge: subtle wash, or solid when `solid`.
+    Badge { tone: Tone, solid: bool },
+    /// A keyboard key cap.
+    Kbd,
+    /// An icon tile (list row lead, card icon): `surface-hover` or the accent wash.
+    Tile { accent: bool },
+    /// A round icon disc (empty state, dialog icon) in a tone.
+    Disc(Tone),
+    /// A header bar (app variant): `surface-base`; the line below is a divider.
+    Header,
+    /// The track of a progress bar or slider drawn by hand.
+    Track,
+    /// A filled area in an arbitrary role colour (swatches, previews).
+    Fill(Rgba),
+    Custom(Box<dyn Fn(&Theme) -> container::Style + 'a>),
+}
+
+impl<'a> Container<'a> {
+    pub fn custom(f: impl Fn(&Theme) -> container::Style + 'a) -> Self {
+        Container::Custom(Box::new(f))
+    }
+}
+
+impl container::Catalog for Theme {
+    type Class<'a> = Container<'a>;
+
+    fn default<'a>() -> Self::Class<'a> {
+        Container::Transparent
+    }
+
+    fn style(&self, class: &Self::Class<'_>) -> container::Style {
+        let t = self.tokens();
+        let c = &t.color;
+        let s = &t.shape;
+        let bw = s.border_1;
+        let surf = |fill: Rgba, line: Option<Rgba>, radius: f32, sh: Shadow| container::Style {
+            text_color: Some(color(c.text_primary)),
+            background: Some(bg(fill)),
+            border: match line {
+                Some(l) => outline(l, bw, radius),
+                None => rounded(radius),
+            },
+            shadow: sh,
+            snap: true,
+        };
+        let none = Shadow::default();
+        match class {
+            Container::Transparent => container::Style::default(),
+            Container::Window => surf(c.surface_base, None, 0.0, none),
+            Container::Pane => surf(c.surface_raised, Some(c.border_subtle), s.rounded, none),
+            Container::List => surf(c.surface_overlay, Some(c.border_subtle), s.rounded, none),
+            Container::ListRaised => surf(c.surface_raised, Some(c.border_subtle), s.rounded, none),
+            Container::Card => surf(c.surface_raised, Some(c.border_subtle), s.rounded, none),
+            Container::Sunken => surf(c.surface_sunken, Some(c.border_subtle), s.primary, none),
+            Container::Menu => surf(c.surface_overlay, Some(c.border_subtle), s.rounded, shadow(t.shadow.float)),
+            Container::Popover | Container::Dialog => {
+                surf(c.surface_raised, Some(c.border_subtle), s.rounded, shadow(t.shadow.float))
+            }
+            Container::Tooltip => surf(c.surface_overlay, Some(c.border_subtle), s.slight, shadow(t.shadow.sm)),
+            Container::Toast => surf(c.surface_overlay, Some(c.border_subtle), s.rounded, shadow(t.shadow.float)),
+            Container::Scrim => container::Style { background: Some(bg(c.scrim)), ..container::Style::default() },
+            Container::Alert(Tone::Neutral) => surf(c.surface_raised, Some(c.border_subtle), s.primary, none),
+            Container::Alert(tone) => surf(tone.subtle(c), None, s.primary, none),
+            Container::Badge { tone, solid } => {
+                let (fill, text) = if *solid { tone.solid(c) } else { (tone.subtle(c), tone.strong(c)) };
+                container::Style { text_color: Some(color(text)), ..surf(fill, None, s.full, none) }
+            }
+            Container::Kbd => container::Style {
+                text_color: Some(color(c.text_secondary)),
+                ..surf(c.surface_raised, Some(c.border_strong), s.slight, none)
+            },
+            Container::Tile { accent: false } => surf(c.surface_hover, None, s.primary, none),
+            Container::Tile { accent: true } => container::Style {
+                text_color: Some(color(c.accent_text)),
+                ..surf(c.accent_subtle, None, s.primary, none)
+            },
+            Container::Disc(tone) => {
+                let (fill, text) = match tone {
+                    Tone::Neutral => (c.surface_hover, c.text_secondary),
+                    t => (t.subtle(c), t.strong(c)),
+                };
+                container::Style { text_color: Some(color(text)), ..surf(fill, None, s.full, none) }
+            }
+            Container::Header => surf(c.surface_base, None, 0.0, none),
+            Container::Track => surf(c.surface_hover, None, s.full, none),
+            Container::Fill(fill) => surf(*fill, None, s.primary, none),
+            Container::Custom(f) => f(self),
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Text
+// ---------------------------------------------------------------------------
+
+/// Text colour roles. `Inherit` takes the colour of the surrounding container
+/// or button (so a label inside a primary button is `on-accent`).
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub enum Text {
+    #[default]
+    Inherit,
+    Primary,
+    Secondary,
+    Muted,
+    Disabled,
+    /// `accent-text`: links, selected icons, matches.
+    Accent,
+    OnAccent,
+    Tone(Tone),
+    /// Any role, by value (swatch labels and the like).
+    Role(Rgba),
+}
+
+impl text::Catalog for Theme {
+    type Class<'a> = Text;
+
+    fn default<'a>() -> Self::Class<'a> {
+        Text::Inherit
+    }
+
+    fn style(&self, class: &Self::Class<'_>) -> text::Style {
+        let c = self.colors();
+        let pick = match class {
+            Text::Inherit => return text::Style { color: None },
+            Text::Primary => c.text_primary,
+            Text::Secondary => c.text_secondary,
+            Text::Muted => c.text_muted,
+            Text::Disabled => c.text_disabled,
+            Text::Accent => c.accent_text,
+            Text::OnAccent => c.on_accent,
+            Text::Tone(tone) => tone.strong(c),
+            Text::Role(r) => *r,
+        };
+        text::Style { color: Some(color(pick)) }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Text input and text editor
+// ---------------------------------------------------------------------------
+
+/// Text field classes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum TextField {
+    #[default]
+    Default,
+    /// Validation failed: `danger` outline.
+    Error,
+    /// Read-only: transparent with a subtle outline.
+    ReadOnly,
+    /// Borderless, for fields drawn inside another frame (a menu's search row).
+    Bare,
+}
+
+struct FieldPaint {
+    background: Background,
+    border: Border,
+    value: Rgba,
+    placeholder: Rgba,
+    selection: Rgba,
+}
+
+fn field_paint(t: &Theme, class: TextField, hovered: bool, focused: bool, disabled: bool) -> FieldPaint {
+    let tk = t.tokens();
+    let c = &tk.color;
+    let s = &tk.shape;
+    let (fill, line, value) = if disabled {
+        (Some(c.surface_raised), Some(c.border_subtle), c.text_disabled)
+    } else {
+        let line = match class {
+            TextField::Bare => None,
+            _ if focused => Some(c.focus_ring),
+            TextField::Error => Some(c.danger),
+            TextField::ReadOnly => Some(c.border_subtle),
+            TextField::Default if hovered => Some(c.text_muted),
+            TextField::Default => Some(c.border_strong),
+        };
+        let fill = match class {
+            TextField::ReadOnly | TextField::Bare => None,
+            _ => Some(c.surface_sunken),
+        };
+        (fill, line, c.text_primary)
+    };
+    FieldPaint {
+        background: fill.map(bg).unwrap_or(Background::Color(Color::TRANSPARENT)),
+        border: match line {
+            Some(l) => outline(l, s.field_border_width, s.primary),
+            None => rounded(s.primary),
+        },
+        value,
+        placeholder: if disabled { c.text_disabled } else { c.text_muted },
+        selection: c.accent_subtle,
+    }
+}
+
+impl text_input::Catalog for Theme {
+    type Class<'a> = TextField;
+
+    fn default<'a>() -> Self::Class<'a> {
+        TextField::Default
+    }
+
+    fn style(&self, class: &Self::Class<'_>, status: text_input::Status) -> text_input::Style {
+        use text_input::Status::*;
+        let (hovered, focused, disabled) = match status {
+            Active => (false, false, false),
+            Hovered => (true, false, false),
+            Focused { is_hovered } => (is_hovered, true, false),
+            Disabled => (false, false, true),
+        };
+        let p = field_paint(self, *class, hovered, focused, disabled);
+        text_input::Style {
+            background: p.background,
+            border: p.border,
+            icon: color(p.placeholder),
+            placeholder: color(p.placeholder),
+            value: color(p.value),
+            selection: color(p.selection),
+        }
+    }
+}
+
+impl text_editor::Catalog for Theme {
+    type Class<'a> = TextField;
+
+    fn default<'a>() -> Self::Class<'a> {
+        TextField::Default
+    }
+
+    fn style(&self, class: &Self::Class<'_>, status: text_editor::Status) -> text_editor::Style {
+        use text_editor::Status::*;
+        let (hovered, focused, disabled) = match status {
+            Active => (false, false, false),
+            Hovered => (true, false, false),
+            Focused { is_hovered } => (is_hovered, true, false),
+            Disabled => (false, false, true),
+        };
+        let p = field_paint(self, *class, hovered, focused, disabled);
+        text_editor::Style {
+            background: p.background,
+            border: p.border,
+            placeholder: color(p.placeholder),
+            value: color(p.value),
+            selection: color(p.selection),
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Checkbox, radio, switch
+// ---------------------------------------------------------------------------
+
+/// Checkbox classes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Checkbox {
+    #[default]
+    Default,
+    Error,
+}
+
+impl checkbox::Catalog for Theme {
+    type Class<'a> = Checkbox;
+
+    fn default<'a>() -> Self::Class<'a> {
+        Checkbox::Default
+    }
+
+    fn style(&self, class: &Self::Class<'_>, status: checkbox::Status) -> checkbox::Style {
+        use checkbox::Status::*;
+        let t = self.tokens();
+        let c = &t.color;
+        let (fill, line, label) = match status {
+            Disabled { .. } => (c.surface_raised, c.border_subtle, c.text_disabled),
+            Active { is_checked: true } => (c.accent, c.accent, c.text_primary),
+            Hovered { is_checked: true } => (c.accent_hover, c.accent_hover, c.text_primary),
+            Active { is_checked: false } => (c.surface_sunken, c.border_strong, c.text_primary),
+            Hovered { is_checked: false } => (c.surface_sunken, c.text_secondary, c.text_primary),
+        };
+        let disabled = matches!(status, Disabled { .. });
+        let line = if *class == Checkbox::Error && !disabled { c.danger } else { line };
+        checkbox::Style {
+            background: bg(fill),
+            icon_color: color(if disabled { c.text_disabled } else { c.on_accent }),
+            border: outline(line, t.shape.border_1, t.shape.slight),
+            text_color: Some(color(label)),
+        }
+    }
+}
+
+impl radio::Catalog for Theme {
+    type Class<'a> = ();
+
+    fn default<'a>() -> Self::Class<'a> {}
+
+    fn style(&self, _class: &Self::Class<'_>, status: radio::Status) -> radio::Style {
+        use radio::Status::*;
+        let t = self.tokens();
+        let c = &t.color;
+        let (fill, line) = match status {
+            Active { is_selected: true } => (c.accent, c.accent),
+            Hovered { is_selected: true } => (c.accent_hover, c.accent_hover),
+            Active { is_selected: false } => (c.surface_sunken, c.border_strong),
+            Hovered { is_selected: false } => (c.surface_sunken, c.text_secondary),
+        };
+        radio::Style {
+            background: bg(fill),
+            dot_color: color(c.on_accent),
+            border_width: t.shape.border_1,
+            border_color: color(line),
+            text_color: Some(color(c.text_primary)),
+        }
+    }
+}
+
+impl toggler::Catalog for Theme {
+    type Class<'a> = ();
+
+    fn default<'a>() -> Self::Class<'a> {}
+
+    fn style(&self, _class: &Self::Class<'_>, status: toggler::Status) -> toggler::Style {
+        use toggler::Status::*;
+        let t = self.tokens();
+        let c = &t.color;
+        let (track, line, thumb) = match status {
+            Disabled { .. } => (c.surface_raised, c.border_subtle, c.text_disabled),
+            Active { is_toggled: true } => (c.accent, c.accent, c.on_accent),
+            Hovered { is_toggled: true } => (c.accent_hover, c.accent_hover, c.on_accent),
+            Active { is_toggled: false } => (c.surface_sunken, c.border_strong, c.text_secondary),
+            Hovered { is_toggled: false } => (c.surface_sunken, c.text_secondary, c.text_secondary),
+        };
+        toggler::Style {
+            background: bg(track),
+            background_border_width: t.shape.border_1,
+            background_border_color: color(line),
+            foreground: bg(thumb),
+            foreground_border_width: 0.0,
+            foreground_border_color: Color::TRANSPARENT,
+            text_color: Some(color(c.text_primary)),
+            border_radius: None,
+            // a 12px thumb (icon-xs) in an 18px track (line-height-md)
+            padding_ratio: ((t.size.line_md - t.size.icon_xs) / 2.0 / t.size.line_md).max(0.0),
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Slider, progress bar, rule
+// ---------------------------------------------------------------------------
+
+impl slider::Catalog for Theme {
+    type Class<'a> = ();
+
+    fn default<'a>() -> Self::Class<'a> {}
+
+    fn style(&self, _class: &Self::Class<'_>, status: slider::Status) -> slider::Style {
+        let t = self.tokens();
+        let c = &t.color;
+        let fill = match status {
+            slider::Status::Active => c.accent,
+            slider::Status::Hovered | slider::Status::Dragged => c.accent_hover,
+        };
+        slider::Style {
+            rail: slider::Rail {
+                backgrounds: (bg(fill), bg(c.surface_hover)),
+                width: t.size.space_xs,
+                border: rounded(t.shape.full),
+            },
+            handle: slider::Handle {
+                shape: slider::HandleShape::Circle { radius: t.size.icon_xs / 2.0 },
+                background: bg(c.text_primary),
+                border_width: 0.0,
+                border_color: Color::TRANSPARENT,
+            },
+        }
+    }
+}
+
+/// Progress bar fills.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Progress {
+    #[default]
+    Accent,
+    Success,
+    Danger,
+    Neutral,
+}
+
+impl progress_bar::Catalog for Theme {
+    type Class<'a> = Progress;
+
+    fn default<'a>() -> Self::Class<'a> {
+        Progress::Accent
+    }
+
+    fn style(&self, class: &Self::Class<'_>) -> progress_bar::Style {
+        let t = self.tokens();
+        let c = &t.color;
+        let fill = match class {
+            Progress::Accent => c.accent,
+            Progress::Success => c.success,
+            Progress::Danger => c.danger,
+            Progress::Neutral => c.text_secondary,
+        };
+        progress_bar::Style { background: bg(c.surface_hover), bar: bg(fill), border: rounded(t.shape.full) }
+    }
+}
+
+/// Divider classes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Divider {
+    #[default]
+    Subtle,
+    Strong,
+}
+
+impl rule::Catalog for Theme {
+    type Class<'a> = Divider;
+
+    fn default<'a>() -> Self::Class<'a> {
+        Divider::Subtle
+    }
+
+    fn style(&self, class: &Self::Class<'_>) -> rule::Style {
+        let c = self.colors();
+        rule::Style {
+            color: color(match class {
+                Divider::Subtle => c.border_subtle,
+                Divider::Strong => c.border_strong,
+            }),
+            radius: border::Radius::default(),
+            fill_mode: rule::FillMode::Full,
+            snap: true,
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Scrollable
+// ---------------------------------------------------------------------------
+
+impl scrollable::Catalog for Theme {
+    type Class<'a> = ();
+
+    fn default<'a>() -> Self::Class<'a> {}
+
+    fn style(&self, _class: &Self::Class<'_>, status: scrollable::Status) -> scrollable::Style {
+        let t = self.tokens();
+        let c = &t.color;
+        // `.ewe-scrollbar__thumb`: border-strong at 60 %; full strength while used.
+        let (v_on, h_on) = match status {
+            scrollable::Status::Active { .. } => (false, false),
+            scrollable::Status::Hovered {
+                is_vertical_scrollbar_hovered, is_horizontal_scrollbar_hovered, ..
+            } => (is_vertical_scrollbar_hovered, is_horizontal_scrollbar_hovered),
+            scrollable::Status::Dragged {
+                is_vertical_scrollbar_dragged, is_horizontal_scrollbar_dragged, ..
+            } => (is_vertical_scrollbar_dragged, is_horizontal_scrollbar_dragged),
+        };
+        let thumb = |on: bool| if on { c.border_strong } else { c.border_strong.with_alpha(c.border_strong.a * 0.6) };
+        let rail = |on: bool| scrollable::Rail {
+            background: None,
+            border: rounded(t.shape.full),
+            scroller: scrollable::Scroller { background: bg(thumb(on)), border: rounded(t.shape.full) },
+        };
+        scrollable::Style {
+            container: container::Style::default(),
+            vertical_rail: rail(v_on),
+            horizontal_rail: rail(h_on),
+            gap: None,
+            auto_scroll: scrollable::AutoScroll {
+                background: bg(c.surface_overlay),
+                border: outline(c.border_subtle, t.shape.border_1, t.shape.full),
+                shadow: shadow(t.shadow.sm),
+                icon: color(c.text_secondary),
+            },
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Select (pick list), menu, combo box
+// ---------------------------------------------------------------------------
+
+impl menu::Catalog for Theme {
+    type Class<'a> = ();
+
+    fn default<'a>() -> <Self as menu::Catalog>::Class<'a> {}
+
+    fn style(&self, _class: &<Self as menu::Catalog>::Class<'_>) -> menu::Style {
+        let t = self.tokens();
+        let c = &t.color;
+        menu::Style {
+            background: bg(c.surface_overlay),
+            border: outline(c.border_subtle, t.shape.border_1, t.shape.rounded),
+            text_color: color(c.text_primary),
+            selected_text_color: color(c.text_primary),
+            selected_background: bg(c.surface_hover),
+            shadow: shadow(t.shadow.float),
+        }
+    }
+}
+
+impl pick_list::Catalog for Theme {
+    type Class<'a> = ();
+
+    fn default<'a>() -> <Self as pick_list::Catalog>::Class<'a> {}
+
+    fn style(&self, _class: &<Self as pick_list::Catalog>::Class<'_>, status: pick_list::Status) -> pick_list::Style {
+        let t = self.tokens();
+        let c = &t.color;
+        let line = match status {
+            pick_list::Status::Active => c.border_strong,
+            pick_list::Status::Hovered => c.text_muted,
+            pick_list::Status::Opened { .. } => c.focus_ring,
+        };
+        pick_list::Style {
+            text_color: color(c.text_primary),
+            placeholder_color: color(c.text_muted),
+            handle_color: color(c.text_secondary),
+            background: bg(c.surface_sunken),
+            border: outline(line, t.shape.field_border_width, t.shape.primary),
+        }
+    }
+}
+
+impl iced::widget::combo_box::Catalog for Theme {}
+
+// ---------------------------------------------------------------------------
+// Svg, QR code, table, pane grid, markdown
+// ---------------------------------------------------------------------------
+
+/// Svg tints. `Original` keeps the file's colours (logos, illustrations).
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub enum Svg {
+    #[default]
+    Original,
+    /// Tint with a text role (line icons drawn as SVG).
+    Tint(Text),
+}
+
+impl svg::Catalog for Theme {
+    type Class<'a> = Svg;
+
+    fn default<'a>() -> Self::Class<'a> {
+        Svg::Original
+    }
+
+    fn style(&self, class: &Self::Class<'_>, _status: svg::Status) -> svg::Style {
+        match class {
+            Svg::Original => svg::Style { color: None },
+            Svg::Tint(text) => svg::Style { color: <Theme as text::Catalog>::style(self, text).color },
+        }
+    }
+}
+
+impl qr_code::Catalog for Theme {
+    type Class<'a> = ();
+
+    fn default<'a>() -> Self::Class<'a> {}
+
+    fn style(&self, _class: &Self::Class<'_>) -> qr_code::Style {
+        // Dark on light in every scheme: cameras read it best.
+        let c = self.colors();
+        qr_code::Style { cell: color(c.black), background: color(c.neutral_0) }
+    }
+}
+
+impl table::Catalog for Theme {
+    type Class<'a> = ();
+
+    fn default<'a>() -> Self::Class<'a> {}
+
+    fn style(&self, _class: &Self::Class<'_>) -> table::Style {
+        let c = self.colors();
+        table::Style { separator_x: bg(c.border_subtle), separator_y: bg(c.border_subtle) }
+    }
+}
+
+impl pane_grid::Catalog for Theme {
+    type Class<'a> = ();
+
+    fn default<'a>() -> <Self as pane_grid::Catalog>::Class<'a> {}
+
+    fn style(&self, _class: &<Self as pane_grid::Catalog>::Class<'_>) -> pane_grid::Style {
+        let t = self.tokens();
+        let c = &t.color;
+        pane_grid::Style {
+            hovered_region: pane_grid::Highlight {
+                background: bg(c.accent_subtle.with_alpha(0.5)),
+                border: outline(c.accent, t.shape.border_2, t.shape.rounded),
+            },
+            picked_split: pane_grid::Line { color: color(c.accent), width: t.shape.border_2 },
+            hovered_split: pane_grid::Line { color: color(c.accent_hover), width: t.shape.border_2 },
+        }
+    }
+}
+
+impl markdown::Catalog for Theme {
+    fn code_block<'a>() -> <Self as container::Catalog>::Class<'a> {
+        Container::Sunken
+    }
+}
+
+/// The markdown style for a theme: Geist body, Geist Mono code, `accent-text`
+/// links, sunken inline code.
+pub fn markdown_style(theme: &Theme) -> markdown::Style {
+    let t = theme.tokens();
+    let c = &t.color;
+    markdown::Style {
+        font: crate::font::SANS,
+        inline_code_highlight: markdown::Highlight {
+            background: bg(c.surface_sunken),
+            border: outline(c.border_subtle, t.shape.border_1, t.shape.slight),
+        },
+        inline_code_padding: Padding::from([0.0, t.size.space_xxs]),
+        inline_code_color: color(c.text_primary),
+        inline_code_font: crate::font::MONO,
+        code_block_font: crate::font::MONO,
+        link_color: color(c.accent_text),
+    }
+}

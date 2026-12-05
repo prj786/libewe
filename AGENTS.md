@@ -1,0 +1,81 @@
+# AGENTS.md — libewe
+
+libewe is ewe's UI toolkit: upstream **iced 0.14** (crates.io, MIT) with ewe's
+design system, app shell and desktop integration — what libcosmic is to
+COSMIC (RFC-014 in `ewe/docs/`). ewe apps will be rebuilt on it.
+
+Read the workspace `../AGENTS.md` first (the ewe house rules). This file adds
+what is specific to this repo.
+
+## Layout
+
+| path | what |
+|---|---|
+| `crates/ewe-tokens/` | the v3 design tokens, typed; reads + watches `~/.config/quickshell/theme-tokens.json`; no UI toolkit |
+| `crates/libewe/` (lib `ewe`) | the toolkit: `theme` (Theme + every iced Catalog), `font`, `icon`, `typography`, `widget/*` (components), `app` (runtime) |
+| `examples/gallery/` | `ewe-gallery` (every component, a real app) and `ewe-shot` (headless PNGs) |
+| `assets/fonts/` | Geist/Geist Mono static instances + Lucide.ttf (generated, see `tools/`) |
+| `tools/` | `gen-defaults.sh` (built-in schemes from the real `ewe-theme`), `gen-lucide.py`, `font-instance.py` |
+
+## The design system is the spec
+
+The source of truth for every look is ewe's design system v3. A current copy:
+`/home/scubba/Projects/ewe/.wt/ewe-libewe/design/system/` (an `origin/main`
+worktree of `prj786/ewe`; the main `ewe/` checkout may lag).
+
+- `components/<Name>/README.md` — anatomy, sizes, states, behaviour, "What a build provides".
+- `components/bundle.css` — the `ewe-*` rules: exact values, all in tokens.
+- `view/<Name>.html` — the visual reference.
+- `tokens.json`, `guidelines/40-implementation.md` — every token and its use.
+
+When you need a value, look it up; never guess it. If a spec is silent, say
+so in your report and pick the closest documented pattern.
+
+## Rules
+
+1. **Tokens only.** No raw colour, size or duration in a component. Paint
+   comes from a theme class (`crate::theme::{Button, Container, Text, …}` —
+   add a variant in `theme/catalog.rs` if a component needs a new paint);
+   layout comes from `crate::theme::tokens()` (`t.size.control_md`,
+   `t.shape.primary`, `t.motion.base()` …). Arithmetic on tokens is fine
+   (`s.space_s + s.space_xs`), literals are not (exception: 0, 1.0 factors,
+   and fixed layout constants a card states in px, like the 720px measure).
+2. **One component, one card.** Name the card in the module doc. Builders
+   follow the existing pattern: a struct with chained setters + `impl From<X>
+   for Element`. Match the card's "What a build provides" list.
+3. **Both schemes, always.** Every component must read in Ewe Dark and Ewe
+   Light. Components never branch on the scheme or mode — they read roles.
+4. **No overshoot, no bounce.** Motion uses `t.motion.{fast,base,slow}()` and
+   `ewe_tokens::Easing` (OutCubic / InOutCubic); Reduce motion makes them zero.
+5. **Writing:** US English, sentence case, verbs on buttons
+   (`design/system/guidelines/30-writing.md`).
+6. Every CLI prints one JSON object and exits 0 (`ewe-shot` does).
+
+## Verify before you report
+
+```sh
+cargo build --workspace
+cargo test --workspace
+cargo clippy --workspace
+ICED_TEST_BACKEND=tiny-skia cargo run -q -p libewe-gallery --bin ewe-shot -- --out target/shots <page-slug>…
+```
+
+Then **look at the PNGs** (`target/shots/<page>-{dark,light}-tiny-skia.png`)
+and compare with `view/<Name>.html` and the card. Overlays (tooltips, menus,
+popovers) need a pointer and do not appear in static shots — test their
+layout logic with `iced_test::Simulator` (`click`, `point_at`) instead.
+
+## iced 0.14 facts that bite
+
+- No min-height: put a zero-width `space().height(h)` strut in a row (see `widget/list.rs`).
+- No text ellipsis and no letter spacing (tracking) in text.
+- Only `text_input` / `text_editor` take keyboard focus; buttons, togglers,
+  checkboxes do not (libewe's `focus` layer adds it — in progress).
+- `Font::with_name` needs a `&'static str`; the embedded faces are "Geist",
+  "Geist Mono", "lucide".
+- cosmic-text maps "sans-serif" to Open Sans: the runtime sets Geist as the
+  default font explicitly; never rely on generic families.
+- Hyprland draws no title bars (it answers server-side and draws only
+  borders): apps draw their own header (`widget::shell::header_bar`).
+- The bundled Lucide font mixes old and new names; `icon::codepoint` resolves
+  both through `ALIASES`. A missing name draws `circle-help` and logs in debug.

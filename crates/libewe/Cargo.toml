@@ -15,3 +15,5 @@ ewe-tokens = { workspace = true }
 iced = { workspace = true, features = ["wgpu", "tiny-skia", "wayland", "x11", "crisp", "thread-pool", "tokio", "advanced", "svg", "image", "canvas", "lazy", "markdown", "qr_code"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
+tokio = { version = "1", features = ["sync"] }
+zbus = "5"
