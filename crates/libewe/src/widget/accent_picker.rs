@@ -175,7 +175,7 @@ impl<'a, Message: Clone + 'a> From<AccentPicker<'a, Message>> for Element<'a, Me
                 .on_press(custom.clone())
                 .class(BtnClass::custom(ring_style(selected)));
             let f = focusable(b).on_activate(custom).ring(Ring::Outside).radius(t.shape.full);
-            items = items.push(tooltip(f, if selected { p.value.to_hex() } else { "Custom color".to_string() }));
+            items = items.push(tooltip(f, if selected { p.value.to_hex() } else { crate::tr!("libewe-custom-color") }));
         }
         focus::group(items.wrap())
             .axis(Axis::Horizontal)

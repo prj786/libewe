@@ -169,7 +169,7 @@ impl<'a, Message: 'a> From<Field<'a, Message>> for Element<'a, Message> {
                 .align_y(Alignment::End);
             if p.optional {
                 head = head.push(space().width(Length::Fill));
-                head = head.push(styled(Type::LabelItalic, "Optional").class(TextClass::Muted));
+                head = head.push(styled(Type::LabelItalic, crate::tr!("libewe-optional")).class(TextClass::Muted));
             }
             col = col.push(head);
         }

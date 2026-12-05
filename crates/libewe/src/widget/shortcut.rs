@@ -34,7 +34,7 @@ use super::field::{FieldProps, field_props};
 use super::input::{Look, frame};
 use super::ellipsis::ellipsis;
 use crate::focus::{Ring, focusable};
-use crate::theme::{self, Container, Text as TextClass, Theme, bg};
+use crate::theme::{self, Container, Text as TextClass, Theme};
 use crate::typography::Type;
 use crate::Element;
 
@@ -325,28 +325,24 @@ impl<'a, Message: Clone + 'a> From<ShortcutRecorder<'a, Message>> for Element<'a
     fn from(r: ShortcutRecorder<'a, Message>) -> Self {
         let t = theme::tokens();
         let s = &t.size;
-        let hint = |words: &str, class: TextClass| ellipsis(words).style(Type::Body).class(class).width(Length::Fill);
+        let hint = |words: String, class: TextClass| ellipsis(words).style(Type::Body).class(class).width(Length::Fill);
         let mut content = row![].spacing(s.space_s).align_y(Alignment::Center).width(Length::Fill);
         if r.recording && !r.disabled {
             let dot = container(iced::widget::space())
                 .width(s.space_s)
                 .height(s.space_s)
-                .class(Container::custom(|th: &Theme| container::Style {
-                    background: Some(bg(th.colors().danger)),
-                    border: crate::theme::rounded(th.tokens().shape.full),
-                    ..container::Style::default()
-                }));
+                .class(Container::fill_rounded(t.color.danger, t.shape.full));
             content = content.push(dot);
             match r.held.as_ref().filter(|h| !h.is_empty()) {
                 Some(h) => content = content.push(row![keycaps::<Message>(&h.keys())].width(Length::Fill)),
-                None => content = content.push(hint("Press the new shortcut…", TextClass::Accent)),
+                None => content = content.push(hint(crate::tr!("libewe-shortcut-press"), TextClass::Accent)),
             }
         } else {
             match &r.value {
                 Some(v) => content = content.push(row![keycaps::<Message>(&v.keys())].width(Length::Fill)),
                 None => {
                     content = content.push(hint(
-                        "Not set",
+                        crate::tr!("libewe-shortcut-not-set"),
                         if r.disabled { TextClass::Disabled } else { TextClass::Muted },
                     ))
                 }
@@ -355,12 +351,12 @@ impl<'a, Message: Clone + 'a> From<ShortcutRecorder<'a, Message>> for Element<'a
         if !r.disabled {
             match (&r.value, r.recording, &r.on_clear, &r.on_reset) {
                 (Some(_), false, Some(clear), _) => {
-                    content = content.push(icon_button("x", "Clear shortcut").size(ControlSize::Sm).on_press(clear.clone()))
+                    content = content.push(icon_button("x", crate::tr!("libewe-shortcut-clear")).size(ControlSize::Sm).on_press(clear.clone()))
                 }
                 (_, _, _, Some(reset)) if r.value.is_none() || r.recording => {
                     let differs = r.default.is_some() && r.default != r.value;
                     content = content.push(
-                        icon_button("rotate-ccw", "Reset to default")
+                        icon_button("rotate-ccw", crate::tr!("libewe-shortcut-reset"))
                             .size(ControlSize::Sm)
                             .on_press_maybe((differs || r.recording).then(|| reset.clone())),
                     )
@@ -402,7 +398,7 @@ impl<'a, Message: Clone + 'a> From<ShortcutRecorder<'a, Message>> for Element<'a
         let mut props = r.props;
         if let Some(a) = r.conflict {
             // a conflict is the field's error
-            props.error = Some(format!("Already used by “{a}”. Press another shortcut."));
+            props.error = Some(crate::tr!("libewe-shortcut-conflict", action = a));
         }
         props.wrap(capture, width)
     }

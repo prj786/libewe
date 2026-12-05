@@ -124,7 +124,7 @@ pub fn key_value<'a, Message: Clone + 'a>(items: impl IntoIterator<Item = KeyVal
         }
         if let Some(m) = item.on_copy {
             v = v.push(space().width(Length::Fill));
-            v = v.push(icon_button("copy", "Copy").size(ControlSize::Sm).on_press(m));
+            v = v.push(icon_button("copy", crate::tr!("libewe-copy")).size(ControlSize::Sm).on_press(m));
         }
         values = values.push(cell(v.into(), Length::Fill));
         if !last {

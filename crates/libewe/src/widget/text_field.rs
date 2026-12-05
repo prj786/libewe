@@ -220,7 +220,7 @@ impl<'a, Message: Clone + 'a> From<TextField<'a, Message>> for Element<'a, Messa
         // a hint shown always (the launcher's Esc) stands in for the clear button
         let always_hint = matches!(f.shortcut, Some((_, true)));
         if let (Some(clear), false, false, false) = (f.clear, f.value.is_empty(), disabled || f.read_only, always_hint) {
-            content = content.push(icon_button("x", "Clear").size(ControlSize::Sm).on_press(clear));
+            content = content.push(icon_button("x", crate::tr!("libewe-clear")).size(ControlSize::Sm).on_press(clear));
             button_at_end = true;
         }
         if let Some(tr) = f.trailing {

@@ -44,8 +44,6 @@
 //! the window, and closes with Esc, its close button or a click outside (every
 //! overlay names these the same way: `close_button`, `close_on_outside_click`).
 
-use std::time::Instant;
-
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{Id, Operation, Tree, operation, tree};
 use iced::advanced::{Clipboard, Shell, Widget, mouse, overlay, renderer};
@@ -55,6 +53,7 @@ use iced::{Alignment, Event, Length, Padding, Pixels, Rectangle, Size, Vector};
 
 use crate::focus;
 use crate::icon::icon;
+use crate::motion::{Instant, Tween};
 use crate::theme::{self, Container, Text as TextClass, Theme, Tone};
 use crate::typography::{Type, styled};
 use crate::widget::anchor::{self, FocusNth};
@@ -238,7 +237,7 @@ impl<'a, Message: Clone + 'a> Dialog<'a, Message> {
         if self.close_button
             && let Some(m) = self.on_close.clone()
         {
-            head = head.push(icon_button("x", "Close").size(ControlSize::Sm).on_press(m));
+            head = head.push(icon_button("x", crate::tr!("libewe-close")).size(ControlSize::Sm).on_press(m));
         }
 
         let has_body = !self.body.is_empty();
@@ -403,7 +402,7 @@ impl<'a, Message: Clone + 'a> Sheet<'a, Message> {
             head = head.push(a);
         }
         if let Some(m) = self.on_close.filter(|_| self.close_button) {
-            head = head.push(icon_button("x", "Close").size(ControlSize::Md).on_press(m));
+            head = head.push(icon_button("x", crate::tr!("libewe-close")).size(ControlSize::Md).on_press(m));
         }
         let head = container(head)
             .padding(Padding { top: 0.0, right: gap, bottom: 0.0, left: s.space_md })
@@ -499,10 +498,36 @@ struct LayerState {
     seen_closed: bool,
     /// Just opened: move focus in at the next layout.
     fresh: bool,
+    /// Just opened: start the slide at the next frame.
     animate: bool,
-    started: Option<Instant>,
+    /// The slide, 1 (off the edge) → 0 (in place), at `durBase`.
+    slide: Option<Tween>,
     /// How far the card still is from its place, in pixels.
     offset: f32,
+}
+
+impl LayerState {
+    /// Advance the slide to `now` for a card `distance` pixels from its
+    /// place; true while it still moves.
+    fn step(&mut self, now: Instant, distance: f32, motion: &ewe_tokens::Motion) -> bool {
+        if std::mem::take(&mut self.animate) {
+            // timed when it starts: Reduce motion may have changed since
+            let mut tween = Tween::new(1.0).timing(motion.base(), motion.ease_base);
+            tween.go(0.0, now);
+            self.slide = Some(tween);
+        }
+        let Some(tween) = self.slide else {
+            self.offset = 0.0;
+            return false;
+        };
+        self.offset = tween.value(now) * distance;
+        let moving = tween.is_animating(now);
+        if !moving {
+            self.slide = None;
+            self.offset = 0.0;
+        }
+        moving
+    }
 }
 
 impl<Message> Layer<'_, Message> {
@@ -543,7 +568,7 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Layer<'_, Message> {
                 state.shown = true;
                 state.fresh = true;
                 state.animate = state.seen_closed && self.slide.is_some();
-                state.started = None;
+                state.slide = None;
             }
             Some(_) => {}
         }
@@ -634,24 +659,10 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Layer<'_, Message> {
 
         // the slide
         if let Event::Window(iced::window::Event::RedrawRequested(now)) = event {
+            let t = theme::tokens();
             let state = tree.state.downcast_mut::<LayerState>();
-            if state.animate {
-                let t = theme::tokens();
-                let duration = t.motion.base();
-                let started = *state.started.get_or_insert(*now);
-                let p = if duration.is_zero() {
-                    1.0
-                } else {
-                    now.saturating_duration_since(started).as_secs_f32() / duration.as_secs_f32()
-                };
-                let distance = card.width + t.size.window_gap;
-                state.offset = (1.0 - t.motion.ease_base.apply(p)) * distance;
-                if p < 1.0 {
-                    shell.request_redraw();
-                } else {
-                    state.animate = false;
-                    state.offset = 0.0;
-                }
+            if state.step(*now, card.width + t.size.window_gap, &t.motion) {
+                shell.request_redraw();
             }
         }
 
@@ -792,5 +803,32 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Layer<'_, Message> {
             self.base.as_widget_mut().overlay(&mut base_tree[0], base_layout, renderer, viewport, translation);
         let all: Vec<_> = base_overlay.into_iter().chain(top_overlay).collect();
         (!all.is_empty()).then(|| overlay::Group::with_children(all).overlay())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_sheet_slides_in_on_a_tween_and_settles() {
+        let motion = ewe_tokens::Tokens::ewe_dark().motion;
+        let t0 = Instant::now();
+        let mut s = LayerState { animate: true, ..LayerState::default() };
+        assert!(s.step(t0, 400.0, &motion), "the first frame starts the slide");
+        assert_eq!(s.offset, 400.0, "off the edge at first");
+        assert!(s.step(t0 + motion.base() / 2, 400.0, &motion));
+        assert!(s.offset > 0.0 && s.offset < 200.0, "ease-out: past halfway at half time ({})", s.offset);
+        assert!(!s.step(t0 + motion.base(), 400.0, &motion), "settled");
+        assert_eq!(s.offset, 0.0);
+    }
+
+    #[test]
+    fn reduce_motion_puts_the_sheet_in_place_at_once() {
+        let mut motion = ewe_tokens::Tokens::ewe_dark().motion;
+        motion.reduce_motion = true;
+        let mut s = LayerState { animate: true, ..LayerState::default() };
+        assert!(!s.step(Instant::now(), 400.0, &motion));
+        assert_eq!(s.offset, 0.0);
     }
 }

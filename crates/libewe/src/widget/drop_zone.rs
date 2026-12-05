@@ -226,7 +226,7 @@ impl<'a, Message: Clone + 'a> From<FileDropZone<'a, Message>> for Element<'a, Me
             );
         }
         if let (Some(m), DropState::Idle) = (z.on_choose, z.state) {
-            let label = z.choose_label.unwrap_or_else(|| "Choose file".to_string());
+            let label = z.choose_label.unwrap_or_else(|| crate::tr!("libewe-choose-file"));
             col = col.push(button(label).size(ControlSize::Sm).on_press(m));
         }
         let pad = s.space_md;
@@ -368,7 +368,7 @@ impl<'a, Message: Clone + 'a> From<FileRow<'a, Message>> for Element<'a, Message
                 text(m).size(s.font_xs).line_height(Pixels(s.line_xs)).font(font::SANS).class(TextClass::Muted),
             );
         }
-        let label = if f.remove_icon == "x" { "Cancel" } else { "Remove" };
+        let label = if f.remove_icon == "x" { crate::tr!("libewe-cancel") } else { crate::tr!("libewe-remove") };
         let r = row![
             icon(f.icon).px(s.icon_md).class(TextClass::Secondary),
             body,

@@ -113,6 +113,12 @@ impl<'a, Message: Clone + 'a> Popover<'a, Message> {
         self
     }
 
+    /// Tab stops in the header (its close button): focus moving in passes
+    /// over them to the body or the actions.
+    fn header_stops(&self) -> usize {
+        usize::from(self.close_button && self.on_close.is_some())
+    }
+
     fn card(self) -> Element<'a, Message> {
         let t = theme::tokens();
         let s = &t.size;
@@ -131,7 +137,7 @@ impl<'a, Message: Clone + 'a> Popover<'a, Message> {
             .spacing(s.space_s)
             .align_y(Alignment::Center);
             if let Some(m) = close {
-                head = head.push(icon_button("x", "Close").size(ControlSize::Sm).on_press(m));
+                head = head.push(icon_button("x", crate::tr!("libewe-close")).size(ControlSize::Sm).on_press(m));
             }
             children.push(head.into());
         }
@@ -181,7 +187,9 @@ pub fn with_popover<'a, Message: Clone + 'a>(
         None => (Placement::Below, true, None),
     };
     let open = popover.is_some();
+    let skip = popover.as_ref().map_or(0, Popover::header_stops);
     let mut a = Anchored::new(Target::Plain(anchor.into()), popover.map(|p| Content::Plain(p.card())));
+    a.focus_skip = skip;
     a.controlled = Some(open);
     a.on_close = on_close;
     a.placement = placement;
@@ -200,7 +208,9 @@ pub fn popover_button<'a, Message: Clone + 'a>(
     let placement = popover.placement;
     let outside = popover.close_on_outside_click;
     let on_close = popover.on_close.clone();
+    let skip = popover.header_stops();
     let mut a = Anchored::new(Target::Toggle(trigger.into().0), Some(Content::Plain(popover.card())));
+    a.focus_skip = skip;
     a.on_close = on_close;
     a.placement = placement;
     a.close_on_outside_click = outside;

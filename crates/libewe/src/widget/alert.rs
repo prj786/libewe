@@ -112,7 +112,7 @@ impl<'a, Message: Clone + 'a> From<InlineAlert<'a, Message>> for Element<'a, Mes
             .spacing(s.space_s)
             .align_y(if a.banner { Alignment::Center } else { Alignment::Start });
         if let Some(m) = a.on_close {
-            line = line.push(icon_button("x", "Dismiss").size(ControlSize::Sm).on_press(m));
+            line = line.push(icon_button("x", crate::tr!("libewe-dismiss")).size(ControlSize::Sm).on_press(m));
         }
         let side = s.space_s + s.space_xs;
         let pad = Padding {

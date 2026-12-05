@@ -344,7 +344,7 @@ pub struct SplitButton<'a, Message> {
 pub fn split_button<'a, Message>(label: impl Into<String>) -> SplitButton<'a, Message> {
     let label = label.into();
     SplitButton {
-        menu_label: format!("More {} options", label.to_lowercase()),
+        menu_label: crate::tr!("libewe-more-options", action = label.to_lowercase()),
         label,
         icon: None,
         variant: Variant::Primary,

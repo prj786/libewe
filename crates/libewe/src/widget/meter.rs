@@ -163,6 +163,26 @@ fn portions(f: f32) -> (u16, u16) {
     (a, 1000 - a)
 }
 
+/// A breakdown's fill portions out of 1000 — one per segment, in order (a
+/// segment past the full bar gets 0) — and the free portion after them.
+/// Rounded cumulatively, so the parts add up to exactly 1000 and float drift
+/// (0.25 + 0.5 + 0.25 = 0.99999994) never leaves a sliver of free space.
+fn breakdown_parts(fractions: &[f32]) -> (Vec<u16>, u16) {
+    let mut used = 0.0f32;
+    let mut done = 0u16;
+    let parts = fractions
+        .iter()
+        .map(|f| {
+            used = (used + f.max(0.0)).min(1.0);
+            let end = (used * 1000.0).round() as u16;
+            let part = end.saturating_sub(done);
+            done = done.max(end);
+            part
+        })
+        .collect();
+    (parts, 1000 - done)
+}
+
 /// The breakdown colours in order.
 fn segment_color(c: &ewe_tokens::Colors, i: usize) -> ewe_tokens::Rgba {
     [c.accent, c.info, c.success, c.warning][i % 4]
@@ -209,18 +229,17 @@ impl<'a, Message: 'a> From<Meter<'a>> for Element<'a, Message> {
         let round_right = border::Radius { top_left: 0.0, bottom_left: 0.0, top_right: full, bottom_right: full };
         let track: Element<'a, Message> = if breakdown {
             let mut r = Row::new().spacing(t.shape.border_2).height(h);
-            let mut used = 0.0;
-            for (i, (_, amount)) in m.segments.iter().enumerate() {
-                let sf = fraction(*amount, m.max).min(1.0 - used);
-                used += sf;
-                if sf <= 0.0 {
+            let fractions: Vec<f32> = m.segments.iter().map(|(_, amount)| fraction(*amount, m.max)).collect();
+            let (parts, free) = breakdown_parts(&fractions);
+            for (i, part) in parts.into_iter().enumerate() {
+                if part == 0 {
                     continue;
                 }
                 let radius = if i == 0 { round_left } else { border::Radius::default() };
-                r = r.push(fill_box(Length::FillPortion(portions(sf).0.max(1)), h, radius, segment_color(&t.color, i)));
+                r = r.push(fill_box(Length::FillPortion(part), h, radius, segment_color(&t.color, i)));
             }
-            if used < 1.0 {
-                r = r.push(space().width(Length::FillPortion(portions(used).1.max(1))).height(h));
+            if free > 0 {
+                r = r.push(space().width(Length::FillPortion(free)).height(h));
             }
             container(r).width(Length::Fill).height(h).clip(true).class(Container::Track).into()
         } else if m.segmented {
@@ -319,5 +338,23 @@ mod tests {
         assert_eq!(fraction(f32::NAN, 10.0), 0.0);
         assert_eq!(portions(0.72), (720, 280));
         assert_eq!(portions(1.5), (1000, 0));
+    }
+
+    #[test]
+    fn a_full_breakdown_leaves_no_free_sliver() {
+        // float drift: 0.1 + 0.2 + 0.7 is not exactly 1
+        let (parts, free) = breakdown_parts(&[0.1, 0.2, 0.7]);
+        assert_eq!(parts, vec![100, 200, 700]);
+        assert_eq!(free, 0, "a full bar has no free part");
+        // rounding each part alone gives 1001 here; cumulatively it is 1000
+        let (parts, free) = breakdown_parts(&[0.3335, 0.3335, 0.333]);
+        assert_eq!(parts.iter().sum::<u16>() + free, 1000);
+        assert_eq!(free, 0);
+        // more than full: later segments get nothing
+        let (parts, free) = breakdown_parts(&[0.8, 0.5, 0.2]);
+        assert_eq!((parts, free), (vec![800, 200, 0], 0));
+        // a partial breakdown keeps its free part
+        let (parts, free) = breakdown_parts(&[0.25, 0.5]);
+        assert_eq!((parts, free), (vec![250, 500], 250));
     }
 }

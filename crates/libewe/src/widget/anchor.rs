@@ -220,6 +220,9 @@ pub(crate) struct Anchored<'a, Message> {
     pub ring_when_open: Option<f32>,
     /// When the content takes keyboard focus as it opens.
     pub focus_on_open: FocusOnOpen,
+    /// Focusables to pass over when focus moves in (a popover's header close
+    /// button): focus lands on the next one, or the first when there is none.
+    pub focus_skip: usize,
 }
 
 /// When an opening overlay moves keyboard focus into its content (its first
@@ -246,6 +249,7 @@ impl<'a, Message> Anchored<'a, Message> {
             close_on_outside_click: true,
             ring_when_open: None,
             focus_on_open: FocusOnOpen::Keyboard,
+            focus_skip: 0,
         }
     }
 
@@ -565,6 +569,7 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Anchored<'a, 
                 gap,
                 close_on_message: self.close_on_message,
                 close_on_outside_click: self.close_on_outside_click,
+                focus_skip: self.focus_skip,
             }))),
         }
     }
@@ -585,6 +590,7 @@ struct PlainOverlay<'a, 'b, Message> {
     gap: f32,
     close_on_message: bool,
     close_on_outside_click: bool,
+    focus_skip: usize,
 }
 
 impl<Message: Clone> Overlay<Message, Theme, Renderer> for PlainOverlay<'_, '_, Message> {
@@ -598,7 +604,12 @@ impl<Message: Clone> Overlay<Message, Theme, Renderer> for PlainOverlay<'_, '_, 
             && level.fresh
         {
             level.fresh = false;
-            let target = level.focus_first.then_some(0);
+            let target = level.focus_first.then(|| {
+                // pass over the first `focus_skip` stops when there is one after them
+                let mut count = Focused::default();
+                self.content.as_widget_mut().operate(self.tree, Layout::new(&node), renderer, &mut count);
+                if count.current > self.focus_skip { self.focus_skip } else { 0 }
+            });
             level.focus_first = false;
             self.content.as_widget_mut().operate(
                 self.tree,

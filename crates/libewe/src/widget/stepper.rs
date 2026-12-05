@@ -124,7 +124,10 @@ impl<'a, Message: Clone + 'a> From<NumberStepper<'a, Message>> for Element<'a, M
         let moved = |delta: i64| step(value, delta, n.step, min, max);
         let dec = (enabled && moved(-1) != value).then(|| n.on_change.as_ref().map(|f| f(moved(-1)))).flatten();
         let inc = (enabled && moved(1) != value).then(|| n.on_change.as_ref().map(|f| f(moved(1)))).flatten();
-        let what = n.name.as_deref().map(|w| format!(" {w}")).unwrap_or_default();
+        let (decrease, increase) = match n.name.as_deref() {
+            Some(name) => (crate::tr!("libewe-decrease-named", name = name), crate::tr!("libewe-increase-named", name = name)),
+            None => (crate::tr!("libewe-decrease"), crate::tr!("libewe-increase")),
+        };
 
         let shown = value.to_string();
         let face = font::mono(iced::font::Weight::Medium);
@@ -159,7 +162,7 @@ impl<'a, Message: Clone + 'a> From<NumberStepper<'a, Message>> for Element<'a, M
                 .class(TextClass::Disabled)
                 .into(),
         };
-        let mut content = row![icon_button("minus", format!("Decrease{what}")).size(ControlSize::Sm).on_press_maybe(dec.clone()), number]
+        let mut content = row![icon_button("minus", decrease).size(ControlSize::Sm).on_press_maybe(dec.clone()), number]
             .spacing(s.space_xxs)
             .align_y(Alignment::Center);
         if let Some(unit) = n.unit {
@@ -172,7 +175,7 @@ impl<'a, Message: Clone + 'a> From<NumberStepper<'a, Message>> for Element<'a, M
                     .class(if enabled { TextClass::Muted } else { TextClass::Disabled }),
             );
         }
-        content = content.push(icon_button("plus", format!("Increase{what}")).size(ControlSize::Sm).on_press_maybe(inc.clone()));
+        content = content.push(icon_button("plus", increase).size(ControlSize::Sm).on_press_maybe(inc.clone()));
 
         let invalid = n.props.shows_error();
         let boxed = frame(content, ControlSize::Md)

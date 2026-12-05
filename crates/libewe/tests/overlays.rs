@@ -430,6 +430,26 @@ fn one_tooltip_takes_a_plain_label_or_a_rich_tip() {
 }
 
 #[test]
+fn a_popover_focuses_past_its_close_button() {
+    use ewe::widget::{popover, with_popover};
+    // header (title + close button), then an action: focus lands on the action
+    let pop = popover().title("home-5G").on_close(D::Close).action(button("Settings").on_press(D::Restart));
+    let mut s = dsim(with_popover(button("Network").on_press(D::Toggle), Some(pop)));
+    dkey(&mut s, keyboard::key::Named::Enter);
+    assert_eq!(s.into_messages().collect::<Vec<_>>(), vec![D::Restart], "Enter runs the action, not Close");
+    // a field in the body takes the typing
+    let pop = popover().title("Rename").on_close(D::Close).push(ewe::widget::text_input("Name", "").on_input(D::Field));
+    let mut s = dsim(with_popover(button("Network").on_press(D::Toggle), Some(pop)));
+    let _ = s.typewrite("x");
+    assert_eq!(s.into_messages().collect::<Vec<_>>(), vec![D::Field("x".into())]);
+    // nothing after the header: the close button is the first stop after all
+    let pop = popover().title("About").on_close(D::Close).text("Just words.");
+    let mut s = dsim(with_popover(button("Network").on_press(D::Toggle), Some(pop)));
+    dkey(&mut s, keyboard::key::Named::Enter);
+    assert_eq!(s.into_messages().collect::<Vec<_>>(), vec![D::Close]);
+}
+
+#[test]
 fn a_popover_button_toggles_by_itself() {
     use ewe::widget::{popover, popover_button};
     let pop = popover().title("About colors").text("Semantic colors take success from the scheme.");
