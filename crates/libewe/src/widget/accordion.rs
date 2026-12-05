@@ -24,6 +24,7 @@ use iced::widget::canvas::{LineCap, LineJoin, Path, Stroke};
 use iced::widget::{Column, button as iced_button, container, row, rule, text};
 use iced::{Alignment, Length, Padding, Point, Vector, border};
 
+use crate::focus::{Ring, focusable};
 use crate::icon::icon;
 use crate::motion::{self, Speed};
 use crate::theme::{self, Button as BtnClass, Container, Divider, Text as TextClass, Theme, bg, color};
@@ -120,12 +121,12 @@ impl<'a, Message: Clone + 'a> From<Accordion<'a, Message>> for Element<'a, Messa
             let top = if i == 0 { inner } else { 0.0 };
             let bottom = if i + 1 == n && !item.open { inner } else { 0.0 };
             let radius = border::Radius { top_left: top, top_right: top, bottom_right: bottom, bottom_left: bottom };
-            col = col.push(
-                iced_button(container(head).center_y(Length::Fill))
+            let toggle = (a.on_toggle)(i);
+            let trigger = iced_button(container(head).center_y(Length::Fill))
                     .padding(Padding::from([0.0, side]))
                     .height(s.control_xl)
                     .width(Length::Fill)
-                    .on_press((a.on_toggle)(i))
+                    .on_press(toggle.clone())
                     .class(BtnClass::custom(move |th: &Theme, status| {
                         let c = th.colors();
                         let fill = match status {
@@ -139,8 +140,9 @@ impl<'a, Message: Clone + 'a> From<Accordion<'a, Message>> for Element<'a, Messa
                             border: iced::Border { radius, ..iced::Border::default() },
                             ..iced_button::Style::default()
                         }
-                    })),
-            );
+                    }));
+            // the ring on the trigger's edge (`outline-offset: -1px`)
+            col = col.push(focusable(trigger).on_activate(toggle).ring(Ring::Inside).radius(top.max(bottom)));
             if item.open {
                 col = col.push(
                     container(item.content)

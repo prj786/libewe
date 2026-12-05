@@ -13,6 +13,9 @@
 //!   changes scheme, accent, look preset or an accessibility mode, every libewe
 //!   window repaints within ~200 ms, like the shell.
 //! - **The window's width** is tracked so [`Core::compact`] can fold the rail.
+//! - **Keyboard focus.** The view sits in a [`crate::focus::scope`]: Tab and
+//!   Shift+Tab walk every control, Escape clears focus, Enter and Space
+//!   activate — no app code needed.
 //!
 //! ```ignore
 //! struct Hello;
@@ -377,7 +380,8 @@ fn update<A: App>(r: &mut Runtime<A>, message: Message<A::Message>) -> Task<Mess
 }
 
 fn view<A: App>(r: &Runtime<A>) -> Element<'_, Message<A::Message>> {
-    r.app.view(&r.core).map(Message::App)
+    // The focus scope gives every app Tab / Shift+Tab / Escape (see `crate::focus`).
+    crate::focus::scope(r.app.view(&r.core).map(Message::App)).into()
 }
 
 fn subscription<A: App>(r: &Runtime<A>) -> Subscription<Message<A::Message>> {

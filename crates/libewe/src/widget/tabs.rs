@@ -16,6 +16,7 @@
 use iced::widget::{Row, button as iced_button, column, container, row, rule, space, stack, text};
 use iced::{Alignment, Length, Padding, Pixels};
 
+use crate::focus::{self, Axis, Ring, focusable};
 use crate::icon::icon;
 use crate::theme::{self, Button as BtnClass, Container, Divider, Theme, Tone, bg, rounded};
 use crate::widget::badge::badge_count;
@@ -97,6 +98,8 @@ impl<'a, Id: Clone + PartialEq + 'a, Message: Clone + 'a> From<Tabs<'a, Id, Mess
             TabsSize::Sm => (s.control_md, s.font_s, s.line_s, s.icon_sm),
         };
         let mut list = Row::new().spacing(s.space_md);
+        // arrows move focus among the enabled tabs, and selection follows
+        let enabled: Vec<Id> = tb.tabs.iter().filter(|t| !t.disabled).map(|t| t.id.clone()).collect();
         for tab in tb.tabs {
             let selected = tab.id == tb.value;
             let mut content = row![].spacing(s.space_xs).align_y(Alignment::Center);
@@ -118,8 +121,9 @@ impl<'a, Id: Clone + PartialEq + 'a, Message: Clone + 'a> From<Tabs<'a, Id, Mess
             let button = iced_button(container(content).center_y(Length::Fill))
                 .padding(Padding::from([0.0, s.space_xxs]))
                 .height(h - bw)
-                .on_press_maybe(msg)
+                .on_press_maybe(msg.clone())
                 .class(BtnClass::Tab { selected });
+            let button = focusable(button).on_activate_maybe(msg).ring(Ring::Outside).radius(t.shape.slight);
             let indicator = container(space().width(Length::Fill).height(bar)).width(Length::Fill).height(bar).class(
                 Container::custom(move |th: &Theme| container::Style {
                     background: selected.then(|| bg(th.colors().accent)),
@@ -130,6 +134,8 @@ impl<'a, Id: Clone + PartialEq + 'a, Message: Clone + 'a> From<Tabs<'a, Id, Mess
             list = list.push(column![button, indicator].width(Length::Shrink));
         }
         let line = column![space().height(h), rule::horizontal(bw).class(Divider::Subtle)].width(Length::Fill);
+        let on_change = tb.on_change;
+        let list = focus::group(list).axis(Axis::Horizontal).on_move(move |i| on_change(enabled[i.min(enabled.len().saturating_sub(1))].clone()));
         stack![line, list].width(Length::Fill).into()
     }
 }

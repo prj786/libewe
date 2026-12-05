@@ -14,6 +14,7 @@ use crate::{Gallery, Message};
 mod buttons;
 mod display;
 mod feedback;
+pub mod focus;
 mod foundations;
 mod inputs;
 mod layout;
@@ -29,6 +30,7 @@ pub enum Page {
     Display,
     Feedback,
     Layout,
+    Focus,
 }
 
 impl Page {
@@ -40,6 +42,7 @@ impl Page {
         Page::Display,
         Page::Feedback,
         Page::Layout,
+        Page::Focus,
     ];
 
     /// The page's name in screenshots and `--page=`.
@@ -52,6 +55,7 @@ impl Page {
             Page::Display => "display",
             Page::Feedback => "feedback",
             Page::Layout => "layout",
+            Page::Focus => "focus",
         }
     }
 
@@ -70,6 +74,7 @@ static GROUPS: LazyLock<Vec<NavGroup<Page>>> = LazyLock::new(|| {
             NavItem::new(Page::Display, "Display", "tag"),
             NavItem::new(Page::Feedback, "Feedback", "loader-circle"),
             NavItem::new(Page::Layout, "Layout", "layout-grid"),
+            NavItem::new(Page::Focus, "Keyboard focus", "keyboard"),
         ])
         .heading("Components"),
     ]
@@ -88,5 +93,6 @@ pub fn view<'a>(g: &'a Gallery, core: &'a Core) -> Element<'a, Message> {
         Page::Display => display::view(g, core),
         Page::Feedback => feedback::view(g, core),
         Page::Layout => layout::view(g, core),
+        Page::Focus => focus::view(g, core),
     }
 }

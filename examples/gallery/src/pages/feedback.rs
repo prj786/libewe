@@ -249,7 +249,7 @@ fn meters<'a>() -> Element<'a, Message> {
             .segment("Documents 120 GB", 120.0)
             .segment("Pictures 72 GB", 72.0)
             .free("Free 588 GB"),
-        container(meter("Battery", 72.0).icon("battery").segmented())
+        container(meter("Battery", 72.0).icon("battery").thresholds(Thresholds::low(20.0, 10.0)).segmented())
             .padding(s.space_s + s.space_xs)
             .class(Container::ListRaised),
     ]

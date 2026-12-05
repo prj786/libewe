@@ -19,6 +19,7 @@ use iced::widget::text::Span;
 use iced::widget::{button as iced_button, row, span, text};
 use iced::{Alignment, Pixels};
 
+use crate::focus::{Ring, focusable};
 use crate::icon::icon;
 use crate::theme::{self, Button as BtnClass, Theme, color};
 use crate::widget::paint::underline;
@@ -110,7 +111,8 @@ impl<'a, Message: Clone + 'a> From<Link<'a, Message>> for Element<'a, Message> {
             // 0.95em of the label
             content = content.push(icon(name).px(s.font_md * 0.95));
         }
-        iced_button(content).padding(0).on_press_maybe(l.on_press).class(BtnClass::Link { quiet }).into()
+        let b = iced_button(content).padding(0).on_press_maybe(l.on_press.clone()).class(BtnClass::Link { quiet });
+        focusable(b).on_activate_maybe(l.on_press).ring(Ring::Outside).radius(t.shape.border_2).into()
     }
 }
 

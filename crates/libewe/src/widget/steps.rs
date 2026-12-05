@@ -15,6 +15,7 @@
 use iced::widget::{Column, Row, button as iced_button, column, container, row, space, text};
 use iced::{Alignment, Length, Padding, Pixels};
 
+use crate::focus::{Ring, focusable};
 use crate::icon::icon;
 use crate::theme::{self, Button as BtnClass, Container, Text as TextClass, Theme, bg, outline};
 use crate::typography::{Type, apply};
@@ -116,6 +117,12 @@ fn dot<'a, Message: 'a>(n: usize, state: StepState) -> Element<'a, Message> {
         .into()
 }
 
+/// Whether the connector between two steps is drawn done (`accent-text`):
+/// the step before it is done and the flow went on — not into an error.
+pub fn connects(before: StepState, after: StepState) -> bool {
+    before == StepState::Done && matches!(after, StepState::Done | StepState::Current)
+}
+
 fn line<'a, Message: 'a>(done: bool, vertical: bool) -> Element<'a, Message> {
     let t = theme::tokens();
     let s = &t.size;
@@ -153,12 +160,20 @@ impl<'a, Message: Clone + 'a> From<StepIndicator<'a, Message>> for Element<'a, M
             }
             let body = row![dot(i + 1, st.state), label].spacing(s.space_s).align_y(Alignment::Center);
             let item: Element<'a, Message> = match (&si.on_step, st.state) {
-                (Some(f), StepState::Done) => iced_button(body).padding(0).class(BtnClass::Plain).on_press(f(i)).into(),
+                (Some(f), StepState::Done) => {
+                    let m = f(i);
+                    focusable(iced_button(body).padding(0).class(BtnClass::Plain).on_press(m.clone()))
+                        .on_activate(m)
+                        .ring(Ring::Outside)
+                        .radius(t.shape.full)
+                        .into()
+                }
                 _ => body.into(),
             };
             items.push(item);
             if i + 1 < n {
-                items.push(line(st.state == StepState::Done, si.vertical));
+                let next = si.steps[i + 1].state;
+                items.push(line(connects(st.state, next), si.vertical));
             }
         }
         if si.vertical {
@@ -167,5 +182,20 @@ impl<'a, Message: Clone + 'a> From<StepIndicator<'a, Message>> for Element<'a, M
             // the lines share what is left
             Row::with_children(items).spacing(s.space_s).align_y(Alignment::Center).width(Length::Fill).into()
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn connectors_light_up_behind_progress_only() {
+        use StepState::*;
+        assert!(connects(Done, Done));
+        assert!(connects(Done, Current));
+        assert!(!connects(Done, Error), "a failed step keeps its connector grey");
+        assert!(!connects(Current, Upcoming));
+        assert!(!connects(Upcoming, Upcoming));
     }
 }

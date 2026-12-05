@@ -9,10 +9,12 @@
 //!     .item("Displays", Msg::Go(Page::Displays))
 //! ```
 
-use iced::widget::{Row, button as iced_button, container, text};
+use iced::widget::{Row, button as iced_button, container};
 use iced::{Alignment, Padding, Pixels};
 
+use crate::focus::{Ring, focusable};
 use crate::icon::icon;
+use crate::widget::ellipsis::ellipsis;
 use crate::theme::{self, Button as BtnClass, Text as TextClass, Theme, bg, color, rounded};
 use crate::{Element, font};
 
@@ -39,16 +41,14 @@ impl<'a, Message: Clone + 'a> From<Breadcrumb<Message>> for Element<'a, Message>
     fn from(b: Breadcrumb<Message>) -> Self {
         let t = theme::tokens();
         let s = &t.size;
-        let label = |l: String, weight| {
-            text(l).size(s.font_s).line_height(Pixels(s.line_s)).font(font::sans(weight)).wrapping(text::Wrapping::None)
-        };
+        // items truncate with "…" when the path runs out of room
+        let label = |l: String, weight| ellipsis(l).size(s.font_s).line_height(Pixels(s.line_s)).font(font::sans(weight));
         let pad = Padding::from([s.space_xxs, s.space_xs]);
         let mut r = Row::new().spacing(s.space_xxs).align_y(Alignment::Center);
         for (l, m) in b.items {
-            r = r.push(
-                iced_button(label(l, iced::font::Weight::Normal))
+            let item = iced_button(label(l, iced::font::Weight::Normal))
                     .padding(pad)
-                    .on_press_maybe(m)
+                    .on_press_maybe(m.clone())
                     .class(BtnClass::custom(|th: &Theme, status| {
                         let c = th.colors();
                         let (fill, fg) = match status {
@@ -63,8 +63,8 @@ impl<'a, Message: Clone + 'a> From<Breadcrumb<Message>> for Element<'a, Message>
                             border: rounded(th.tokens().shape.slight),
                             ..iced_button::Style::default()
                         }
-                    })),
-            );
+                    }));
+            r = r.push(focusable(item).on_activate_maybe(m).ring(Ring::Outside).radius(t.shape.slight));
             r = r.push(icon("chevron-right").px(s.icon_sm).class(TextClass::Muted));
         }
         r = r.push(container(label(b.current, iced::font::Weight::Medium).class(TextClass::Primary)).padding(pad));

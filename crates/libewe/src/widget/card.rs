@@ -20,9 +20,11 @@
 use iced::widget::{Column, Row, button as iced_button, column, container, image, row, space, text};
 use iced::{Alignment, Border, ContentFit, Length, Padding, border};
 
+use crate::focus::{Ring, focusable};
 use crate::icon::icon;
 use crate::theme::{self, Button as BtnClass, Container, Text as TextClass, Theme, bg, color, outline};
 use crate::typography::{Type, apply};
+use crate::widget::ellipsis::ellipsis;
 use crate::Element;
 
 enum Lead<'a> {
@@ -198,7 +200,7 @@ impl<'a, Message: Clone + 'a> From<Card<'a, Message>> for Element<'a, Message> {
             }
             let mut titles = Column::new().spacing(s.space_xxs).width(Length::Fill);
             if let Some(title) = cd.title {
-                titles = titles.push(apply(text(title), Type::H4).class(dim(TextClass::Inherit)));
+                titles = titles.push(ellipsis(title).style(Type::H4).class(dim(TextClass::Inherit)).width(Length::Fill));
             }
             if let Some(d) = cd.description {
                 titles = titles.push(apply(text(d), Type::Body).class(dim(TextClass::Secondary)));
@@ -236,17 +238,21 @@ impl<'a, Message: Clone + 'a> From<Card<'a, Message>> for Element<'a, Message> {
 
         let selected = cd.selected;
         match cd.on_press {
-            Some(m) => iced_button(content)
+            Some(m) => {
+                let on_press = (!disabled).then_some(m);
+                let b = iced_button(content)
                 .padding(0)
                 .width(cd.width)
-                .on_press_maybe((!disabled).then_some(m))
+                .on_press_maybe(on_press.clone())
                 .class(BtnClass::custom(move |th: &Theme, status| {
                     use iced_button::Status::*;
                     let (background, border, text_color) =
                         surface(th, selected, status == Hovered, status == Pressed, status == Disabled);
                     iced_button::Style { background, border, text_color, ..iced_button::Style::default() }
-                }))
-                .into(),
+                }));
+                // one control, named by its title
+                focusable(b).on_activate_maybe(on_press).ring(Ring::Outside).radius(t.shape.rounded).into()
+            }
             None => container(content)
                 .width(cd.width)
                 .class(Container::custom(move |th: &Theme| {

@@ -11,6 +11,8 @@
 //! - [`typography`], [`icon`], [`font`]: the type scale, Lucide, Geist.
 //! - [`widget`]: the design system's components.
 //! - [`motion`]: the motion table, tweens, loops and self-animating canvases.
+//! - [`focus`]: keyboard focus for every control — Tab order, the focus ring,
+//!   Enter/Space, arrow-key groups.
 //! - [`app`]: the runtime — window, app id, single instance, `--version`, live
 //!   theme, the app shell (rail, header, pane).
 //!
@@ -19,6 +21,7 @@
 //! ```
 
 pub mod app;
+pub mod focus;
 pub mod font;
 pub mod icon;
 pub mod motion;
@@ -30,8 +33,11 @@ pub use ewe_tokens as tokens;
 pub use iced;
 pub use theme::Theme;
 
+/// The renderer every libewe widget draws with (iced's: wgpu, or tiny-skia).
+pub type Renderer = iced::Renderer;
+
 /// An element drawn with the ewe theme.
-pub type Element<'a, Message> = iced::Element<'a, Message, Theme, iced::Renderer>;
+pub type Element<'a, Message> = iced::Element<'a, Message, Theme, Renderer>;
 
 /// The things almost every ewe app file uses.
 pub mod prelude {

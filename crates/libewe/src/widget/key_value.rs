@@ -12,7 +12,7 @@
 //! ])
 //! ```
 
-use iced::widget::{Column, Row, column, container, row, rule, space, text};
+use iced::widget::{Column, Row, container, row, rule, space, text};
 use iced::{Alignment, Length, Padding};
 
 use crate::theme::{self, Divider, Text as TextClass};
@@ -80,23 +80,26 @@ pub fn key_value<'a, Message: Clone + 'a>(items: impl IntoIterator<Item = KeyVal
     let bw = t.shape.border_1;
     let items: Vec<_> = items.into_iter().collect();
     let n = items.len();
-    let mut labels = Column::new().width(Length::Shrink);
+    let label_text = |l: String| apply(text(l), Type::Body).class(TextClass::Muted).wrapping(text::Wrapping::None);
+    // The label column is as wide as its longest label (a grid's
+    // `max-content`): the label cells shrink to their text, so the column
+    // takes the widest, and the dividers between them fill that width.
+    let mut labels = Column::new();
     let mut values = Column::new().width(Length::Fill);
     for (i, item) in items.into_iter().enumerate() {
         let last = i + 1 == n;
         // both cells of a row share one height, so the two columns line up
         let line = if item.on_copy.is_some() { s.control_sm } else { s.line_md };
         let cell = |content: Element<'a, Message>, width: Length| -> Element<'a, Message> {
-            let cell = container(row![space().width(0).height(line), content].align_y(Alignment::Center).width(width))
+            // a fixed height per row keeps the two columns in line
+            container(content)
                 .padding(Padding::from([s.space_xs, 0.0]))
-                .width(width);
-            if last {
-                cell.into()
-            } else {
-                column![cell, rule::horizontal(bw).class(Divider::Subtle)].width(width).into()
-            }
+                .height(line + 2.0 * s.space_xs)
+                .center_y(line + 2.0 * s.space_xs)
+                .width(width)
+                .into()
         };
-        labels = labels.push(cell(apply(text(item.label), Type::Body).class(TextClass::Muted).wrapping(text::Wrapping::None).into(), Length::Shrink));
+        labels = labels.push(cell(label_text(item.label).into(), Length::Shrink));
 
         let shown = match item.shorten {
             Some(keep) => shorten_middle(&item.value, keep),
@@ -122,8 +125,13 @@ pub fn key_value<'a, Message: Clone + 'a>(items: impl IntoIterator<Item = KeyVal
             v = v.push(icon_button("copy", "Copy").size(ControlSize::Sm).on_press(m));
         }
         values = values.push(cell(v.into(), Length::Fill));
+        if !last {
+            labels = labels.push(rule::horizontal(bw).class(Divider::Subtle));
+            values = values.push(rule::horizontal(bw).class(Divider::Subtle));
+        }
     }
-    row![labels, values].spacing(s.space_md).width(Length::Fill).into()
+    // set after the pushes: a column takes on its children's Fill otherwise
+    row![labels.width(Length::Shrink), values].spacing(s.space_md).width(Length::Fill).into()
 }
 
 #[cfg(test)]

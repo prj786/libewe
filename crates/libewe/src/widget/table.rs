@@ -31,9 +31,11 @@ use iced::alignment::Horizontal;
 use iced::widget::{Column, Row, button as iced_button, checkbox, container, row, rule, space, text};
 use iced::{Alignment, Length, Padding, Pixels, border};
 
+use crate::focus::{Ring, focusable};
 use crate::icon::{self, icon};
+use crate::widget::ellipsis::ellipsis;
 use crate::theme::{self, Button as BtnClass, Container, Divider, Text as TextClass, Theme, bg, color};
-use crate::typography::{Type, apply};
+use crate::typography::Type;
 use crate::{Element, font};
 
 /// Sort order.
@@ -281,6 +283,7 @@ impl<'a, Message: Clone + 'a> From<Table<'a, Message>> for Element<'a, Message> 
         let mut head = Row::new().height(s.control_md).width(Length::Fill);
         if let Some((_, all)) = &tb.on_select {
             let msg = all(state != Mixed::All);
+            let activate = msg.clone();
             let mut b = checkbox(state != Mixed::None).on_toggle(move |_| msg.clone()).size(s.icon_md);
             if state == Mixed::Some {
                 b = b.icon(checkbox::Icon {
@@ -291,7 +294,7 @@ impl<'a, Message: Clone + 'a> From<Table<'a, Message>> for Element<'a, Message> 
                     shaping: text::Shaping::Basic,
                 });
             }
-            head = head.push(check_box(b.into()));
+            head = head.push(check_box(focusable(b).on_activate(activate).ring(Ring::Outside).radius(t.shape.slight).into()));
         }
         for col in &tb.columns {
             let sorted = tb.sort.as_ref().filter(|(k, _)| *k == col.key).map(|(_, o)| *o);
@@ -309,9 +312,11 @@ impl<'a, Message: Clone + 'a> From<Table<'a, Message>> for Element<'a, Message> 
             }
             let class = if sorted.is_some() { TextClass::Primary } else { TextClass::Muted };
             let content: Element<'a, Message> = match (&tb.on_sort, col.sortable) {
-                (Some(f), true) => iced_button(label)
+                (Some(f), true) => {
+                    let m = f(col.key.clone());
+                    let b = iced_button(label)
                     .padding(0)
-                    .on_press(f(col.key.clone()))
+                    .on_press(m.clone())
                     .class(BtnClass::custom(move |th: &Theme, status| {
                         let c = th.colors();
                         let fg = match (class, status) {
@@ -320,8 +325,9 @@ impl<'a, Message: Clone + 'a> From<Table<'a, Message>> for Element<'a, Message> 
                             _ => c.text_muted,
                         };
                         iced_button::Style { text_color: color(fg), ..iced_button::Style::default() }
-                    }))
-                    .into(),
+                    }));
+                    focusable(b).on_activate(m).ring(Ring::Outside).radius(t.shape.slight).into()
+                }
                 _ => container(label)
                     .class(Container::custom(move |th: &Theme| container::Style {
                         text_color: Some(color(if class == TextClass::Primary { th.colors().text_primary } else { th.colors().text_muted })),
@@ -347,21 +353,20 @@ impl<'a, Message: Clone + 'a> From<Table<'a, Message>> for Element<'a, Message> 
             let mut line = Row::new().height(row_h).width(Length::Fill);
             if let Some((one, _)) = &tb.on_select {
                 let (on, off) = (one(i, true), one(i, false));
+                let activate = if r.selected { off.clone() } else { on.clone() };
                 let b = checkbox(r.selected).on_toggle(move |v| if v { on.clone() } else { off.clone() }).size(s.icon_md);
-                line = line.push(check_box(b.into()));
+                line = line.push(check_box(focusable(b).on_activate(activate).ring(Ring::Outside).radius(t.shape.slight).into()));
             }
             for (col, c) in tb.columns.iter().zip(r.cells) {
                 let content: Element<'a, Message> = match c {
                     Cell::Element(e) => e,
-                    Cell::Text(v) => {
-                        let tx = if col.mono {
-                            apply(text(v), Type::Mono)
-                        } else {
-                            apply(text(v), Type::Body)
-                        }
-                        .wrapping(text::Wrapping::None);
-                        if col.muted { tx.class(TextClass::Muted).into() } else { tx.into() }
-                    }
+                    // never wrapped: truncated with "…"
+                    Cell::Text(v) => ellipsis(v)
+                        .style(if col.mono { Type::Mono } else { Type::Body })
+                        .class(if col.muted { TextClass::Muted } else { TextClass::Inherit })
+                        .width(Length::Fill)
+                        .align_x(col.align)
+                        .into(),
                 };
                 line = line.push(cell_box(content, col.width, col.align));
             }
@@ -369,11 +374,10 @@ impl<'a, Message: Clone + 'a> From<Table<'a, Message>> for Element<'a, Message> 
             let bottom = if last { inner } else { 0.0 };
             let selected = r.selected;
             let clickable = r.on_press.is_some();
-            body = body.push(
-                iced_button(line)
+            let row_button = iced_button(line)
                     .padding(0)
                     .width(Length::Fill)
-                    .on_press_maybe(r.on_press)
+                    .on_press_maybe(r.on_press.clone())
                     .class(BtnClass::custom(move |th: &Theme, status| {
                         let c = th.colors();
                         let fill = match status {
@@ -391,8 +395,9 @@ impl<'a, Message: Clone + 'a> From<Table<'a, Message>> for Element<'a, Message> 
                             },
                             ..iced_button::Style::default()
                         }
-                    })),
-            );
+                    }));
+            // a clickable row is a Tab stop, ringed on its edge like a list row
+            body = body.push(focusable(row_button).on_activate_maybe(r.on_press).ring(Ring::Inside).radius(bottom));
             if rows.peek().is_some() {
                 body = body.push(rule::horizontal(bw).class(Divider::Subtle));
             }
