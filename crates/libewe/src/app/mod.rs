@@ -731,15 +731,35 @@ fn update<A: App>(r: &mut Runtime<A>, message: Message<A::Message>) -> Task<Mess
     }
 }
 
+thread_local! {
+    /// The window whose view is being built, for widgets that must know it
+    /// (a `drag_area` answers system drags for its window only).
+    static CURRENT_WINDOW: std::cell::Cell<Option<window::Id>> = const { std::cell::Cell::new(None) };
+}
+
+/// The window whose view the runtime is building right now (`None` outside a
+/// view, or outside the runtime).
+pub(crate) fn current_window() -> Option<window::Id> {
+    CURRENT_WINDOW.with(|w| w.get())
+}
+
+/// Build with `id` as the current window (what the runtime does around a view).
+pub(crate) fn with_current_window<T>(id: Option<window::Id>, f: impl FnOnce() -> T) -> T {
+    let before = CURRENT_WINDOW.with(|w| w.replace(id));
+    let out = f();
+    CURRENT_WINDOW.with(|w| w.set(before));
+    out
+}
+
 fn view<A: App>(r: &Runtime<A>, id: window::Id) -> Element<'_, Message<A::Message>> {
     // Every window's view sits in a focus scope: Tab / Shift+Tab / Escape (see `crate::focus`).
     // the main window is `view()`; every other one — a second window of the
     // main kind too (Ctrl+N in a file manager) — is `view_window()`. Routing
     // by kind drew the main window's view in every window of its kind.
-    let inner = match r.core.window(id) {
+    let inner = with_current_window(Some(id), || match r.core.window(id) {
         Some(w) if Some(w.id) != r.core.window => r.app.view_window(&r.core, w),
         _ => r.app.view(&r.core),
-    };
+    });
     crate::focus::scope(inner.map(Message::App)).into()
 }
 

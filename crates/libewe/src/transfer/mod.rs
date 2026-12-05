@@ -267,7 +267,11 @@ struct Hover {
 
 static HOVER: Mutex<Option<Hover>> = Mutex::new(None);
 
-fn mark_in_use() {
+/// Something will use transfers (a subscription, a drag area that takes
+/// system drops, a source that carries files): the worker starts with the
+/// first window, so its pointer and data device exist before a drag can
+/// reach the window.
+pub(crate) fn mark_in_use() {
     IN_USE.store(true, Ordering::Relaxed);
 }
 

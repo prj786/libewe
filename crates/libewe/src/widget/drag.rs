@@ -51,7 +51,9 @@
 //! whether it is a copy. One drop code path for a file manager: its own rows
 //! and anyone else's. A system drag is answered per position (accept over a
 //! target that takes it, "no drop" elsewhere; Ctrl held asks for a copy).
-//! Apps with several windows say which one the area is in ([`DragArea::window`]).
+//! An area knows the window it is drawn in — the runtime tells it while a
+//! view is built — so a drag over another of the app's windows never lights
+//! it or takes its drop; outside the runtime, say it ([`DragArea::window`]).
 
 use std::any::Any;
 use std::path::PathBuf;
@@ -169,6 +171,10 @@ impl<'a, K: DragKey, Message> DragSource<'a, K, Message> {
     /// the drag can leave the window and land in another app.
     pub fn files(mut self, paths: impl IntoIterator<Item = PathBuf>) -> Self {
         self.files = paths.into_iter().collect();
+        if !self.files.is_empty() {
+            // a drag out may follow: have the worker ready before it does
+            transfer::mark_in_use();
+        }
         self
     }
 }
@@ -525,9 +531,16 @@ pub struct DragArea<'a, K, Message> {
 }
 
 /// The region `content` covers takes drags from its [`drag_source`]s to its
-/// [`drop_target`]s. One around the app's view is the usual pattern.
+/// [`drop_target`]s. One around the app's view is the usual pattern. Built
+/// in a view the runtime asked for, it knows the window it is in.
 pub fn drag_area<'a, K: DragKey, Message>(content: impl Into<Element<'a, Message>>) -> DragArea<'a, K, Message> {
-    DragArea { content: content.into(), on_drop: None, on_drag: None, on_drop_files: None, window: None }
+    DragArea {
+        content: content.into(),
+        on_drop: None,
+        on_drag: None,
+        on_drop_files: None,
+        window: crate::app::current_window(),
+    }
 }
 
 impl<'a, K: DragKey, Message> DragArea<'a, K, Message> {
@@ -549,13 +562,17 @@ impl<'a, K: DragKey, Message> DragArea<'a, K, Message> {
     /// position. Without it, system drags are not the area's business.
     pub fn on_drop_files(mut self, f: impl Fn(FilesDropped<K>) -> Message + 'a) -> Self {
         self.on_drop_files = Some(Box::new(f));
+        // system drags will reach the window: have the worker's pointer and
+        // data device bound before the window maps, or an enter is missed
+        transfer::mark_in_use();
         self
     }
-    /// The window this area is drawn in (`core.window`, or the `Window`'s id
-    /// in `view_window`), so a drag over another of the app's windows does not
-    /// light this one. One-window apps can leave it.
+    /// The window this area is drawn in. Built in a view the runtime asked
+    /// for, the area already knows it; this is for an area built elsewhere
+    /// (`None` keeps what it knows). A drag over another of the app's windows
+    /// then never lights this one or takes its drop.
     pub fn window(mut self, id: Option<window::Id>) -> Self {
-        self.window = id;
+        self.window = id.or(self.window);
         self
     }
 }
@@ -1487,6 +1504,22 @@ mod tests {
         let mut find = FindTarget::<&str>::at(Point::new(10.0, 190.0), None);
         run_scrolled(&mut find, Vector::ZERO, &mut rows);
         assert_eq!(find.found, None);
+    }
+
+    #[test]
+    fn an_area_built_in_a_view_knows_its_window_and_wants_the_worker() {
+        let id = window::Id::unique();
+        let other = window::Id::unique();
+        let make = || drag_area::<&'static str, ()>(iced::widget::text("x"));
+        let a = crate::app::with_current_window(Some(id), make);
+        assert_eq!(a.window, Some(id), "the runtime's window");
+        assert_eq!(a.window(None).window, Some(id), "None keeps what it knows");
+        let a = crate::app::with_current_window(Some(id), make);
+        assert_eq!(a.window(Some(other)).window, Some(other), "said outright: that one");
+        assert_eq!(make().window, None, "outside a view: unknown");
+        // taking system drops means the worker must be up before the window maps
+        let _ = make().on_drop_files(|_| ());
+        assert!(transfer::in_use());
     }
 
     #[test]
