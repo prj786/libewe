@@ -2023,6 +2023,7 @@ version = "0.1.0-alpha.1"
 dependencies = [
  "ewe-tokens",
  "iced",
+ "iced_test",
  "jiff",
  "serde",
  "serde_json",

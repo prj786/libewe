@@ -11,17 +11,22 @@
 //!     .divider()
 //!     .item(menu_item("Move to trash").icon("trash-2").shortcut(["Del"]).danger().on_select(Msg::Trash));
 //!
-//! menu_button(button("Options").trailing_icon("chevron-down"), actions.clone()) // a dropdown
-//! context_menu(file_tile, actions)                                              // right-click
+//! menu_button(button("Options").trailing_icon("chevron-down"), actions)  // a dropdown
+//! context_menu(file_tile, other_actions)                                 // right-click
 //! ```
 //!
 //! A menu is `surface-overlay` with a 1px `border-subtle`, `rounded` radius,
 //! `space-xs` padding and `shadow-float`, 176–320px wide; items are 28px
 //! (`control-md`) with `space-s` sides and a `secondary` radius. Open menus are
 //! iced overlays: they escape scrollables, open `space-xs` from the trigger and
-//! flip to stay in the window. Up/Down move the highlight (focus ring),
-//! Enter/Space choose, Right opens a submenu, Left or Esc closes it, Esc closes
-//! the menu; a click outside closes it; choosing an item closes the whole menu.
+//! flip to stay in the window.
+//!
+//! Keyboard (the focus layer): the trigger is a Tab stop; Enter or Space opens
+//! the menu with focus on its first item. Items are focusables in a
+//! `focus::group` — Up/Down/Home/End move the ring (`Ring::Inside`),
+//! Enter/Space choose, Right (or Enter) opens a submenu, Left or Esc closes it,
+//! Esc closes the menu and focus stays on the trigger, Tab closes it and moves
+//! on. A click outside closes it; choosing an item closes the whole menu.
 //! Submenus also open after the pointer rests on their item for `durBase`.
 
 use std::time::Instant;
@@ -33,13 +38,14 @@ use iced::keyboard::{self, key};
 use iced::widget::{button as iced_button, container, row, rule, space, text};
 use iced::{Alignment, Event, Length, Padding, Pixels, Point, Rectangle, Size};
 
+use crate::focus::{self, Ring};
 use crate::icon::icon;
 use crate::theme::{self, Button as BtnClass, Container, Text as TextClass, Theme};
-use crate::widget::anchor::{self, Anchored, Closer, Content, Placement, State, Target, Trigger};
+use crate::widget::anchor::{self, Anchored, Closer, Content, FocusNth, Focused, Placement, State, Target, Trigger};
+use crate::widget::ellipsis::ellipsis;
 use crate::widget::fit::{FitColumn, Marks};
 use crate::widget::keys;
-use crate::{Element, font};
-use iced::Renderer;
+use crate::{Element, Renderer, font};
 
 // ---------------------------------------------------------------------------
 // Builders
@@ -92,7 +98,7 @@ impl<'a, Message> Menu<'a, Message> {
         self
     }
     /// Show the keyboard focus ring on item `index` — a static preview; open
-    /// menus track the highlight themselves.
+    /// menus move focus themselves.
     pub fn focused(mut self, index: usize) -> Self {
         self.focused = Some(index);
         self
@@ -175,6 +181,8 @@ impl<'a, Message> MenuItem<'a, Message> {
 // ---------------------------------------------------------------------------
 
 pub(crate) struct BuiltMenu<'a, Message> {
+    /// `focus::group(FitColumn(rows))`: Up/Down/Home/End move focus among the
+    /// items once one has it.
     pub element: Element<'a, Message>,
     pub items: Vec<Slot<'a, Message>>,
 }
@@ -182,7 +190,6 @@ pub(crate) struct BuiltMenu<'a, Message> {
 pub(crate) struct Slot<'a, Message> {
     /// The child index of this item in the card.
     pub row: usize,
-    pub message: Option<Message>,
     /// (index among this menu's submenus, the submenu)
     pub submenu: Option<(usize, BuiltMenu<'a, Message>)>,
 }
@@ -216,6 +223,11 @@ pub(crate) fn diff_tree<Message>(tree: &mut Tree, m: &BuiltMenu<'_, Message>) {
     }
 }
 
+/// The card's layout inside the focus group.
+fn card_layout(layout: Layout<'_>) -> Layout<'_> {
+    layout.children().next().unwrap_or(layout)
+}
+
 impl<'a, Message: Clone + 'a> Menu<'a, Message> {
     pub(crate) fn build(self) -> BuiltMenu<'a, Message> {
         let t = theme::tokens();
@@ -240,6 +252,7 @@ impl<'a, Message: Clone + 'a> Menu<'a, Message> {
                 ),
                 Entry::Item(mut item) => {
                     let row = children.len();
+                    let focused = self.focused == Some(items.len());
                     let submenu = item.submenu.take().map(|m| {
                         let k = subs;
                         subs += 1;
@@ -247,22 +260,21 @@ impl<'a, Message: Clone + 'a> Menu<'a, Message> {
                     });
                     let message =
                         if item.disabled || submenu.is_some() { None } else { item.on_select.clone() };
-                    children.push(item_row(item, has_icons, submenu.is_some(), message.clone()));
-                    items.push(Slot { row, message, submenu });
+                    children.push(item_row(item, has_icons, submenu.is_some(), message, focused));
+                    items.push(Slot { row, submenu });
                 }
             }
         }
-        let marks = Marks { ring: self.focused.and_then(|i| items.get(i)).map(|s: &Slot<_>| s.row), open: None };
         let (min, max) = match self.width {
             Some(w) => (w, w),
             None => (6.0 * s.control_md + s.space_s, 10.0 * s.control_lg),
         };
-        let element = FitColumn::new(children)
+        let card = FitColumn::new(children)
             .padding(s.space_xs)
             .width_range(min, max)
             .surface(Container::Menu)
-            .marks(marks, t.shape.secondary)
-            .into();
+            .marks(Marks::default(), t.shape.secondary);
+        let element = focus::group(card).axis(focus::Axis::Vertical).into();
         BuiltMenu { element, items }
     }
 }
@@ -272,6 +284,7 @@ fn item_row<'a, Message: Clone + 'a>(
     has_icons: bool,
     has_submenu: bool,
     message: Option<Message>,
+    focused: bool,
 ) -> Element<'a, Message> {
     let t = theme::tokens();
     let s = &t.size;
@@ -284,11 +297,10 @@ fn item_row<'a, Message: Clone + 'a>(
     let weight = if item.checked { iced::font::Weight::Medium } else { iced::font::Weight::Normal };
     let label_class = if item.danger || item.disabled { TextClass::Inherit } else { TextClass::Primary };
     r = r.push(
-        text(item.label)
+        ellipsis(item.label)
             .size(s.font_md)
             .line_height(Pixels(s.line_md))
             .font(font::sans(weight))
-            .wrapping(text::Wrapping::None)
             .width(Length::Fill)
             .class(label_class),
     );
@@ -316,6 +328,7 @@ fn item_row<'a, Message: Clone + 'a>(
         on_select: message,
         danger: item.danger,
         disabled: item.disabled,
+        focused,
         height: s.control_md,
         padding: Padding::from([0.0, s.space_s]),
     })
@@ -331,6 +344,8 @@ impl<'a, Message: Clone + 'a> From<Menu<'a, Message>> for Element<'a, Message> {
 // A menu row: a pressable surface that is not iced's button, so an item with a
 // submenu looks enabled without a message, and the icon can be `text-secondary`
 // at rest and `text-primary` on hover while the label stays `text-primary`.
+// Every row — disabled ones too, so their reason can be read — is a focusable
+// of the focus layer: Enter/Space choose it, the ring is `Ring::Inside`.
 // ---------------------------------------------------------------------------
 
 struct MenuRow<'a, Message> {
@@ -338,6 +353,7 @@ struct MenuRow<'a, Message> {
     on_select: Option<Message>,
     danger: bool,
     disabled: bool,
+    focused: bool,
     height: f32,
     padding: Padding,
 }
@@ -346,6 +362,7 @@ struct MenuRow<'a, Message> {
 struct RowState {
     pressed: bool,
     hovered: bool,
+    focus: focus::State,
 }
 
 impl<Message: Clone> Widget<Message, Theme, Renderer> for MenuRow<'_, Message> {
@@ -353,7 +370,10 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for MenuRow<'_, Message> {
         tree::Tag::of::<RowState>()
     }
     fn state(&self) -> tree::State {
-        tree::State::new(RowState::default())
+        tree::State::new(RowState {
+            focus: focus::State { focused: self.focused, visible: self.focused },
+            ..RowState::default()
+        })
     }
     fn children(&self) -> Vec<Tree> {
         vec![Tree::new(&self.content)]
@@ -377,7 +397,8 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for MenuRow<'_, Message> {
     }
 
     fn operate(&mut self, tree: &mut Tree, layout: Layout<'_>, renderer: &Renderer, operation: &mut dyn Operation) {
-        operation.container(None, layout.bounds());
+        let state = tree.state.downcast_mut::<RowState>();
+        operation.focusable(None, layout.bounds(), &mut state.focus);
         operation.traverse(&mut |op| {
             self.content.as_widget_mut().operate(
                 &mut tree.children[0],
@@ -404,6 +425,8 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for MenuRow<'_, Message> {
         match event {
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) if over => {
                 state.pressed = true;
+                // a pointer press focuses silently, like every focusable
+                state.focus = focus::State { focused: true, visible: false };
                 shell.capture_event();
                 shell.request_redraw();
             }
@@ -417,6 +440,16 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for MenuRow<'_, Message> {
                 }
                 shell.capture_event();
                 shell.request_redraw();
+            }
+            Event::Keyboard(keyboard::Event::KeyPressed { key, .. })
+                if state.focus.focused && !shell.is_event_captured() =>
+            {
+                let activate = matches!(key.as_ref(), keyboard::Key::Named(key::Named::Enter | key::Named::Space))
+                    || matches!(key.as_ref(), keyboard::Key::Character(" "));
+                if activate && let Some(m) = self.on_select.clone().filter(|_| !self.disabled) {
+                    shell.publish(m);
+                    shell.capture_event();
+                }
             }
             _ => {}
         }
@@ -480,6 +513,9 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for MenuRow<'_, Message> {
             cursor,
             viewport,
         );
+        if state.focus.focused && state.focus.visible {
+            focus::draw_ring(renderer, theme, layout.bounds(), Ring::Inside, theme.tokens().shape.secondary);
+        }
     }
 }
 
@@ -514,12 +550,12 @@ impl<'a, 'b, Message: Clone> MenuOverlay<'a, 'b, Message> {
             state.levels.push(anchor::Level::default());
         }
         let lvl = state.levels[depth];
-        let row = |i: Option<usize>| i.and_then(|i| menu.items.get(i)).map(|s| s.row);
-        let marks = Marks { ring: if lvl.keyboard { row(lvl.highlight) } else { None }, open: row(lvl.sub) };
-        if let Some(t) = tree.children.first_mut()
+        let open = lvl.sub.and_then(|i| menu.items.get(i)).map(|s| s.row);
+        // tree: [group → [card], submenus…]
+        if let Some(t) = tree.children.first_mut().and_then(|g| g.children.first_mut())
             && matches!(t.state, tree::State::Some(_))
         {
-            *t.state.downcast_mut::<Marks>() = marks;
+            t.state.downcast_mut::<Marks>().open = open;
         }
         MenuOverlay { menu, tree, state, closer, depth, anchor, placement, gap }
     }
@@ -533,32 +569,25 @@ impl<'a, 'b, Message: Clone> MenuOverlay<'a, 'b, Message> {
         self.state.levels.get_mut(self.depth)
     }
 
-    fn step(&mut self, to: Step) {
-        let n = self.menu.items.len();
-        let Some(lvl) = self.level() else { return };
-        if n == 0 {
-            return;
-        }
-        let next = match (to, lvl.highlight) {
-            (Step::First, _) | (Step::Next, None) => 0,
-            (Step::Last, _) | (Step::Prev, None) => n - 1,
-            (Step::Next, Some(i)) => (i + 1) % n,
-            (Step::Prev, Some(i)) => (i + n - 1) % n,
-        };
-        lvl.highlight = Some(next);
-        lvl.keyboard = true;
-        lvl.hover = None;
+    /// The focused item, if any (rows are the card's only focusables).
+    fn focused(&mut self, layout: Layout<'_>, renderer: &Renderer) -> Option<usize> {
+        let mut op = Focused::default();
+        self.menu.element.as_widget_mut().operate(&mut self.tree.children[0], layout, renderer, &mut op);
+        op.found
+    }
+
+    fn focus_item(&mut self, target: Option<usize>, layout: Layout<'_>, renderer: &Renderer) {
+        let mut op = FocusNth { target, current: 0 };
+        self.menu.element.as_widget_mut().operate(&mut self.tree.children[0], layout, renderer, &mut op);
     }
 
     fn open_sub(&mut self, i: usize, keyboard: bool, shell: &mut Shell<'_, Message>) {
         let depth = self.depth;
         let Some(lvl) = self.level() else { return };
         lvl.sub = Some(i);
-        lvl.highlight = Some(i);
-        lvl.keyboard = keyboard;
         lvl.hover = None;
         self.state.levels.truncate(depth + 1);
-        self.state.levels.push(anchor::Level { highlight: keyboard.then_some(0), keyboard, ..Default::default() });
+        self.state.levels.push(anchor::Level { fresh: true, focus_first: keyboard, ..Default::default() });
         shell.invalidate_layout();
         shell.request_redraw();
     }
@@ -573,12 +602,11 @@ impl<'a, 'b, Message: Clone> MenuOverlay<'a, 'b, Message> {
         shell.request_redraw();
     }
 
-    /// Close this submenu (back to the parent's highlight).
+    /// Close this submenu; its parent item keeps focus.
     fn close_self(&mut self, shell: &mut Shell<'_, Message>) {
         let depth = self.depth;
         if let Some(parent) = self.state.levels.get_mut(depth.wrapping_sub(1)) {
             parent.sub = None;
-            parent.keyboard = true;
         }
         self.state.levels.truncate(depth);
         shell.invalidate_layout();
@@ -593,14 +621,36 @@ impl<'a, 'b, Message: Clone> MenuOverlay<'a, 'b, Message> {
     fn close_chosen(&mut self, shell: &mut Shell<'_, Message>) {
         Closer { controlled: self.closer.controlled, on_close: None }.close(self.state, shell);
     }
-}
 
-#[derive(Clone, Copy)]
-enum Step {
-    First,
-    Last,
-    Next,
-    Prev,
+    /// Keys the rows and the focus group left alone.
+    fn key(&mut self, key: &keyboard::Key, layout: Layout<'_>, renderer: &Renderer, shell: &mut Shell<'_, Message>) -> bool {
+        use key::Named;
+        let depth = self.depth;
+        let n = self.menu.items.len();
+        match key.as_ref() {
+            keyboard::Key::Named(Named::Escape) => {
+                if depth == 0 { self.close_all(shell) } else { self.close_self(shell) }
+            }
+            keyboard::Key::Named(Named::ArrowLeft) if depth > 0 => self.close_self(shell),
+            // nothing focused yet: Down enters at the top, Up at the bottom
+            keyboard::Key::Named(Named::ArrowDown | Named::Home) if n > 0 => self.focus_item(Some(0), layout, renderer),
+            keyboard::Key::Named(Named::ArrowUp | Named::End) if n > 0 => self.focus_item(Some(n - 1), layout, renderer),
+            keyboard::Key::Named(Named::ArrowRight | Named::Enter | Named::Space) => {
+                match self.focused(layout, renderer) {
+                    Some(i) if self.menu.items[i].submenu.is_some() => self.open_sub(i, true, shell),
+                    _ => return false,
+                }
+            }
+            // Tab leaves the menu: close it and let the scope move focus on
+            keyboard::Key::Named(Named::Tab) => {
+                self.close_all(shell);
+                return false;
+            }
+            _ => return false,
+        }
+        shell.request_redraw();
+        true
+    }
 }
 
 impl<Message: Clone> Overlay<Message, Theme, Renderer> for MenuOverlay<'_, '_, Message> {
@@ -610,7 +660,17 @@ impl<Message: Clone> Overlay<Message, Theme, Renderer> for MenuOverlay<'_, '_, M
         let node =
             self.menu.element.as_widget_mut().layout(&mut self.tree.children[0], renderer, &layout::Limits::new(Size::ZERO, max));
         let at = anchor::place(self.anchor, node.size(), bounds, self.placement, self.gap, margin);
-        node.move_to(at)
+        let node = node.move_to(at);
+        if let Some(lvl) = self.level()
+            && lvl.fresh
+        {
+            let first = lvl.focus_first;
+            lvl.fresh = false;
+            lvl.focus_first = false;
+            // stale focus from the last time this menu was open goes
+            self.focus_item(first.then_some(0), Layout::new(&node), renderer);
+        }
+        node
     }
 
     fn draw(&self, renderer: &mut Renderer, theme: &Theme, style: &renderer::Style, layout: Layout<'_>, cursor: mouse::Cursor) {
@@ -635,79 +695,15 @@ impl<Message: Clone> Overlay<Message, Theme, Renderer> for MenuOverlay<'_, '_, M
             return;
         }
         let bounds = layout.bounds();
-        let rows: Vec<Rectangle> = layout.children().map(|l| l.bounds()).collect();
+        let rows: Vec<Rectangle> = card_layout(layout).children().map(|l| l.bounds()).collect();
         let depth = self.depth;
-
-        if let Some(key) = anchor::key_pressed(event) {
-            use key::Named;
-            let handled = match key.as_ref() {
-                keyboard::Key::Named(Named::Escape) => {
-                    if depth == 0 { self.close_all(shell) } else { self.close_self(shell) }
-                    true
-                }
-                keyboard::Key::Named(Named::ArrowLeft) if depth > 0 => {
-                    self.close_self(shell);
-                    true
-                }
-                keyboard::Key::Named(Named::ArrowDown) => {
-                    self.step(Step::Next);
-                    true
-                }
-                keyboard::Key::Named(Named::ArrowUp) => {
-                    self.step(Step::Prev);
-                    true
-                }
-                keyboard::Key::Named(Named::Home) => {
-                    self.step(Step::First);
-                    true
-                }
-                keyboard::Key::Named(Named::End) => {
-                    self.step(Step::Last);
-                    true
-                }
-                keyboard::Key::Named(Named::ArrowRight) => {
-                    let h = self.level().and_then(|l| l.highlight);
-                    if let Some(i) = h
-                        && self.menu.items.get(i).is_some_and(|s| s.submenu.is_some())
-                    {
-                        self.open_sub(i, true, shell);
-                    }
-                    true
-                }
-                keyboard::Key::Named(Named::Enter | Named::Space) => {
-                    let h = self.level().and_then(|l| l.highlight);
-                    if let Some(i) = h
-                        && let Some(slot) = self.menu.items.get(i)
-                    {
-                        if slot.submenu.is_some() {
-                            self.open_sub(i, true, shell);
-                        } else if let Some(m) = slot.message.clone() {
-                            shell.publish(m);
-                            self.close_chosen(shell);
-                        }
-                    }
-                    true
-                }
-                _ => false,
-            };
-            if handled {
-                shell.capture_event();
-                shell.request_redraw();
-                return;
-            }
-        }
-
         let pause = theme::tokens().motion.base();
+
         match event {
             Event::Mouse(mouse::Event::CursorMoved { .. }) => {
                 if let Some(i) = self.item_at(&rows, cursor) {
                     let has_sub = self.menu.items[i].submenu.is_some();
                     let lvl = &mut self.state.levels[depth];
-                    if lvl.highlight != Some(i) || lvl.keyboard {
-                        lvl.highlight = Some(i);
-                        lvl.keyboard = false;
-                        shell.request_redraw();
-                    }
                     if has_sub {
                         if lvl.sub != Some(i) && lvl.hover.map(|(j, _)| j) != Some(i) {
                             let now = Instant::now();
@@ -756,8 +752,9 @@ impl<Message: Clone> Overlay<Message, Theme, Renderer> for MenuOverlay<'_, '_, M
             _ => {}
         }
 
+        // the rows (Enter/Space, clicks) and the focus group (Up/Down/Home/End)
         let mut messages = Vec::new();
-        let published = {
+        let (published, captured) = {
             let mut local = Shell::new(&mut messages);
             self.menu.element.as_widget_mut().update(
                 &mut self.tree.children[0],
@@ -770,13 +767,21 @@ impl<Message: Clone> Overlay<Message, Theme, Renderer> for MenuOverlay<'_, '_, M
                 &bounds,
             );
             anchor::forward(&local, shell);
-            !local.is_empty()
+            (!local.is_empty(), local.is_event_captured())
         };
         for m in messages {
             shell.publish(m);
         }
         if published {
             self.close_chosen(shell);
+            return;
+        }
+        if !captured
+            && let Some(key) = anchor::key_pressed(event)
+            && self.key(key, layout, renderer, shell)
+        {
+            shell.capture_event();
+            return;
         }
         if matches!(event, Event::Mouse(mouse::Event::ButtonPressed(_))) && cursor.is_over(bounds) {
             shell.capture_event();
@@ -796,7 +801,7 @@ impl<Message: Clone> Overlay<Message, Theme, Renderer> for MenuOverlay<'_, '_, M
     ) -> Option<overlay::Element<'c, Message, Theme, Renderer>> {
         let lvl = *self.state.levels.get(self.depth)?;
         let i = lvl.sub?;
-        let row = layout.children().nth(self.menu.items.get(i)?.row)?.bounds();
+        let row = card_layout(layout).children().nth(self.menu.items.get(i)?.row)?.bounds();
         let card = layout.bounds();
         let pad = theme::tokens().size.space_xs;
         // the submenu's first item lines up with its parent item
@@ -872,4 +877,3 @@ impl<'a, Message: Clone + 'a> From<ContextMenu<'a, Message>> for Element<'a, Mes
         a.into()
     }
 }
-

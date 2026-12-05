@@ -17,15 +17,15 @@
 use std::time::Instant;
 
 use iced::advanced::layout::{self, Layout};
-use iced::advanced::widget::{Operation, Tree, tree};
+use iced::advanced::widget::operation::Focusable as FocusableState;
+use iced::advanced::widget::{Id, Operation, Tree, tree};
 use iced::advanced::{Clipboard, Overlay, Shell, Widget, mouse, overlay, renderer};
 use iced::keyboard::{self, key};
 use iced::{Background, Color, Event, Length, Point, Rectangle, Size, Vector};
 
-use crate::Element;
 use crate::theme::{self, Theme, outline};
 use crate::widget::menu::{self, BuiltMenu, MenuOverlay};
-use iced::Renderer;
+use crate::{Element, Renderer};
 
 /// Where an anchored overlay opens before it flips to stay inside the window.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -124,31 +124,37 @@ impl<'a> From<crate::widget::button::IconButton<'a, ()>> for Trigger<'a> {
 // State
 // ---------------------------------------------------------------------------
 
-/// One menu level's keyboard and pointer state (0 = the menu, 1 = its open
-/// submenu, …). Indices are item indices (not rows).
+/// One menu level's state (0 = the menu, 1 = its open submenu, …). Item
+/// indices, not rows. Keyboard focus itself lives in the rows (the focus
+/// layer's [`crate::focus::State`]).
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub(crate) struct Level {
-    pub highlight: Option<usize>,
-    /// The highlight came from the keyboard: draw the focus ring.
-    pub keyboard: bool,
     /// The item whose submenu is open.
     pub sub: Option<usize>,
     /// The pointer rests on a submenu item since…
     pub hover: Option<(usize, Instant)>,
+    /// Just opened: clear stale focus at the next layout…
+    pub fresh: bool,
+    /// …and focus the first item (opened from the keyboard).
+    pub focus_first: bool,
 }
 
 #[derive(Debug, Default)]
 pub(crate) struct State {
     pub open: bool,
+    /// Open at the last `overlay()` call (to notice an app-driven opening).
+    pub was_open: bool,
+    /// Opened from the keyboard (Enter or Space on the trigger).
+    pub by_keyboard: bool,
     /// Where a context menu was asked for (content coordinates).
     pub at: Point,
     pub levels: Vec<Level>,
 }
 
 impl State {
-    fn reset_levels(&mut self) {
+    fn reset_levels(&mut self, keyboard: bool) {
         self.levels.clear();
-        self.levels.push(Level::default());
+        self.levels.push(Level { fresh: true, focus_first: keyboard, ..Level::default() });
     }
 }
 
@@ -212,6 +218,19 @@ pub(crate) struct Anchored<'a, Message> {
     pub dismiss_outside: bool,
     /// Draw a focus ring of this radius round the target while open (fields).
     pub ring_when_open: Option<f32>,
+    /// When the content takes keyboard focus as it opens.
+    pub focus_on_open: FocusOnOpen,
+}
+
+/// When an opening overlay moves keyboard focus into its content (its first
+/// focusable, ring shown). Menus: when opened from the keyboard. Popovers:
+/// always ("focus moves into it when it opens").
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum FocusOnOpen {
+    Never,
+    #[default]
+    Keyboard,
+    Always,
 }
 
 impl<'a, Message> Anchored<'a, Message> {
@@ -227,6 +246,7 @@ impl<'a, Message> Anchored<'a, Message> {
             close_on_message: false,
             dismiss_outside: true,
             ring_when_open: None,
+            focus_on_open: FocusOnOpen::Keyboard,
         }
     }
 
@@ -385,7 +405,8 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Anchored<'a, 
                 if pressed && has_content && self.controlled.is_none() {
                     state.open = !state.open;
                     if state.open {
-                        state.reset_levels();
+                        state.by_keyboard = matches!(event, Event::Keyboard(_));
+                        state.reset_levels(state.by_keyboard);
                         if let Some(m) = &self.on_open {
                             shell.publish(m.clone());
                         }
@@ -413,7 +434,8 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Anchored<'a, 
                 {
                     state.open = true;
                     state.at = p;
-                    state.reset_levels();
+                    state.by_keyboard = false;
+                    state.reset_levels(false);
                     if let Some(m) = &self.on_open {
                         shell.publish(m.clone());
                     }
@@ -486,6 +508,7 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Anchored<'a, 
         let target_tree = &mut target_tree[0];
 
         if !open {
+            state.was_open = false;
             return match &mut self.target {
                 Target::Toggle(e) => e
                     .as_widget_mut()
@@ -504,6 +527,22 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Anchored<'a, 
         let gap = if matches!(self.target, Target::Context(_)) { 0.0 } else { self.gap };
         let closer = Closer { controlled: self.controlled.is_some(), on_close: self.on_close.as_ref() };
         let content_tree = &mut rest[0];
+        if !state.was_open {
+            // opened since the last look (the app's state, or a toggle): start
+            // clean, and take focus in when that is the content's way
+            state.was_open = true;
+            if state.levels.is_empty() || self.controlled.is_some() {
+                let first = match self.focus_on_open {
+                    FocusOnOpen::Always => true,
+                    FocusOnOpen::Keyboard => state.by_keyboard,
+                    FocusOnOpen::Never => false,
+                };
+                state.levels.clear();
+                state.levels.push(Level { fresh: true, focus_first: first, ..Level::default() });
+            } else if let Some(l) = state.levels.first_mut() {
+                l.focus_first |= self.focus_on_open == FocusOnOpen::Always;
+            }
+        }
         if state.levels.is_empty() {
             state.levels.push(Level::default());
         }
@@ -556,7 +595,21 @@ impl<Message: Clone> Overlay<Message, Theme, Renderer> for PlainOverlay<'_, '_, 
         let max = Size::new((bounds.width - 2.0 * margin).max(0.0), (bounds.height - 2.0 * margin).max(0.0));
         let node = self.content.as_widget_mut().layout(self.tree, renderer, &layout::Limits::new(Size::ZERO, max));
         let at = place(self.anchor, node.size(), bounds, self.placement, self.gap, margin);
-        node.move_to(at)
+        let node = node.move_to(at);
+        if let Some(level) = self.state.levels.first_mut()
+            && level.fresh
+        {
+            level.fresh = false;
+            let target = level.focus_first.then_some(0);
+            level.focus_first = false;
+            self.content.as_widget_mut().operate(
+                self.tree,
+                Layout::new(&node),
+                renderer,
+                &mut FocusNth { target, current: 0 },
+            );
+        }
+        node
     }
 
     fn draw(&self, renderer: &mut Renderer, theme: &Theme, style: &renderer::Style, layout: Layout<'_>, cursor: mouse::Cursor) {
@@ -684,6 +737,46 @@ impl<Message> Overlay<Message, Theme, Renderer> for UnitOverlay<'_> {
 
     fn index(&self) -> f32 {
         self.inner.as_overlay().index()
+    }
+}
+
+/// Focus the `target`th focusable (ring shown) and unfocus the others; `None`
+/// unfocuses them all.
+pub(crate) struct FocusNth {
+    pub target: Option<usize>,
+    pub current: usize,
+}
+
+impl Operation for FocusNth {
+    fn focusable(&mut self, _id: Option<&Id>, _bounds: Rectangle, state: &mut dyn FocusableState) {
+        if Some(self.current) == self.target {
+            state.focus();
+        } else if state.is_focused() {
+            state.unfocus();
+        }
+        self.current += 1;
+    }
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
+        operate(self);
+    }
+}
+
+/// Which focusable is focused, counting in tree order.
+#[derive(Default)]
+pub(crate) struct Focused {
+    pub current: usize,
+    pub found: Option<usize>,
+}
+
+impl Operation for Focused {
+    fn focusable(&mut self, _id: Option<&Id>, _bounds: Rectangle, state: &mut dyn FocusableState) {
+        if state.is_focused() {
+            self.found = Some(self.current);
+        }
+        self.current += 1;
+    }
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
+        operate(self);
     }
 }
 
