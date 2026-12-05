@@ -229,6 +229,110 @@ fn a_right_click_opens_a_context_menu_at_the_pointer() {
 }
 
 // ---------------------------------------------------------------------------
+// menu_at: a menu the app holds
+// ---------------------------------------------------------------------------
+
+/// What `menu_at` lays over in these tests: a big area that asks for its menu
+/// on a right press (as a row of a list does), and a button.
+fn layer_base() -> Element<'static, Msg> {
+    let area = ewe::widget::mouse_area(container(text("Rows")).width(800).height(560)).on_right_press(Msg::Open);
+    column![area, button("Behind").on_press(Msg::Behind)].into()
+}
+
+fn right_press_at(s: &mut Simulator<'_, Msg, Theme, Renderer>, p: Point) {
+    s.point_at(p);
+    let _ = s.simulate([
+        Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Right)),
+        Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Right)),
+    ]);
+}
+
+#[test]
+fn menu_at_opens_where_the_app_says() {
+    use ewe::widget::{MenuAt, menu_at};
+    // nothing open: the base works as before
+    let mut s = sim(menu_at(layer_base(), None).on_close(Msg::Trash));
+    assert!(s.find("Copy path").is_err(), "closed");
+    s.click("Behind").unwrap();
+    assert_eq!(s.into_messages().collect::<Vec<_>>(), vec![Msg::Behind]);
+
+    // at a point
+    let at = Point::new(420.0, 230.0);
+    let mut s = sim(menu_at(layer_base(), Some((MenuAt::Point(at), file_menu()))));
+    let b = s.find("Open").expect("open").bounds();
+    assert!(b.x >= at.x && b.x < at.x + 60.0 && b.y >= at.y && b.y < at.y + 30.0, "at the point, got {b:?}");
+
+    // inside the window near its corner
+    let mut s = sim(menu_at(layer_base(), Some((MenuAt::Point(Point::new(790.0, 590.0)), file_menu()))));
+    let b = s.find("Move to trash").expect("open").bounds();
+    assert!(b.x + b.width <= 800.0 && b.y + b.height <= 600.0, "clamped inside, got {b:?}");
+
+    // under a widget, like a menu button's menu
+    let target = ewe::iced::widget::Id::new("target");
+    let base = column![
+        container(text("Top")).height(200),
+        container(text("Selected row")).id(target.clone()).width(300).height(32),
+    ];
+    let mut s = sim(menu_at(base, Some((MenuAt::Widget(target), file_menu()))));
+    let b = s.find("Open").expect("open").bounds();
+    assert!(b.y > 232.0 && b.y < 232.0 + 30.0 && b.x < 60.0, "under the widget, got {b:?}");
+}
+
+#[test]
+fn menu_at_the_pointer_follows_the_last_right_press() {
+    use ewe::widget::{MenuAt, menu_at};
+    // open with no press yet: the middle of the base
+    let mut s = sim(menu_at(layer_base(), Some((MenuAt::Pointer, file_menu()))).on_close(Msg::Trash));
+    let b = s.find("Open").expect("open").bounds();
+    assert!(b.x > 300.0 && b.y > 200.0, "in the middle at first, got {b:?}");
+    // a right press elsewhere: the menu says it closed, the row asks again and
+    // the menu opens where the press landed
+    right_press_at(&mut s, Point::new(120.0, 80.0));
+    let b = s.find("Open").expect("open again").bounds();
+    assert!(b.x >= 120.0 && b.x < 180.0 && b.y >= 80.0 && b.y < 110.0, "at the press, got {b:?}");
+    assert_eq!(s.into_messages().collect::<Vec<_>>(), vec![Msg::Trash, Msg::Open]);
+}
+
+#[test]
+fn menu_at_closes_every_way_with_on_close() {
+    use ewe::widget::{MenuAt, menu_at};
+    let open = || Some((MenuAt::Point(Point::new(100.0, 100.0)), file_menu()));
+    // Esc
+    let mut s = sim(menu_at(layer_base(), open()).on_close(Msg::Trash));
+    key(&mut s, keyboard::key::Named::Escape);
+    assert_eq!(s.into_messages().collect::<Vec<_>>(), vec![Msg::Trash]);
+    // a press outside (spent closing: the button under it is not pressed)
+    let mut s = sim(menu_at(layer_base(), open()).on_close(Msg::Trash));
+    s.click("Behind").unwrap();
+    assert_eq!(s.into_messages().collect::<Vec<_>>(), vec![Msg::Trash]);
+    // an item: its message, then the close
+    let mut s = sim(menu_at(layer_base(), open()).on_close(Msg::Trash));
+    s.click("Copy path").unwrap();
+    assert_eq!(s.into_messages().collect::<Vec<_>>(), vec![Msg::Copy, Msg::Trash]);
+    // an item of a submenu
+    let mut s = sim(menu_at(layer_base(), open()).on_close(Msg::Trash));
+    s.click("Open with").unwrap();
+    s.click("Text editor").expect("the submenu opened");
+    assert_eq!(s.into_messages().collect::<Vec<_>>(), vec![Msg::Editor, Msg::Trash]);
+}
+
+#[test]
+fn menu_at_from_the_keyboard_focuses_its_first_item() {
+    use ewe::widget::{MenuAt, menu_at};
+    let open = || Some((MenuAt::Point(Point::new(100.0, 100.0)), file_menu()));
+    let mut s = sim(menu_at(layer_base(), open()).on_close(Msg::Trash).from_keyboard(true));
+    key(&mut s, keyboard::key::Named::Enter);
+    assert_eq!(s.into_messages().collect::<Vec<_>>(), vec![Msg::Open, Msg::Trash], "Enter takes the first item");
+    // opened by the pointer: nothing is focused until an arrow comes
+    let mut s = sim(menu_at(layer_base(), open()).on_close(Msg::Trash));
+    key(&mut s, keyboard::key::Named::ArrowDown);
+    key(&mut s, keyboard::key::Named::ArrowDown);
+    key(&mut s, keyboard::key::Named::ArrowRight);
+    key(&mut s, keyboard::key::Named::Enter);
+    assert_eq!(s.into_messages().collect::<Vec<_>>(), vec![Msg::Editor, Msg::Trash], "arrows walk it, Right opens");
+}
+
+// ---------------------------------------------------------------------------
 // Dialogs, sheets, popovers
 // ---------------------------------------------------------------------------
 
@@ -355,6 +459,28 @@ fn click_at(s: &mut Simulator<'_, D, Theme, Renderer>, x: f32, y: f32) {
         Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
         Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
     ]);
+}
+
+#[test]
+fn a_dialog_takes_more_answers_between_cancel_and_the_primary() {
+    let d = ewe::widget::dialog("“tool” is a program")
+        .secondary_action("Cancel", D::Close)
+        .action("Run in a terminal", D::Later)
+        .action_maybe("Show the text", None)
+        .primary_action("Run", D::Restart);
+    let mut s = dsim(ewe::widget::modal(behind(), Some(d)));
+    let cancel = s.find("Cancel").unwrap().bounds();
+    let other = s.find("Run in a terminal").unwrap().bounds();
+    let run = s.find("Run").unwrap().bounds();
+    assert!(cancel.x < other.x && other.x < run.x, "Cancel, the other answers, then the primary");
+    dkey(&mut s, keyboard::key::Named::Enter);
+    s.click("Show the text").unwrap();
+    s.click("Run in a terminal").unwrap();
+    assert_eq!(
+        s.into_messages().collect::<Vec<_>>(),
+        vec![D::Restart, D::Later],
+        "Enter runs the primary; a None action is disabled"
+    );
 }
 
 #[test]

@@ -10,9 +10,9 @@ use ewe::app::Core;
 use ewe::prelude::*;
 use ewe::theme::{Container, Text as TextClass};
 use ewe::widget::{
-    Dialog, Menu, Sheet, alert_dialog, button, column, container, context_menu, dialog, icon_button, menu, menu_button,
-    menu_item, page, popover, popover_button, row, section_header, sheet, text, text_input, tip, toast, tooltip,
-    with_popover,
+    Dialog, Menu, MenuAt, Sheet, alert_dialog, button, column, container, context_menu, dialog, icon_button, menu,
+    menu_at, menu_button, menu_item, page, popover, popover_button, row, section_header, sheet, text, text_input, tip,
+    toast, tooltip, with_popover,
 };
 
 use crate::{Gallery, Message};
@@ -213,11 +213,14 @@ pub fn view<'a>(g: &'a Gallery, _core: &'a Core) -> Element<'a, Message> {
         None => "Choose something".to_string(),
     })
     .class(TextClass::Muted);
+    // a menu the app opens: under the button that asked for it (`menu_at`)
+    let at_id = ewe::iced::widget::Id::new("menu-at");
     let openers = column![
         row![
             menu_button(button("Options").trailing_icon("chevron-down"), file_menu()),
             menu_button(icon_button("ellipsis", "More"), user_menu()),
             menu_button(button("Sort").icon("arrow-up-down").ghost(), sort_menu(g)),
+            container(button("Opened by the app").ghost().on_press(Message::Toggle("menu-at", true))).id(at_id.clone()),
         ]
         .spacing(s.space_s)
         .align_y(Alignment::Center),
@@ -225,6 +228,8 @@ pub fn view<'a>(g: &'a Gallery, _core: &'a Core) -> Element<'a, Message> {
         last,
     ]
     .spacing(s.space_s);
+    let openers = menu_at(openers, g.toggle("menu-at").then(|| (MenuAt::Widget(at_id), file_menu())))
+        .on_close(Message::Toggle("menu-at", false));
 
     // Tooltips
     let tips = row![
