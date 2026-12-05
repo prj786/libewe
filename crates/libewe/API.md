@@ -111,7 +111,9 @@ a noun (`back(msg)`), or two closures in one setter.
 - **Caches are app state with a `Task`**, like `Toasts`: `Images::load(source)`
   returns the `Task` that decodes off the UI thread, `Images::update(loaded)`
   takes its result, `Images::get(&source)` is what `image(..)` shows
-  (`ImageState::{Loading, Ready, Failed}`).
+  (`ImageState::{Loading, Ready, Failed}`); `Images::state(&source)` answers
+  `None` for a source nobody asked for (or that was let go), so a list that
+  draws a glyph until the picture is ready asks only for those.
 - iced's own widgets keep iced's signatures (`ewe::widget::{text_input,
   pick_list, …}` are re-exports, themed); the ewe components above are the
   ones that follow this page.
