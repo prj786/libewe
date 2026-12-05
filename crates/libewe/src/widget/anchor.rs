@@ -227,7 +227,6 @@ pub(crate) struct Anchored<'a, Message> {
 /// always ("focus moves into it when it opens").
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(crate) enum FocusOnOpen {
-    Never,
     #[default]
     Keyboard,
     Always,
@@ -535,7 +534,6 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Anchored<'a, 
                 let first = match self.focus_on_open {
                     FocusOnOpen::Always => true,
                     FocusOnOpen::Keyboard => state.by_keyboard,
-                    FocusOnOpen::Never => false,
                 };
                 state.levels.clear();
                 state.levels.push(Level { fresh: true, focus_first: first, ..Level::default() });
