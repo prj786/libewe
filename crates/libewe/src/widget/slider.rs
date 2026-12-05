@@ -1,14 +1,16 @@
 //! Slider (`Slider` card): a value from a continuous or stepped range.
 //!
 //! ```ignore
-//! use ewe::widget::{slider, SliderSize};
-//! slider(0.0..=100.0, self.volume, Msg::Volume)
+//! use ewe::widget::{slider, ControlSize};
+//! slider(0.0..=100.0, self.volume)
+//!     .on_change(Msg::Volume)
 //!     .icons("volume-1", "volume-2")
 //!     .value_label(format!("{:.0}%", self.volume))
-//! slider(100.0..=200.0, self.scale, Msg::Scale)
+//! slider(100.0..=200.0, self.scale)
+//!     .on_change(Msg::Scale)
 //!     .step(25.0)
 //!     .tick_labels([(100.0, "100%"), (125.0, "125%"), (150.0, "150%"), (175.0, "175%"), (200.0, "200%")])
-//! slider(0.0..=100.0, self.volume, Msg::Volume).size(SliderSize::Lg)   // the volume popup
+//! slider(0.0..=100.0, self.volume).on_change(Msg::Volume).size(ControlSize::Lg)   // the volume popup
 //! ```
 //!
 //! A custom widget rather than iced's slider: the card wants a hover halo
@@ -33,27 +35,21 @@ use crate::focus::{self, Ring};
 use crate::icon::icon;
 use crate::theme::{self, Text as TextClass, Theme, bg, color, rounded};
 use crate::typography::{Type, styled};
+use crate::widget::size::ControlSize;
 use crate::{Element, font};
 
 type Renderer = iced::Renderer;
 
-/// Slider sizes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum SliderSize {
-    /// 4px track, 12px thumb, 16px icons — Settings, quick settings.
-    #[default]
-    Md,
-    /// 8px track, 16px thumb, 20px icons — volume and brightness popups.
-    Lg,
-}
-
 /// Track height, thumb, icon.
-fn metrics(size: SliderSize) -> (f32, f32, f32) {
+/// md (the default): a 4px track, 12px thumb, 16px icons — Settings, quick
+/// settings. lg: 8px, 16px, 20px — volume and brightness popups. (sm → md;
+/// xl, 2xl → lg.)
+fn metrics(size: ControlSize) -> (f32, f32, f32) {
     let t = theme::tokens();
     let s = &t.size;
-    match size {
-        SliderSize::Md => (s.space_xs, s.icon_xs, s.icon_md),
-        SliderSize::Lg => (s.space_s, s.icon_md, s.icon_lg),
+    match size.md_or_lg() {
+        ControlSize::Lg => (s.space_s, s.icon_md, s.icon_lg),
+        _ => (s.space_xs, s.icon_xs, s.icon_md),
     }
 }
 
@@ -90,7 +86,7 @@ struct Track<'a, Message> {
     max: f32,
     value: f32,
     step: Option<f32>,
-    size: SliderSize,
+    size: ControlSize,
     ticks: Vec<(f32, Option<String>)>,
     on_change: Option<Box<dyn Fn(f32) -> Message + 'a>>,
     on_release: Option<Message>,
@@ -351,21 +347,18 @@ pub struct Slider<'a, Message> {
     width: Length,
 }
 
-/// A slider over `range` showing `value`; `on_change` fires live while dragging.
-pub fn slider<'a, Message>(
-    range: RangeInclusive<f32>,
-    value: f32,
-    on_change: impl Fn(f32) -> Message + 'a,
-) -> Slider<'a, Message> {
+/// A slider over `range` showing `value`. Without [`Slider::on_change`] it is
+/// disabled.
+pub fn slider<'a, Message>(range: RangeInclusive<f32>, value: f32) -> Slider<'a, Message> {
     Slider {
         track: Track {
             min: *range.start(),
             max: *range.end(),
             value,
             step: None,
-            size: SliderSize::Md,
+            size: ControlSize::Md,
             ticks: Vec::new(),
-            on_change: Some(Box::new(on_change)),
+            on_change: None,
             on_release: None,
             last: None,
         },
@@ -378,12 +371,18 @@ pub fn slider<'a, Message>(
 }
 
 impl<'a, Message: Clone + 'a> Slider<'a, Message> {
+    /// The new value, live while dragging (and on every key press).
+    pub fn on_change(mut self, f: impl Fn(f32) -> Message + 'a) -> Self {
+        self.track.on_change = Some(Box::new(f));
+        self
+    }
     /// Snap to multiples of `step` from the start of the range.
     pub fn step(mut self, step: f32) -> Self {
         self.track.step = (step > 0.0).then_some(step);
         self
     }
-    pub fn size(mut self, size: SliderSize) -> Self {
+    /// md (default) or lg — see the Slider card.
+    pub fn size(mut self, size: ControlSize) -> Self {
         self.track.size = size;
         self
     }

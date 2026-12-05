@@ -3,7 +3,7 @@
 //! ```ignore
 //! use ewe::widget::calendar::{calendar, Date};
 //! calendar(self.day)                       // the selected day, if any
-//!     .on_select(Msg::Day)                 // Fn(Date) -> Msg
+//!     .on_change(Msg::Day)                 // Fn(Date) -> Msg
 //!     .events(self.busy_days.iter().copied())
 //!     .min(today)                          // earlier days are unavailable
 //! calendar(None).range(start, end)         // a range, ends selected
@@ -165,7 +165,7 @@ pub struct Calendar<'a, Message> {
     max: Option<Date>,
     first_day: Weekday,
     month: Option<(i16, i8)>,
-    on_select: Option<Box<dyn Fn(Date) -> Message + 'a>>,
+    on_change: Option<Box<dyn Fn(Date) -> Message + 'a>>,
     on_month_change: Option<Box<dyn Fn(i16, i8) -> Message + 'a>>,
     text: &'static DateText,
     focused: Option<Date>,
@@ -182,7 +182,7 @@ pub fn calendar<'a, Message>(value: Option<Date>) -> Calendar<'a, Message> {
         max: None,
         first_day: Weekday::Monday,
         month: None,
-        on_select: None,
+        on_change: None,
         on_month_change: None,
         text: &ENGLISH,
         focused: None,
@@ -191,8 +191,8 @@ pub fn calendar<'a, Message>(value: Option<Date>) -> Calendar<'a, Message> {
 
 impl<'a, Message> Calendar<'a, Message> {
     /// What choosing a day sends. Without it the calendar only shows.
-    pub fn on_select(mut self, f: impl Fn(Date) -> Message + 'a) -> Self {
-        self.on_select = Some(Box::new(f));
+    pub fn on_change(mut self, f: impl Fn(Date) -> Message + 'a) -> Self {
+        self.on_change = Some(Box::new(f));
         self
     }
     /// A range: the ends are selected, the days between `accent-subtle`.
@@ -487,7 +487,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Calendar<'_, Message> {
                         if (d.year(), d.month()) != (y, m) {
                             self.show_month(state, shell, d.year(), d.month());
                         }
-                        if let Some(f) = &self.on_select {
+                        if let Some(f) = &self.on_change {
                             shell.publish(f(d));
                         }
                     }
@@ -522,7 +522,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Calendar<'_, Message> {
                     keyboard::Key::Named(Named::End) => add_days(week_start, 6),
                     keyboard::Key::Named(Named::Enter | Named::Space) | keyboard::Key::Character(" ") => {
                         if self.enabled(from)
-                            && let Some(f) = &self.on_select
+                            && let Some(f) = &self.on_change
                         {
                             shell.publish(f(from));
                         }

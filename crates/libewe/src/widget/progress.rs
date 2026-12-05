@@ -8,7 +8,7 @@
 //! progress(62.0).label("Downloading linux-zen").value_text("62%").hint("84.2 MB of 136 MB · 12 s left")
 //! progress(100.0).tone(ProgressTone::Success).label("Update complete").value_text("100%")
 //! progress(48.0).tone(ProgressTone::Danger).label("Installation failed").hint("Disk is full. Free up 2.1 GB and try again.")
-//! progress(72.0).large().label("Battery").value_text("72%")
+//! progress(72.0).size(ControlSize::Lg).label("Battery").value_text("72%")
 //! progress::indeterminate().label("Preparing…")          // no percentage
 //! ```
 //!
@@ -22,6 +22,7 @@ use iced::{Alignment, Length, Point, Pixels, Size};
 use crate::motion::{self, Easing, WhenReduced};
 use crate::theme::{self, Progress as ProgressClass, Text as TextClass, Theme, color};
 use crate::typography::{Type, apply};
+use crate::widget::size::ControlSize;
 use crate::{Element, font};
 
 /// Clamp a percentage to 0–100 (NaN reads as 0).
@@ -62,7 +63,7 @@ pub struct ProgressBar {
     value_text: Option<String>,
     hint: Option<String>,
     tone: ProgressTone,
-    large: bool,
+    size: ControlSize,
     width: Option<Length>,
 }
 
@@ -97,9 +98,10 @@ impl ProgressBar {
         self.tone = tone;
         self
     }
-    /// The 8px track: levels (battery, disk) and the installer.
-    pub fn large(mut self) -> Self {
-        self.large = true;
+    /// md: the 4px track (downloads, installs, list rows; the default). lg:
+    /// the 8px track (levels — battery, disk — and the installer).
+    pub fn size(mut self, size: ControlSize) -> Self {
+        self.size = size;
         self
     }
     pub fn width(mut self, w: impl Into<Length>) -> Self {
@@ -149,7 +151,7 @@ impl<'a, Message: 'a> From<ProgressBar> for Element<'a, Message> {
     fn from(p: ProgressBar) -> Self {
         let t = theme::tokens();
         let s = &t.size;
-        let girth = if p.large { s.space_s } else { s.space_xs };
+        let girth = if p.size.md_or_lg() == ControlSize::Lg { s.space_s } else { s.space_xs };
         let mut col = Column::new().spacing(s.space_xs).width(p.width.unwrap_or(Length::Fill));
         if p.label.is_some() || p.value_text.is_some() {
             let mut head = row![].spacing(s.space_s).align_y(Alignment::End);

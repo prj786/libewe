@@ -19,7 +19,7 @@ use iced::keyboard::{Key, key::Named};
 use iced::widget::text_editor::{self, Action, Binding, Content, Edit};
 use iced::{Length, Pixels};
 
-use super::field::field;
+use super::field::{FieldProps, field_props};
 use super::input::filter_map;
 use crate::theme::{self, TextField as Class};
 use crate::{Element, font};
@@ -31,10 +31,7 @@ pub struct Textarea<'a, Message> {
     content: &'a Content,
     placeholder: String,
     on_action: Option<ActionFn<'a, Message>>,
-    label: Option<String>,
-    optional: bool,
-    helper: Option<String>,
-    error: Option<String>,
+    props: FieldProps,
     max_length: Option<usize>,
     min_rows: u16,
     max_rows: u16,
@@ -50,10 +47,7 @@ pub fn textarea<'a, Message>(content: &'a Content) -> Textarea<'a, Message> {
         content,
         placeholder: String::new(),
         on_action: None,
-        label: None,
-        optional: false,
-        helper: None,
-        error: None,
+        props: FieldProps::default(),
         max_length: None,
         min_rows: 3,
         max_rows: 10,
@@ -65,6 +59,7 @@ pub fn textarea<'a, Message>(content: &'a Content) -> Textarea<'a, Message> {
 }
 
 impl<'a, Message: Clone + 'a> Textarea<'a, Message> {
+    field_props!(props, invalid);
     pub fn placeholder(mut self, placeholder: impl Into<String>) -> Self {
         self.placeholder = placeholder.into();
         self
@@ -72,26 +67,6 @@ impl<'a, Message: Clone + 'a> Textarea<'a, Message> {
     /// Every edit, move and selection. The app applies it with `content.perform`.
     pub fn on_action(mut self, f: impl Fn(Action) -> Message + 'a) -> Self {
         self.on_action = Some(Box::new(f));
-        self
-    }
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = Some(label.into());
-        self
-    }
-    pub fn optional(mut self, optional: bool) -> Self {
-        self.optional = optional;
-        self
-    }
-    pub fn helper(mut self, helper: impl Into<String>) -> Self {
-        self.helper = Some(helper.into());
-        self
-    }
-    pub fn error(mut self, error: impl Into<String>) -> Self {
-        self.error = Some(error.into());
-        self
-    }
-    pub fn error_maybe(mut self, error: Option<String>) -> Self {
-        self.error = error;
         self
     }
     /// A limit: shows "n / max" and stops typing at it.
@@ -163,7 +138,7 @@ impl<'a, Message: Clone + 'a> From<Textarea<'a, Message>> for Element<'a, Messag
         let rows = |n: u16| f32::from(n) * s.line_md + 2.0 * pad + rim;
         let count = a.max_length.map(|_| char_count(&a.content.text()));
         let at_limit = matches!((count, a.max_length), (Some(n), Some(m)) if n >= m);
-        let class = if a.error.is_some() {
+        let class = if a.props.shows_error() {
             Class::Error
         } else if a.read_only {
             Class::ReadOnly
@@ -206,14 +181,7 @@ impl<'a, Message: Clone + 'a> From<Textarea<'a, Message>> for Element<'a, Messag
             // no on_action: the editor shows itself disabled
             _ => filter_map(editor, |_: Action| None::<Message>),
         };
-        let mut wrapped = field(boxed)
-            .width(a.width)
-            .optional(a.optional)
-            .helper_maybe(a.helper)
-            .error_maybe(a.error);
-        if let Some(l) = a.label {
-            wrapped = wrapped.label(l);
-        }
+        let mut wrapped = a.props.field(boxed).width(a.width);
         if let Some(n) = count {
             wrapped = wrapped.count(n, a.max_length);
         }

@@ -8,7 +8,7 @@
 //!     step("Language", Done), step("Keyboard", Done), step("Disk", Current),
 //!     step("Account", Upcoming), step("Install", Upcoming),
 //! ])
-//! .on_step(Msg::GoToStep)                    // done steps are clickable
+//! .on_select(Msg::GoToStep)                  // done steps are clickable
 //! step_indicator([step("Choose a disk", Done).description("Samsung 990 Pro · 1 TB"), …]).vertical()
 //! ```
 
@@ -60,12 +60,12 @@ impl Step {
 pub struct StepIndicator<'a, Message> {
     steps: Vec<Step>,
     vertical: bool,
-    on_step: Option<Box<dyn Fn(usize) -> Message + 'a>>,
+    on_select: Option<Box<dyn Fn(usize) -> Message + 'a>>,
 }
 
 /// The steps, in order.
 pub fn step_indicator<'a, Message>(steps: impl IntoIterator<Item = Step>) -> StepIndicator<'a, Message> {
-    StepIndicator { steps: steps.into_iter().collect(), vertical: false, on_step: None }
+    StepIndicator { steps: steps.into_iter().collect(), vertical: false, on_select: None }
 }
 
 impl<'a, Message: Clone + 'a> StepIndicator<'a, Message> {
@@ -75,8 +75,8 @@ impl<'a, Message: Clone + 'a> StepIndicator<'a, Message> {
         self
     }
     /// Let people go back to a done step by clicking it.
-    pub fn on_step(mut self, f: impl Fn(usize) -> Message + 'a) -> Self {
-        self.on_step = Some(Box::new(f));
+    pub fn on_select(mut self, f: impl Fn(usize) -> Message + 'a) -> Self {
+        self.on_select = Some(Box::new(f));
         self
     }
 }
@@ -159,7 +159,7 @@ impl<'a, Message: Clone + 'a> From<StepIndicator<'a, Message>> for Element<'a, M
                 label = label.push(apply(text(d.clone()), Type::Caption).class(TextClass::Muted).wrapping(text::Wrapping::None));
             }
             let body = row![dot(i + 1, st.state), label].spacing(s.space_s).align_y(Alignment::Center);
-            let item: Element<'a, Message> = match (&si.on_step, st.state) {
+            let item: Element<'a, Message> = match (&si.on_select, st.state) {
                 (Some(f), StepState::Done) => {
                     let m = f(i);
                     focusable(iced_button(body).padding(0).class(BtnClass::Plain).on_press(m.clone()))

@@ -4,7 +4,8 @@
 //! ```ignore
 //! use ewe::widget::accent_picker;
 //! let t = ewe::theme::tokens();
-//! accent_picker(&t.accent_presets, self.accent, |p| Msg::Accent(p.color))
+//! accent_picker(&t.accent_presets, self.accent)
+//!     .on_change(|p| Msg::Accent(p.color))
 //!     .on_custom(Msg::OpenCustomAccent)     // the dashed `+` swatch
 //! ```
 //!
@@ -17,12 +18,13 @@ use iced::widget::canvas::{Canvas, Frame, Geometry, Path, Program};
 use iced::widget::{button as iced_button, container, row};
 use iced::{Border, Length, Point, Rectangle, Shadow, mouse};
 
-use super::button::with_tooltip;
+use super::tooltip::tooltip;
 use super::marks::dashed_circle;
 use crate::focus::{self, Axis, Ring, focusable};
 use crate::icon::icon;
 use crate::theme::{self, Button as BtnClass, Container, Text as TextClass, Theme, bg, color, outline};
 use crate::Element;
+use crate::widget::size::ControlSize;
 use ewe_tokens::{AccentPreset, Rgba};
 
 type Renderer = iced::Renderer;
@@ -31,30 +33,32 @@ type Renderer = iced::Renderer;
 pub struct AccentPicker<'a, Message> {
     presets: &'a [AccentPreset],
     value: Rgba,
-    on_change: Box<dyn Fn(AccentPreset) -> Message + 'a>,
+    on_change: Option<Box<dyn Fn(AccentPreset) -> Message + 'a>>,
     on_custom: Option<Message>,
-    large: bool,
+    size: ControlSize,
 }
 
-/// Swatches for `presets`, with the one matching `value` selected.
-pub fn accent_picker<'a, Message>(
-    presets: &'a [AccentPreset],
-    value: Rgba,
-    on_change: impl Fn(AccentPreset) -> Message + 'a,
-) -> AccentPicker<'a, Message> {
-    AccentPicker { presets, value, on_change: Box::new(on_change), on_custom: None, large: false }
+/// Swatches for `presets`, with the one matching `value` selected. Without
+/// [`AccentPicker::on_change`] the swatches are disabled.
+pub fn accent_picker<'a, Message>(presets: &'a [AccentPreset], value: Rgba) -> AccentPicker<'a, Message> {
+    AccentPicker { presets, value, on_change: None, on_custom: None, size: ControlSize::Md }
 }
 
 impl<'a, Message: Clone + 'a> AccentPicker<'a, Message> {
+    /// The preset pressed (or reached with the arrow keys).
+    pub fn on_change(mut self, f: impl Fn(AccentPreset) -> Message + 'a) -> Self {
+        self.on_change = Some(Box::new(f));
+        self
+    }
     /// Show the custom swatch (dashed, `plus`); pressing it sends this. When
     /// `value` is not a preset, the custom swatch shows it, selected.
     pub fn on_custom(mut self, message: Message) -> Self {
         self.on_custom = Some(message);
         self
     }
-    /// 32px swatches (`.ewe-swatch--lg`) instead of 28px.
-    pub fn large(mut self, large: bool) -> Self {
-        self.large = large;
+    /// md: 28px swatches (the default). lg: 32px (`.ewe-swatch--lg`).
+    pub fn size(mut self, size: ControlSize) -> Self {
+        self.size = size;
         self
     }
 }
@@ -107,7 +111,7 @@ impl<'a, Message: Clone + 'a> From<AccentPicker<'a, Message>> for Element<'a, Me
     fn from(p: AccentPicker<'a, Message>) -> Self {
         let t = theme::tokens();
         let s = &t.size;
-        let d = if p.large { s.control_lg } else { s.control_md };
+        let d = if p.size.md_or_lg() == ControlSize::Lg { s.control_lg } else { s.control_md };
         // the rings sit in the 8px gap: each slot is the swatch plus 2 × (2 + 2)
         let rim = 2.0 * t.shape.border_2;
         let slot = d + 2.0 * rim;
@@ -118,7 +122,7 @@ impl<'a, Message: Clone + 'a> From<AccentPicker<'a, Message>> for Element<'a, Me
         for preset in p.presets {
             let selected = same(preset.color, p.value);
             matched |= selected;
-            let press = (p.on_change)(preset.clone());
+            let press = p.on_change.as_ref().map(|f| f(preset.clone()));
             stops.push(press.clone());
             let (fill, ink) = (preset.color, preset.ink);
             let mut disc = container(if selected {
@@ -137,10 +141,10 @@ impl<'a, Message: Clone + 'a> From<AccentPicker<'a, Message>> for Element<'a, Me
                 .padding(0)
                 .width(slot)
                 .height(slot)
-                .on_press(press.clone())
+                .on_press_maybe(press.clone())
                 .class(BtnClass::custom(ring_style(selected)));
-            let f = focusable(b).on_activate(press).ring(Ring::Outside).radius(t.shape.full);
-            items = items.push(with_tooltip(f, preset.name.clone()));
+            let f = focusable(b).on_activate_maybe(press).ring(Ring::Outside).radius(t.shape.full);
+            items = items.push(tooltip(f, preset.name.clone()));
         }
         if let Some(custom) = p.on_custom {
             let selected = !matched;
@@ -171,11 +175,11 @@ impl<'a, Message: Clone + 'a> From<AccentPicker<'a, Message>> for Element<'a, Me
                 .on_press(custom.clone())
                 .class(BtnClass::custom(ring_style(selected)));
             let f = focusable(b).on_activate(custom).ring(Ring::Outside).radius(t.shape.full);
-            items = items.push(with_tooltip(f, if selected { p.value.to_hex() } else { "Custom color".to_string() }));
+            items = items.push(tooltip(f, if selected { p.value.to_hex() } else { crate::tr!("libewe-custom-color") }));
         }
         focus::group(items.wrap())
             .axis(Axis::Horizontal)
-            .on_move_maybe(move |i| stops.get(i).cloned())
+            .on_move_maybe(move |i| stops.get(i).cloned().flatten())
             .into()
     }
 }

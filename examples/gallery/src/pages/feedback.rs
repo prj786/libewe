@@ -5,7 +5,7 @@ use ewe::app::Core;
 use ewe::prelude::*;
 use ewe::theme::{Container, Text as TextClass};
 use ewe::widget::{
-    ControlSize, ProgressTone, RingSize, SkeletonShape, SpinnerSize, SpinnerTone, StepState, Thresholds, button,
+    ControlSize, IconSize, ProgressTone, SkeletonShape, SpinnerTone, StepState, Thresholds, button,
     column, container, empty_state, indeterminate, inline_alert, link, meter, page, progress, progress_ring,
     row, section_header, skeleton, skeleton_lines, spinner, step, step_indicator,
 };
@@ -38,7 +38,7 @@ fn alerts<'a>(g: &'a Gallery) -> Element<'a, Message> {
         col = col.push(
             inline_alert(Tone::Success, "Backup complete")
                 .description("ewe.conf was saved to your Nextcloud 2 minutes ago.")
-                .on_dismiss(Message::Toggle("alert-backup-dismissed", true)),
+                .on_close(Message::Toggle("alert-backup-dismissed", true)),
         );
     }
     col = col
@@ -47,27 +47,27 @@ fn alerts<'a>(g: &'a Gallery) -> Element<'a, Message> {
                 .description("The new kernel is used after a restart.")
                 .action(button("Restart now").on_press(Message::Press("restart")))
                 .action(button("Later").ghost().on_press(Message::Press("later")))
-                .on_dismiss(Message::Press("dismiss")),
+                .on_close(Message::Press("dismiss")),
         )
         .push(
             inline_alert(Tone::Danger, "Couldn't install linux-zen")
                 .description("The download was interrupted. Check your connection and try again.")
                 .action(button("Try again").on_press(Message::Press("retry")))
                 .action(button("Show details").ghost().on_press(Message::Press("details")))
-                .on_dismiss(Message::Press("dismiss")),
+                .on_close(Message::Press("dismiss")),
         )
         .push(
             inline_alert(Tone::Accent, "New in 0.14")
                 .description("Color schemes: pick one or make your own in Appearance.")
                 .action(link("See what’s new").on_press(Message::Press("news")))
-                .on_dismiss(Message::Press("dismiss")),
+                .on_close(Message::Press("dismiss")),
         )
         .push(
             inline_alert(Tone::Neutral, "Keyring is locked")
                 .icon("lock")
                 .description("Some apps can’t read saved passwords until you unlock it.")
                 .action(button("Unlock").on_press(Message::Press("unlock")))
-                .on_dismiss(Message::Press("dismiss")),
+                .on_close(Message::Press("dismiss")),
         );
     column![
         col,
@@ -76,7 +76,7 @@ fn alerts<'a>(g: &'a Gallery) -> Element<'a, Message> {
             inline_alert(Tone::Warning, "You’re offline. Changes will sync when you reconnect.")
                 .icon("wifi-off")
                 .banner()
-                .on_dismiss(Message::Press("dismiss")),
+                .on_close(Message::Press("dismiss")),
         )
         .max_width(600),
     ]
@@ -117,15 +117,15 @@ fn spinners<'a>() -> Element<'a, Message> {
     let t = ewe::theme::tokens();
     let s = &t.size;
     let sizes = row![
-        stacked(spinner().size(SpinnerSize::Sm), "sm · 14"),
+        stacked(spinner().size(IconSize::Sm), "sm · 14"),
         stacked(spinner(), "md · 16"),
-        stacked(spinner().size(SpinnerSize::Lg), "lg · 20"),
-        stacked(spinner().size(SpinnerSize::Xl), "xl · 24"),
-        stacked(spinner().size(SpinnerSize::Xxl), "2xl · 32"),
+        stacked(spinner().size(IconSize::Lg), "lg · 20"),
+        stacked(spinner().size(IconSize::Xl), "xl · 24"),
+        stacked(spinner().size(IconSize::Xxl), "2xl · 32"),
     ]
     .spacing(s.space_lg)
     .align_y(Alignment::End);
-    let on_accent = container(spinner().size(SpinnerSize::Lg).tone(SpinnerTone::OnAccent))
+    let on_accent = container(spinner().size(IconSize::Lg).tone(SpinnerTone::OnAccent))
         .padding(s.space_xs + s.space_xxs)
         .class(Container::custom(|th: &ewe::Theme| ewe::widget::container::Style {
             background: Some(ewe::theme::bg(th.colors().accent)),
@@ -133,15 +133,15 @@ fn spinners<'a>() -> Element<'a, Message> {
             ..Default::default()
         }));
     let tones = row![
-        stacked(spinner().size(SpinnerSize::Lg), "Accent"),
-        stacked(spinner().size(SpinnerSize::Lg).tone(SpinnerTone::Neutral), "Neutral"),
+        stacked(spinner().size(IconSize::Lg), "Accent"),
+        stacked(spinner().size(IconSize::Lg).tone(SpinnerTone::Neutral), "Neutral"),
         stacked(on_accent, "On accent"),
     ]
     .spacing(s.space_lg)
     .align_y(Alignment::End);
     let context = row![
         container(
-            row![spinner().size(SpinnerSize::Sm).tone(SpinnerTone::Neutral), label("Refreshing")]
+            row![spinner().size(IconSize::Sm).tone(SpinnerTone::Neutral), label("Refreshing")]
                 .spacing(s.space_xs)
                 .align_y(Alignment::Center)
         )
@@ -196,7 +196,7 @@ fn bars<'a>() -> Element<'a, Message> {
     .class(Container::ListRaised);
     let right = column![
         cap("Large · 8px"),
-        progress(72.0).large().label("Battery").value_text("72%").width(w),
+        progress(72.0).size(ControlSize::Lg).label("Battery").value_text("72%").width(w),
         cap("Indeterminate"),
         indeterminate().label("Preparing…").width(w),
         cap("Neutral, in a panel"),
@@ -210,10 +210,10 @@ fn rings<'a>() -> Element<'a, Message> {
     let t = ewe::theme::tokens();
     let s = &t.size;
     let sizes = row![
-        stacked(progress_ring(62.0).size(RingSize::Xs).icon("download"), "24 · 2px"),
-        stacked(progress_ring(62.0).size(RingSize::Sm), "32 · 3px"),
+        stacked(progress_ring(62.0).size(IconSize::Xl).icon("download"), "24 · 2px"),
+        stacked(progress_ring(62.0).size(IconSize::Xxl), "32 · 3px"),
         stacked(progress_ring(62.0), "48 · 4px"),
-        stacked(progress_ring(62.0).size(RingSize::Lg).caption("downloaded"), "96 · 6px"),
+        stacked(progress_ring(62.0).size(IconSize::Huge).caption("downloaded"), "96 · 6px"),
     ]
     .spacing(s.space_md)
     .align_y(Alignment::End);
@@ -320,7 +320,7 @@ fn steps<'a>(g: &'a Gallery) -> Element<'a, Message> {
         };
         step(*n, state)
     }))
-    .on_step(|i| Message::Pick("installer-step", i.to_string()));
+    .on_select(|i| Message::Pick("installer-step", i.to_string()));
     let vertical = step_indicator([
         step("Choose a disk", StepState::Done).description("Samsung 990 Pro · 1 TB"),
         step("Encryption", StepState::Current).description("Protect the disk with a password"),

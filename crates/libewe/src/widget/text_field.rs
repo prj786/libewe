@@ -7,7 +7,7 @@
 //!     .helper("Shown to other devices on your network.")
 //!     .on_input(Msg::Name)
 //! text_field("512", &self.cache).suffix("MB").on_input(Msg::Cache)
-//! text_field("https://", &self.url).icon("link").clearable(Msg::ClearUrl).on_input(Msg::Url)
+//! text_field("https://", &self.url).icon("link").on_clear(Msg::ClearUrl).on_input(Msg::Url)
 //! search_field("Search settings", &self.query)
 //!     .shortcut(["Ctrl", "K"])
 //!     .on_input(Msg::Query)
@@ -18,7 +18,7 @@ use iced::widget::{row, text, text_input};
 use iced::{Alignment, Length, Padding, Pixels, keyboard};
 
 use super::button::{ControlSize, icon_button};
-use super::field::field;
+use super::field::{FieldProps, field_props};
 use super::input::{Look, filter_map, frame};
 use super::shortcut::keycaps;
 use crate::icon::icon;
@@ -44,14 +44,10 @@ pub struct TextField<'a, Message> {
     secure: bool,
     read_only: bool,
     disabled: bool,
-    invalid: bool,
     mono: bool,
     id: Option<iced::widget::Id>,
     width: Length,
-    label: Option<String>,
-    optional: bool,
-    helper: Option<String>,
-    error: Option<String>,
+    props: FieldProps,
 }
 
 /// A text field showing `value`, with an example as the `placeholder` (never
@@ -73,18 +69,15 @@ pub fn text_field<'a, Message>(placeholder: impl Into<String>, value: impl Into<
         secure: false,
         read_only: false,
         disabled: false,
-        invalid: false,
         mono: false,
         id: None,
         width: Length::Fill,
-        label: None,
-        optional: false,
-        helper: None,
-        error: None,
+        props: FieldProps::default(),
     }
 }
 
 impl<'a, Message: Clone + 'a> TextField<'a, Message> {
+    field_props!(props, invalid);
     pub fn on_input(mut self, f: impl Fn(String) -> Message + 'a) -> Self {
         self.on_input = Some(Box::new(f));
         self
@@ -132,9 +125,9 @@ impl<'a, Message: Clone + 'a> TextField<'a, Message> {
         self.trailing = Some(e.into());
         self
     }
-    /// An `x` button that appears once there is text.
-    pub fn clearable(mut self, on_clear: Message) -> Self {
-        self.clear = Some(on_clear);
+    /// An `x` button that appears once there is text; pressing it sends this.
+    pub fn on_clear(mut self, message: Message) -> Self {
+        self.clear = Some(message);
         self
     }
     /// A key hint at the end while the field is empty and not focused
@@ -158,11 +151,6 @@ impl<'a, Message: Clone + 'a> TextField<'a, Message> {
         self.disabled = disabled;
         self
     }
-    /// The `danger` outline without a message (the message is elsewhere).
-    pub fn invalid(mut self, invalid: bool) -> Self {
-        self.invalid = invalid;
-        self
-    }
     /// The value in Geist Mono (paths, hex, numbers).
     pub fn mono(mut self, mono: bool) -> Self {
         self.mono = mono;
@@ -174,29 +162,6 @@ impl<'a, Message: Clone + 'a> TextField<'a, Message> {
     }
     pub fn width(mut self, width: impl Into<Length>) -> Self {
         self.width = width.into();
-        self
-    }
-    /// The label above the box.
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = Some(label.into());
-        self
-    }
-    /// "Optional" next to the label.
-    pub fn optional(mut self, optional: bool) -> Self {
-        self.optional = optional;
-        self
-    }
-    pub fn helper(mut self, helper: impl Into<String>) -> Self {
-        self.helper = Some(helper.into());
-        self
-    }
-    /// An error below the box and a `danger` outline. Say what to do.
-    pub fn error(mut self, error: impl Into<String>) -> Self {
-        self.error = Some(error.into());
-        self
-    }
-    pub fn error_maybe(mut self, error: Option<String>) -> Self {
-        self.error = error;
         self
     }
 }
@@ -255,7 +220,7 @@ impl<'a, Message: Clone + 'a> From<TextField<'a, Message>> for Element<'a, Messa
         // a hint shown always (the launcher's Esc) stands in for the clear button
         let always_hint = matches!(f.shortcut, Some((_, true)));
         if let (Some(clear), false, false, false) = (f.clear, f.value.is_empty(), disabled || f.read_only, always_hint) {
-            content = content.push(icon_button("x", "Clear").size(ControlSize::Sm).on_press(clear));
+            content = content.push(icon_button("x", crate::tr!("libewe-clear")).size(ControlSize::Sm).on_press(clear));
             button_at_end = true;
         }
         if let Some(tr) = f.trailing {
@@ -263,7 +228,7 @@ impl<'a, Message: Clone + 'a> From<TextField<'a, Message>> for Element<'a, Messa
             button_at_end = true;
         }
 
-        let invalid = f.invalid || f.error.is_some();
+        let invalid = f.props.shows_error();
         let mut boxed = frame(content, f.size)
             .look(Look { error: invalid, read_only: f.read_only, disabled, ..Look::default() });
         if button_at_end {
@@ -287,14 +252,10 @@ impl<'a, Message: Clone + 'a> From<TextField<'a, Message>> for Element<'a, Messa
             });
         }
 
-        if f.label.is_none() && f.helper.is_none() && f.error.is_none() && !f.optional {
+        if f.props.is_empty() {
             return boxed.width(f.width).into();
         }
-        let mut wrapped = field(boxed).width(f.width).optional(f.optional).helper_maybe(f.helper).error_maybe(f.error);
-        if let Some(l) = f.label {
-            wrapped = wrapped.label(l);
-        }
-        wrapped.into()
+        f.props.wrap(boxed, f.width)
     }
 }
 
@@ -339,6 +300,7 @@ pub fn search_field<'a, Message>(placeholder: impl Into<String>, value: impl Int
 }
 
 impl<'a, Message: Clone + 'a> SearchField<'a, Message> {
+    field_props!(inner.props, invalid);
     pub fn on_input(mut self, f: impl Fn(String) -> Message + 'a) -> Self {
         self.inner = self.inner.on_input(f);
         self
@@ -381,11 +343,6 @@ impl<'a, Message: Clone + 'a> SearchField<'a, Message> {
         self.inner = self.inner.width(width);
         self
     }
-    /// "No results" and suggestions go here.
-    pub fn helper(mut self, helper: impl Into<String>) -> Self {
-        self.inner = self.inner.helper(helper);
-        self
-    }
 }
 
 impl<'a, Message: Clone + 'a> From<SearchField<'a, Message>> for Element<'a, Message> {
@@ -395,7 +352,7 @@ impl<'a, Message: Clone + 'a> From<SearchField<'a, Message>> for Element<'a, Mes
             if !inner.value.is_empty() {
                 inner = inner.on_escape(clear.clone());
             }
-            inner = inner.clearable(clear);
+            inner = inner.on_clear(clear);
         }
         inner.into()
     }

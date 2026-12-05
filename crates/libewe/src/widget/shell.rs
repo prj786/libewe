@@ -4,7 +4,8 @@
 //!
 //! ```ignore
 //! app_shell(
-//!     side_nav(&GROUPS, self.section, Message::Navigate)
+//!     side_nav(&GROUPS, self.section)
+//!         .on_select(Message::Navigate)
 //!         .brand("ewe Settings")
 //!         .version(env!("CARGO_PKG_VERSION"))
 //!         .compact(core.compact()),
@@ -28,7 +29,8 @@ use crate::focus::{self, Ring, focusable};
 use crate::icon::icon;
 use crate::theme::{self, Button as BtnClass, Container, Svg, Text as TextClass};
 use crate::typography::{Type, apply};
-use crate::widget::button::{ControlSize, icon_button, with_tooltip};
+use crate::widget::button::{ControlSize, icon_button};
+use crate::widget::tooltip::tooltip;
 use crate::widget::ellipsis::ellipsis;
 use crate::{Element, font};
 
@@ -111,7 +113,7 @@ pub fn nav_shortcut<Id: Clone>(order: &[Id], key: &keyboard::Key, modifiers: key
     order.get(digit as usize - '1' as usize).cloned()
 }
 
-/// A subscription that sends `on_navigate(id)` for Ctrl+1 … Ctrl+9 (SideNav:
+/// A subscription that sends `on_select(id)` for Ctrl+1 … Ctrl+9 (SideNav:
 /// "Ctrl+1 to Ctrl+9 jump to the first nine sections") when no control took the
 /// key.
 ///
@@ -122,7 +124,7 @@ pub fn nav_shortcut<Id: Clone>(order: &[Id], key: &keyboard::Key, modifiers: key
 /// ```
 pub fn nav_shortcuts<Id, Message>(
     order: Vec<Id>,
-    on_navigate: impl Fn(Id) -> Message + Send + Sync + 'static,
+    on_select: impl Fn(Id) -> Message + Send + Sync + 'static,
 ) -> Subscription<Message>
 where
     Id: Clone + Hash + Send + 'static,
@@ -130,7 +132,7 @@ where
 {
     struct Shortcuts<Id, Message> {
         order: Vec<Id>,
-        on_navigate: Arc<dyn Fn(Id) -> Message + Send + Sync>,
+        on_select: Arc<dyn Fn(Id) -> Message + Send + Sync>,
     }
 
     impl<Id, Message> Recipe for Shortcuts<Id, Message>
@@ -146,7 +148,7 @@ where
         }
 
         fn stream(self: Box<Self>, input: EventStream) -> BoxStream<'static, Message> {
-            let Shortcuts { order, on_navigate } = *self;
+            let Shortcuts { order, on_select } = *self;
             input
                 .filter_map(move |e| {
                     let hit = match e {
@@ -154,7 +156,7 @@ where
                             event: iced::Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, .. }),
                             status: event::Status::Ignored,
                             ..
-                        } => nav_shortcut(&order, &key, modifiers).map(&*on_navigate),
+                        } => nav_shortcut(&order, &key, modifiers).map(&*on_select),
                         _ => None,
                     };
                     iced::futures::future::ready(hit)
@@ -163,30 +165,27 @@ where
         }
     }
 
-    subscription::from_recipe(Shortcuts { order, on_navigate: Arc::new(on_navigate) })
+    subscription::from_recipe(Shortcuts { order, on_select: Arc::new(on_select) })
 }
 
 /// The rail. Build with [`side_nav`].
 pub struct SideNav<'a, Id, Message> {
     groups: &'a [NavGroup<Id>],
     value: Id,
-    on_navigate: Box<dyn Fn(Id) -> Message + 'a>,
+    on_select: Option<Box<dyn Fn(Id) -> Message + 'a>>,
     brand: Option<String>,
     version: Option<String>,
     footer: Vec<Element<'a, Message>>,
     compact: bool,
 }
 
-/// The side navigation for `groups`, with `value` selected.
-pub fn side_nav<'a, Id, Message>(
-    groups: &'a [NavGroup<Id>],
-    value: Id,
-    on_navigate: impl Fn(Id) -> Message + 'a,
-) -> SideNav<'a, Id, Message> {
+/// The side navigation for `groups`, with `value` selected. Without
+/// [`SideNav::on_select`] the items are disabled.
+pub fn side_nav<'a, Id, Message>(groups: &'a [NavGroup<Id>], value: Id) -> SideNav<'a, Id, Message> {
     SideNav {
         groups,
         value,
-        on_navigate: Box::new(on_navigate),
+        on_select: None,
         brand: None,
         version: None,
         footer: Vec::new(),
@@ -195,6 +194,11 @@ pub fn side_nav<'a, Id, Message>(
 }
 
 impl<'a, Id: Clone + PartialEq + 'a, Message: Clone + 'a> SideNav<'a, Id, Message> {
+    /// The id of the item chosen (a click, Enter, or the arrow keys).
+    pub fn on_select(mut self, f: impl Fn(Id) -> Message + 'a) -> Self {
+        self.on_select = Some(Box::new(f));
+        self
+    }
     /// The sheep mark and the app name ("ewe Settings").
     pub fn brand(mut self, name: impl Into<String>) -> Self {
         self.brand = Some(name.into());
@@ -271,7 +275,7 @@ impl<'a, Id: Clone + PartialEq + 'a, Message: Clone + 'a> From<SideNav<'a, Id, M
                     (false, true) => TextClass::Accent,
                     (false, false) => TextClass::Inherit,
                 };
-                let msg = (!item.disabled).then(|| (nav.on_navigate)(item.id.clone()));
+                let msg = nav.on_select.as_ref().filter(|_| !item.disabled).map(|f| f(item.id.clone()));
                 let content: Element<'a, Message> = if nav.compact {
                     container(icon(item.icon).class(icon_class)).center(Length::Fill).into()
                 } else {
@@ -292,7 +296,8 @@ impl<'a, Id: Clone + PartialEq + 'a, Message: Clone + 'a> From<SideNav<'a, Id, M
                     .class(BtnClass::Nav { selected })
                     .on_press_maybe(msg.clone());
                 let b = focusable(b).on_activate_maybe(msg).ring(Ring::Inside).radius(t.shape.secondary);
-                g = g.push(if nav.compact { with_tooltip(b, item.label.clone()) } else { b.into() });
+                let item_el: Element<'a, Message> = if nav.compact { tooltip(b, item.label.clone()).into() } else { b.into() };
+                g = g.push(item_el);
             }
             groups = groups.push(g);
         }
@@ -340,14 +345,14 @@ pub struct HeaderBar<'a, Message> {
     title: String,
     subtitle: Option<String>,
     variant: HeaderVariant,
-    back: Option<Message>,
+    on_back: Option<Message>,
     actions: Vec<Element<'a, Message>>,
 }
 
 /// A header bar with a title. Under Hyprland it is also what names the window:
 /// apps draw no title bars.
 pub fn header_bar<'a, Message>(title: impl Into<String>) -> HeaderBar<'a, Message> {
-    HeaderBar { title: title.into(), subtitle: None, variant: HeaderVariant::App, back: None, actions: Vec::new() }
+    HeaderBar { title: title.into(), subtitle: None, variant: HeaderVariant::App, on_back: None, actions: Vec::new() }
 }
 
 impl<'a, Message: Clone + 'a> HeaderBar<'a, Message> {
@@ -363,9 +368,9 @@ impl<'a, Message: Clone + 'a> HeaderBar<'a, Message> {
     pub fn page(self) -> Self {
         self.variant(HeaderVariant::Page)
     }
-    /// A ghost `arrow-left` icon button before the title.
-    pub fn back(mut self, m: Message) -> Self {
-        self.back = Some(m);
+    /// A ghost `arrow-left` icon button before the title; pressing it sends this.
+    pub fn on_back(mut self, m: Message) -> Self {
+        self.on_back = Some(m);
         self
     }
     /// An action on the right: icon buttons, a small search field, at most two buttons.
@@ -399,7 +404,7 @@ impl<'a, Message: Clone + 'a> From<HeaderBar<'a, Message>> for Element<'a, Messa
             });
         }
         let mut line = row![].spacing(s.space_s).align_y(if page { Alignment::End } else { Alignment::Center });
-        if let Some(m) = h.back {
+        if let Some(m) = h.on_back {
             line = line.push(icon_button("arrow-left", crate::i18n::tr("libewe-back")).size(ControlSize::Md).on_press(m));
         }
         line = line.push(titles);

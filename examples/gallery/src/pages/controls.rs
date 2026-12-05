@@ -8,7 +8,7 @@ use ewe::iced::widget::{combo_box, text_editor};
 use ewe::prelude::*;
 use ewe::theme::{Container, Text as TextClass};
 use ewe::widget::{
-    ControlSize, GroupItem, RadioOption, Segment, Shortcut, SliderSize, SwitchSize, Variant, accent_picker,
+    ControlSize, GroupItem, RadioOption, Segment, Shortcut, Variant, accent_picker,
     button_group, checkbox, column, combobox, container, field, list, list_row, number_stepper, page, radio,
     radio_group, row, search_field, section_header, segmented, select, shortcut_recorder, slider, split_button,
     switch, switch_row, text_field, textarea,
@@ -188,7 +188,7 @@ fn text_fields(g: &Gallery) -> Element<'_, Message> {
             "Clearable",
             text_field("https://", g.text("url"))
                 .icon("link")
-                .clearable(Message::Text("url", String::new()))
+                .on_clear(Message::Text("url", String::new()))
                 .on_input(input("url")),
             w,
         ),
@@ -282,14 +282,15 @@ fn selects(g: &Gallery) -> Element<'_, Message> {
     let pick = |key: &'static str| move |v: &str| Message::Pick(key, v.to_string());
     let chosen = |key: &str, list: &'static [&'static str]| g.pick(key).and_then(|p| list.iter().copied().find(|o| *o == p.as_str()));
     let states = wrap(vec![
-        cell("Default", select(&LAYOUTS[..], None::<&str>, pick("sel-empty")).placeholder("Choose…"), w),
-        cell("Filled", select(&LAYOUTS[..], Some("English (US)"), pick("sel-filled")), w),
-        cell("Error", select(&LAYOUTS[..], None::<&str>, pick("sel-err")).placeholder("Choose…").invalid(true), w),
-        cell("Disabled", select(&LAYOUTS[..], Some("English (US)"), pick("sel-dis")).disabled(true), w),
+        cell("Default", select(&LAYOUTS[..], None::<&str>).on_change(pick("sel-empty")).placeholder("Choose…"), w),
+        cell("Filled", select(&LAYOUTS[..], Some("English (US)")).on_change(pick("sel-filled")), w),
+        cell("Error", select(&LAYOUTS[..], None::<&str>).on_change(pick("sel-err")).placeholder("Choose…").invalid(true), w),
+        cell("Disabled", select(&LAYOUTS[..], Some("English (US)")).on_change(pick("sel-dis")).disabled(true), w),
     ]);
     let labelled = row![
-        select(&LAYOUTS[..], chosen("layout", &LAYOUTS), pick("layout")).label("Keyboard layout").icon("keyboard"),
-        select(&LAYOUTS[..], None::<&str>, pick("sel-req"))
+        select(&LAYOUTS[..], chosen("layout", &LAYOUTS)).on_change(pick("layout")).label("Keyboard layout").icon("keyboard"),
+        select(&LAYOUTS[..], None::<&str>)
+            .on_change(pick("sel-req"))
             .label("Language")
             .placeholder("Choose…")
             .error("Choose the language of the installed system."),
@@ -298,16 +299,22 @@ fn selects(g: &Gallery) -> Element<'_, Message> {
     let sizes = wrap(
         SIZES[..4]
             .iter()
-            .map(|(size, name)| cell(name, select(&RESOLUTIONS[..], chosen("resolution", &RESOLUTIONS), pick("resolution")).size(*size), w))
+            .map(|(size, name)| {
+                cell(name, select(&RESOLUTIONS[..], chosen("resolution", &RESOLUTIONS)).on_change(pick("resolution")).size(*size), w)
+            })
             .collect(),
     );
     let pinned: Vec<String> = g.text("pinned").split(',').filter(|s| !s.is_empty()).map(String::from).collect();
     let zone = g.pick("zone").cloned();
     let combos = row![
-        combobox(&g.zones, "Search for a city", zone.as_ref(), |z| Message::Pick("zone", z))
+        combobox(&g.zones, zone.as_ref())
+            .placeholder("Search for a city")
+            .on_change(|z| Message::Pick("zone", z))
             .label("Time zone")
             .icon("globe"),
-        combobox(&g.apps, "Add an app", None, |a: String| Message::Text("pinned-add", a))
+        combobox(&g.apps, None)
+            .placeholder("Add an app")
+            .on_change(|a: String| Message::Text("pinned-add", a))
             .label("Pinned apps")
             .chosen(pinned.clone(), move |i| {
                 let mut rest = pinned.clone();
@@ -326,21 +333,23 @@ fn steppers(g: &Gallery) -> Element<'_, Message> {
     let set = |key: &'static str| move |v: i64| Message::Slide(key, v as f32);
     column![
         wrap(vec![
-            cell("Default", number_stepper(n("stepper", 4.0), set("stepper")).range(0..=32), s.control_2xl * 2.5),
-            cell("Two digits", number_stepper(n("stepper-12", 12.0), set("stepper-12")).range(0..=32), s.control_2xl * 2.5),
-            cell("At minimum", number_stepper(1, set("min")).range(1..=10), s.control_2xl * 2.5),
-            cell("Error", number_stepper(99, set("err")).range(0..=999).invalid(true), s.control_2xl * 2.5),
-            cell("Disabled", number_stepper(4, set("dis")).disabled(true), s.control_2xl * 2.5),
+            cell("Default", number_stepper(n("stepper", 4.0)).on_change(set("stepper")).range(0..=32), s.control_2xl * 2.5),
+            cell("Two digits", number_stepper(n("stepper-12", 12.0)).on_change(set("stepper-12")).range(0..=32), s.control_2xl * 2.5),
+            cell("At minimum", number_stepper(1).on_change(set("min")).range(1..=10), s.control_2xl * 2.5),
+            cell("Error", number_stepper(99).on_change(set("err")).range(0..=999).invalid(true), s.control_2xl * 2.5),
+            cell("Disabled", number_stepper(4).on_change(set("dis")).disabled(true), s.control_2xl * 2.5),
         ]),
         row![
-            number_stepper(n("gaps", 8.0), set("gaps"))
+            number_stepper(n("gaps", 8.0))
+                .on_change(set("gaps"))
                 .range(0..=32)
                 .unit("px")
                 .name("gaps")
                 .label("Gaps between windows")
                 .helper("0 to 32 px"),
-            number_stepper(n("workspaces", 6.0), set("workspaces")).range(1..=10).name("workspaces").label("Workspaces"),
-            number_stepper(n("screen-off", 5.0), set("screen-off"))
+            number_stepper(n("workspaces", 6.0)).on_change(set("workspaces")).range(1..=10).name("workspaces").label("Workspaces"),
+            number_stepper(n("screen-off", 5.0))
+                .on_change(set("screen-off"))
                 .range(1..=60)
                 .unit("min")
                 .name("minutes")
@@ -357,7 +366,7 @@ fn switches(g: &Gallery) -> Element<'_, Message> {
     let t = ewe::theme::tokens();
     let s = &t.size;
     let tog = |key: &'static str| move |v| Message::Toggle(key, v);
-    let grid = |size: SwitchSize, on_key: &'static str, off_key: &'static str| {
+    let grid = |size: ControlSize, on_key: &'static str, off_key: &'static str| {
         row![
             switch(g.toggle(off_key)).size(size).on_toggle(tog(off_key)),
             switch(g.toggle(on_key)).size(size).on_toggle(tog(on_key)),
@@ -369,8 +378,8 @@ fn switches(g: &Gallery) -> Element<'_, Message> {
     };
     column![
         row![
-            cell("md · 32 × 18 · thumb 12 (off, on, disabled)", grid(SwitchSize::Md, "sw-on", "sw-off"), s.control_2xl * 6.0),
-            cell("lg · 40 × 24 · thumb 18", grid(SwitchSize::Lg, "sw-lg-on", "sw-lg-off"), s.control_2xl * 6.0),
+            cell("md · 32 × 18 · thumb 12 (off, on, disabled)", grid(ControlSize::Md, "sw-on", "sw-off"), s.control_2xl * 6.0),
+            cell("lg · 40 × 24 · thumb 18", grid(ControlSize::Lg, "sw-lg-on", "sw-lg-off"), s.control_2xl * 6.0),
         ]
         .spacing(s.space_md),
         switch(g.toggle("labelled")).label("With a label").on_toggle(tog("labelled")),
@@ -410,21 +419,21 @@ fn checks(g: &Gallery) -> Element<'_, Message> {
         row![
             caption("Unchecked").class(TextClass::Muted).width(s.control_2xl * 1.5),
             checkbox("Default", g.toggle("check-un")).on_toggle(tog("check-un")),
-            checkbox("Error", false).error(true).on_toggle(tog("check-x")),
+            checkbox("Error", false).invalid(true).on_toggle(tog("check-x")),
             checkbox::<Message>("Disabled", false),
         ]
         .spacing(s.space_md),
         row![
             caption("Checked").class(TextClass::Muted).width(s.control_2xl * 1.5),
             checkbox("Default", g.toggle("check-checked")).on_toggle(tog("check-checked")),
-            checkbox("Error", true).error(true).on_toggle(tog("check-x")),
+            checkbox("Error", true).invalid(true).on_toggle(tog("check-x")),
             checkbox::<Message>("Disabled", true),
         ]
         .spacing(s.space_md),
         row![
             caption("Mixed").class(TextClass::Muted).width(s.control_2xl * 1.5),
             checkbox("Default", false).indeterminate(true).on_toggle(tog("check-x")),
-            checkbox("Error", false).indeterminate(true).error(true).on_toggle(tog("check-x")),
+            checkbox("Error", false).indeterminate(true).invalid(true).on_toggle(tog("check-x")),
             checkbox::<Message>("Disabled", false).indeterminate(true),
         ]
         .spacing(s.space_md),
@@ -464,16 +473,16 @@ fn radios(g: &Gallery) -> Element<'_, Message> {
     let matrix = column![
         row![
             caption("Unselected").class(TextClass::Muted).width(s.control_2xl * 1.5),
-            radio("Default", "a", None, pick("r")),
-            radio("Error", "a", None, pick("r")).error(true),
-            radio("Disabled", "a", None, pick("r")).disabled(true),
+            radio("Default", "a", None).on_change(pick("r")),
+            radio("Error", "a", None).on_change(pick("r")).invalid(true),
+            radio("Disabled", "a", None).on_change(pick("r")).disabled(true),
         ]
         .spacing(s.space_md),
         row![
             caption("Selected").class(TextClass::Muted).width(s.control_2xl * 1.5),
-            radio("Default", "a", Some("a"), pick("r")),
-            radio("Error", "a", Some("a"), pick("r")).error(true),
-            radio("Disabled", "a", Some("a"), pick("r")).disabled(true),
+            radio("Default", "a", Some("a")).on_change(pick("r")),
+            radio("Error", "a", Some("a")).on_change(pick("r")).invalid(true),
+            radio("Disabled", "a", Some("a")).on_change(pick("r")).disabled(true),
         ]
         .spacing(s.space_md),
     ]
@@ -488,14 +497,14 @@ fn radios(g: &Gallery) -> Element<'_, Message> {
                 .disabled(true),
         ],
         lid,
-        pick("lid"),
     )
+    .on_change(pick("lid"))
     .label("When the lid is closed");
     let invalid = radio_group(
         [RadioOption::new("Erase", "Erase the disk"), RadioOption::new("Alongside", "Install alongside")],
         None,
-        pick("install"),
     )
+    .on_change(pick("install"))
     .label("Installation type")
     .error("Choose how to install ewe.");
     row![matrix.width(Length::Fill), column![group, invalid].spacing(s.space_lg).width(Length::Fill)]
@@ -514,15 +523,16 @@ fn sliders(g: &Gallery) -> Element<'_, Message> {
     let w = s.control_2xl * 6.0;
     column![
         row![
-            cell("Default", slider(0.0..=100.0, 40.0, set("s-default")), w),
-            cell("Disabled", slider(0.0..=100.0, 40.0, set("s-dis")).disabled(true), w),
+            cell("Default", slider(0.0..=100.0, 40.0).on_change(set("s-default")), w),
+            cell("Disabled", slider(0.0..=100.0, 40.0).on_change(set("s-dis")).disabled(true), w),
         ]
         .spacing(s.space_lg),
-        slider(0.0..=100.0, volume, set("volume")).icons("volume-1", "volume-2").value_label(format!("{volume:.0}%")),
-        slider(0.0..=100.0, brightness, set("brightness")).icons("sun-dim", "sun").value_label(format!("{brightness:.0}%")),
+        slider(0.0..=100.0, volume).on_change(set("volume")).icons("volume-1", "volume-2").value_label(format!("{volume:.0}%")),
+        slider(0.0..=100.0, brightness).on_change(set("brightness")).icons("sun-dim", "sun").value_label(format!("{brightness:.0}%")),
         field(
             container(
-                slider(100.0..=200.0, scale, set("scale"))
+                slider(100.0..=200.0, scale)
+                    .on_change(set("scale"))
                     .step(25.0)
                     .tick_labels([(100.0, "100%"), (125.0, "125%"), (150.0, "150%"), (175.0, "175%"), (200.0, "200%")]),
             )
@@ -531,8 +541,9 @@ fn sliders(g: &Gallery) -> Element<'_, Message> {
         .label("Scale")
         .width(Length::Shrink),
         container(
-            slider(0.0..=100.0, popup, set("popup"))
-                .size(SliderSize::Lg)
+            slider(0.0..=100.0, popup)
+                .on_change(set("popup"))
+                .size(ControlSize::Lg)
                 .start_icon("volume-2")
                 .value_label(format!("{popup:.0}%")),
         )
@@ -558,21 +569,21 @@ fn segments(g: &Gallery) -> Element<'_, Message> {
     let labels = |opts: &'static [&'static str]| opts.iter().map(|o| Segment::new(*o, *o)).collect::<Vec<_>>();
     column![
         wrap(vec![
-            cell("Selected: first", segmented(labels(&["Dark", "Light"]), cur("seg-mode", "Dark"), pick("seg-mode")), s.control_2xl * 3.0),
-            cell("Three options", segmented(labels(&["Day", "Week", "Month"]), cur("seg-period", "Week"), pick("seg-period")), s.control_2xl * 4.0),
+            cell("Selected: first", segmented(labels(&["Dark", "Light"]), cur("seg-mode", "Dark")).on_change(pick("seg-mode")), s.control_2xl * 3.0),
+            cell("Three options", segmented(labels(&["Day", "Week", "Month"]), cur("seg-period", "Week")).on_change(pick("seg-period")), s.control_2xl * 4.0),
             cell(
                 "One disabled",
                 segmented(
                     [Segment::new("Wi-Fi", "Wi-Fi"), Segment::new("Ethernet", "Ethernet"), Segment::new("VPN", "VPN").disabled(true)],
                     cur("seg-net", "Wi-Fi"),
-                    pick("seg-net"),
-                ),
+                )
+                .on_change(pick("seg-net")),
                 s.control_2xl * 4.5,
             ),
         ]),
         cell(
             "Accent: the one primary filter of a view",
-            segmented(labels(&["All", "Installed", "Updates"]), cur("seg-filter", "All"), pick("seg-filter")).accent(true),
+            segmented(labels(&["All", "Installed", "Updates"]), cur("seg-filter", "All")).on_change(pick("seg-filter")).accent(true),
             s.control_2xl * 5.0,
         ),
         wrap(vec![
@@ -585,8 +596,8 @@ fn segments(g: &Gallery) -> Element<'_, Message> {
                         Segment::icon_only("Grid", "layout-grid", "Grid"),
                     ],
                     cur("seg-view", "Panel"),
-                    pick("seg-view"),
-                ),
+                )
+                .on_change(pick("seg-view")),
                 s.control_2xl * 2.5,
             ),
             cell(
@@ -594,8 +605,8 @@ fn segments(g: &Gallery) -> Element<'_, Message> {
                 segmented(
                     [Segment::new("Files", "Files").icon("folder"), Segment::new("Packages", "Packages").icon("package")],
                     cur("seg-src", "Files"),
-                    pick("seg-src"),
-                ),
+                )
+                .on_change(pick("seg-src")),
                 s.control_2xl * 4.0,
             ),
         ]),
@@ -603,11 +614,11 @@ fn segments(g: &Gallery) -> Element<'_, Message> {
             [(ControlSize::Sm, "sm · 24px"), (ControlSize::Md, "md · 28px"), (ControlSize::Lg, "lg · 32px")]
                 .into_iter()
                 .map(|(size, name)| {
-                    cell(name, segmented(labels(&["One", "Two", "Three"]), cur("seg-size", "One"), pick("seg-size")).size(size), s.control_2xl * 4.0)
+                    cell(name, segmented(labels(&["One", "Two", "Three"]), cur("seg-size", "One")).on_change(pick("seg-size")).size(size), s.control_2xl * 4.0)
                 })
                 .collect(),
         ),
-        cell("Full width", segmented(labels(&["Output", "Input", "Apps"]), cur("seg-io", "Output"), pick("seg-io")).block(true), s.control_2xl * 7.0),
+        cell("Full width", segmented(labels(&["Output", "Input", "Apps"]), cur("seg-io", "Output")).on_change(pick("seg-io")).block(true), s.control_2xl * 7.0),
     ]
     .spacing(s.space_lg)
     .into()
@@ -647,19 +658,21 @@ fn groups(g: &Gallery) -> Element<'_, Message> {
         wrap(vec![
             cell(
                 "Split button",
-                split_button("Install", Message::Press("install"), Message::Press("install-menu")).icon("download"),
+                split_button("Install").on_press(Message::Press("install")).on_menu(Message::Press("install-menu")).icon("download"),
                 s.control_2xl * 3.0,
             ),
             cell(
                 "Secondary",
-                split_button("Back up now", Message::Press("backup"), Message::Press("backup-menu"))
+                split_button("Back up now")
+                    .on_press(Message::Press("backup"))
+                    .on_menu(Message::Press("backup-menu"))
                     .variant(Variant::Secondary)
                     .icon("cloud-upload"),
                 s.control_2xl * 3.5,
             ),
             cell(
                 "Disabled",
-                split_button("Install", Message::Press("x"), Message::Press("x")).icon("download").disabled(true),
+                split_button("Install").on_press(Message::Press("x")).on_menu(Message::Press("x")).icon("download").disabled(true),
                 s.control_2xl * 3.0,
             ),
         ]),
@@ -683,7 +696,7 @@ fn shortcuts(g: &Gallery) -> Element<'_, Message> {
                 .recording(recording)
                 .held(if recording { held.clone() } else { None })
                 .on_start(Message::Toggle("rec-launcher", true))
-                .on_record(|k| Message::Text("sc-launcher", k.to_string()))
+                .on_change(|k| Message::Text("sc-launcher", k.to_string()))
                 .on_held(|k| Message::Text("held", k.to_string()))
                 .on_cancel(Message::Toggle("rec-launcher", false))
                 .on_clear(Message::Text("sc-launcher", String::new()))
@@ -741,7 +754,7 @@ fn accents(g: &Gallery) -> Element<'_, Message> {
     let presets = &ewe::tokens::Tokens::ewe_dark().accent_presets;
     let name = g.pick("accent").cloned().unwrap_or_default();
     let value = presets.iter().find(|p| p.name == name).map(|p| p.color).unwrap_or(t.color.accent);
-    field(accent_picker(presets, value, |p| Message::Pick("accent", p.name)).on_custom(Message::Press("custom-accent")))
+    field(accent_picker(presets, value).on_change(|p| Message::Pick("accent", p.name)).on_custom(Message::Press("custom-accent")))
         .label("Accent color")
         .helper("Ewellow is the default. Buttons, switches, the focus ring and window borders follow it.")
         .into()

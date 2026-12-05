@@ -14,6 +14,12 @@ libewe-delete = წაშლა
 libewe-clear = გასუფთავება
 libewe-retry = ხელახლა ცდა
 libewe-more = მეტი
+# TODO: native review
+libewe-dismiss = დამალვა
+# TODO: native review
+libewe-remove = ამოშლა
+# TODO: native review
+libewe-more-options = { $action }: სხვა ვარიანტები
 
 ## Editing
 libewe-copy = კოპირება
@@ -27,6 +33,32 @@ libewe-redo = გამეორება
 libewe-search = ძიება
 libewe-show-password = პაროლის ჩვენება
 libewe-hide-password = პაროლის დამალვა
+# TODO: native review
+libewe-optional = არასავალდებულო
+# TODO: native review
+libewe-decrease = შემცირება
+# TODO: native review
+libewe-increase = გაზრდა
+# TODO: native review
+libewe-decrease-named = შემცირება: { $name }
+# TODO: native review
+libewe-increase-named = გაზრდა: { $name }
+# TODO: native review
+libewe-custom-color = საკუთარი ფერი
+# TODO: native review
+libewe-choose-file = ფაილის არჩევა
+
+## Shortcut recorder
+# TODO: native review
+libewe-shortcut-press = დააჭირეთ ახალ კომბინაციას…
+# TODO: native review
+libewe-shortcut-not-set = არ არის მითითებული
+# TODO: native review
+libewe-shortcut-clear = კომბინაციის წაშლა
+# TODO: native review
+libewe-shortcut-reset = ნაგულისხმევის აღდგენა
+# TODO: native review
+libewe-shortcut-conflict = უკვე იყენებს „{ $action }“. დააჭირეთ სხვა კომბინაციას.
 
 ## File dialogs
 libewe-open-file = ფაილის გახსნა

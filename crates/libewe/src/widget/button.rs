@@ -9,12 +9,14 @@
 //! ```
 
 use iced::advanced::widget::Id;
-use iced::widget::{button as iced_button, container, row, text, tooltip};
+use iced::widget::{button as iced_button, container, row, text};
 use iced::{Alignment, Length, Padding, Pixels};
 
 use crate::focus::{Ring, focusable};
-use crate::icon::{IconSize, icon};
-use crate::theme::{self, Button as Class, Container, IconVariant};
+use crate::icon::icon;
+pub use crate::widget::size::ControlSize;
+use crate::theme::{self, Button as Class, IconVariant};
+use crate::widget::tooltip::tooltip;
 use crate::{Element, font};
 
 /// What a button looks like: the design system's four variants.
@@ -31,22 +33,6 @@ pub enum Variant {
     Danger,
 }
 
-/// Control sizes: `control-sm` … `control-2xl`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum ControlSize {
-    /// 24px — dense toolbars.
-    Sm,
-    /// 28px — panels and dialogs. The default.
-    #[default]
-    Md,
-    /// 32px.
-    Lg,
-    /// 40px — the installer, the launcher.
-    Xl,
-    /// 48px.
-    Xxl,
-}
-
 /// Every measurement of a button at one size, from the active tokens.
 #[derive(Debug, Clone, Copy)]
 pub struct ButtonMetrics {
@@ -59,19 +45,6 @@ pub struct ButtonMetrics {
 }
 
 impl ControlSize {
-    /// The control height in pixels.
-    pub fn height(self) -> f32 {
-        let t = theme::tokens();
-        let s = &t.size;
-        match self {
-            ControlSize::Sm => s.control_sm,
-            ControlSize::Md => s.control_md,
-            ControlSize::Lg => s.control_lg,
-            ControlSize::Xl => s.control_xl,
-            ControlSize::Xxl => s.control_2xl,
-        }
-    }
-
     /// The Button size table.
     pub fn button(self) -> ButtonMetrics {
         let t = theme::tokens();
@@ -98,15 +71,6 @@ impl ControlSize {
             ControlSize::Lg => (s.control_lg, s.icon_md),
             ControlSize::Xl => (s.control_xl, s.icon_lg),
             ControlSize::Xxl => (s.control_2xl, s.icon_xl),
-        }
-    }
-
-    /// The icon size a button of this size uses.
-    pub fn icon_size(self) -> IconSize {
-        match self {
-            ControlSize::Sm => IconSize::Sm,
-            ControlSize::Md | ControlSize::Lg => IconSize::Md,
-            ControlSize::Xl | ControlSize::Xxl => IconSize::Lg,
         }
     }
 }
@@ -210,7 +174,7 @@ impl<'a, Message: Clone + 'a> Button<'a, Message> {
 
 impl<'a, Message: Clone + 'a> From<Button<'a, Message>> for Element<'a, Message> {
     fn from(b: Button<'a, Message>) -> Self {
-        use crate::widget::spinner::{SpinnerSize, SpinnerTone, spinner};
+        use crate::widget::spinner::{SpinnerTone, spinner};
         let m = b.size.button();
         let label = text(b.label)
             .size(m.font_size)
@@ -220,11 +184,7 @@ impl<'a, Message: Clone + 'a> From<Button<'a, Message>> for Element<'a, Message>
         let mut content = row![].spacing(m.gap).align_y(Alignment::Center);
         if b.loading {
             // Loading: a Spinner replaces the leading icon (Button card).
-            let size = match b.size {
-                ControlSize::Sm => SpinnerSize::Sm,
-                ControlSize::Md | ControlSize::Lg => SpinnerSize::Md,
-                ControlSize::Xl | ControlSize::Xxl => SpinnerSize::Lg,
-            };
+            let size = b.size.icon_size();
             let tone = if b.variant == Variant::Primary { SpinnerTone::OnAccent } else { SpinnerTone::Neutral };
             content = content.push(spinner().size(size).tone(tone));
         } else if let Some(name) = b.icon {
@@ -344,24 +304,6 @@ impl<'a, Message: Clone + 'a> From<IconButton<'a, Message>> for Element<'a, Mess
             .on_activate_maybe(b.on_press)
             .ring(Ring::Outside)
             .radius(if b.round { s.full } else { s.primary });
-        if b.tooltip { with_tooltip(btn, b.label) } else { btn.into() }
+        if b.tooltip { tooltip(btn, b.label).into() } else { btn.into() }
     }
-}
-
-/// Wrap any element in an ewe tooltip (`Tooltip` component: overlay surface,
-/// `slight` radius, 12/16 text, below the control, after a short delay).
-pub fn with_tooltip<'a, Message: 'a>(
-    content: impl Into<Element<'a, Message>>,
-    label: impl Into<String>,
-) -> Element<'a, Message> {
-    let t = theme::tokens();
-    let s = &t.size;
-    let tip = container(text(label.into()).size(s.font_s).line_height(Pixels(s.line_s)).font(font::SANS))
-        .padding(Padding::from([s.space_xxs, s.space_s]))
-        .class(Container::Tooltip);
-    tooltip(content, tip, tooltip::Position::Bottom)
-        .gap(s.space_xs)
-        .delay(std::time::Duration::from_millis(500))
-        .snap_within_viewport(true)
-        .into()
 }

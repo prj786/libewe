@@ -3,7 +3,7 @@
 //!
 //! ```ignore
 //! use ewe::widget::{date_picker, time_field, HourCycle};
-//! date_picker(self.start, Msg::Start).label("Start date")          // Fn(Date) -> Msg
+//! date_picker(self.start).on_change(Msg::Start).label("Start date") // Fn(Date) -> Msg
 //! time_field(self.from).on_change(Msg::From)                     // Fn(Time) -> Msg
 //! time_field(self.to).on_change(Msg::To).hour_cycle(HourCycle::H12)
 //! ewe::widget::calendar::ENGLISH.span(from, to)                  // "11 h · ends tomorrow"
@@ -35,7 +35,7 @@ use crate::icon::icon;
 use crate::theme::{self, Button as BtnClass, Container, Text as TextClass, Theme, outline};
 use crate::widget::anchor::{Anchored, Content, FocusOnOpen, Target};
 use crate::widget::calendar::{Date, DateText, ENGLISH, Time, Weekday, calendar};
-use crate::widget::field::field;
+use crate::widget::field::{FieldProps, field_props};
 use crate::{Element, Renderer, font};
 
 // ---------------------------------------------------------------------------
@@ -79,11 +79,9 @@ fn initial(s: &str) -> String {
 /// A date field with a calendar popover. Build with [`date_picker`].
 pub struct DatePicker<'a, Message> {
     value: Option<Date>,
-    on_change: Box<dyn Fn(Date) -> Message + 'a>,
-    label: Option<String>,
+    on_change: Option<Box<dyn Fn(Date) -> Message + 'a>>,
     placeholder: Option<String>,
-    helper: Option<String>,
-    error: Option<String>,
+    props: FieldProps,
     min: Option<Date>,
     max: Option<Date>,
     today: Option<Date>,
@@ -93,19 +91,15 @@ pub struct DatePicker<'a, Message> {
     text: &'static DateText,
 }
 
-/// A date field showing `value`; choosing a day sends `on_change(day)`.
-pub fn date_picker<'a, Message>(
-    value: Option<Date>,
-    on_change: impl Fn(Date) -> Message + 'a,
-) -> DatePicker<'a, Message> {
+/// A date field showing `value`. Without [`DatePicker::on_change`] it is
+/// disabled.
+pub fn date_picker<'a, Message>(value: Option<Date>) -> DatePicker<'a, Message> {
     let t = theme::tokens();
     DatePicker {
         value,
-        on_change: Box::new(on_change),
-        label: None,
+        on_change: None,
         placeholder: None,
-        helper: None,
-        error: None,
+        props: FieldProps::default(),
         min: None,
         max: None,
         today: None,
@@ -118,24 +112,15 @@ pub fn date_picker<'a, Message>(
 }
 
 impl<'a, Message> DatePicker<'a, Message> {
-    /// The label above the field (12px, 500).
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = Some(label.into());
+    field_props!(props, invalid);
+    /// The day chosen in the calendar.
+    pub fn on_change(mut self, f: impl Fn(Date) -> Message + 'a) -> Self {
+        self.on_change = Some(Box::new(f));
         self
     }
     /// What an empty field says (default "Pick a date").
     pub fn placeholder(mut self, p: impl Into<String>) -> Self {
         self.placeholder = Some(p.into());
-        self
-    }
-    /// A helper line under the field.
-    pub fn helper(mut self, h: impl Into<String>) -> Self {
-        self.helper = Some(h.into());
-        self
-    }
-    /// An error: `danger` outline and this line under the field.
-    pub fn error(mut self, e: impl Into<String>) -> Self {
-        self.error = Some(e.into());
         self
     }
     pub fn min(mut self, d: Date) -> Self {
@@ -175,32 +160,41 @@ impl<'a, Message: Clone + 'a> From<DatePicker<'a, Message>> for Element<'a, Mess
     fn from(p: DatePicker<'a, Message>) -> Self {
         let t = theme::tokens();
         let s = &t.size;
-        let error = p.error.is_some();
+        let error = p.props.shows_error();
         let (shown, class) = match p.value {
             Some(d) => (p.text.date(d), TextClass::Primary),
             None => (p.placeholder.clone().unwrap_or_else(|| p.text.pick_a_date.to_string()), TextClass::Muted),
         };
-        let content = row![
-            icon("calendar").px(s.icon_md).class(TextClass::Muted),
-            text(shown)
-                .size(s.font_md)
-                .line_height(Pixels(s.line_md))
-                .font(font::SANS)
-                .wrapping(text::Wrapping::None)
-                .class(class),
-        ]
-        .spacing(s.space_xs)
-        .align_y(Alignment::Center);
-        let boxed = iced_button(container(content).center_y(Length::Fill))
-            .height(s.control_md)
-            .padding(Padding::from([0.0, s.space_s]))
-            .width(p.width)
-            .class(field_style(error))
-            .on_press(());
+        // the field: a button so it takes the pointer; disabled without `on_change`
+        fn boxed<'a, M: 'a>(shown: String, class: TextClass, width: Length, error: bool) -> iced_button::Button<'a, M, Theme> {
+            let t = theme::tokens();
+            let s = &t.size;
+            let content = row![
+                icon("calendar").px(s.icon_md).class(TextClass::Muted),
+                text(shown)
+                    .size(s.font_md)
+                    .line_height(Pixels(s.line_md))
+                    .font(font::SANS)
+                    .wrapping(text::Wrapping::None)
+                    .class(class),
+            ]
+            .spacing(s.space_xs)
+            .align_y(Alignment::Center);
+            iced_button(container(content).center_y(Length::Fill))
+                .height(s.control_md)
+                .padding(Padding::from([0.0, s.space_s]))
+                .width(width)
+                .class(field_style(error))
+        }
+        let Some(on_change) = p.on_change else {
+            let at_rest: Element<'a, Message> = boxed(shown, class, p.width, error).into();
+            return p.props.field(at_rest).width(p.width).into();
+        };
+        let boxed = boxed::<()>(shown, class, p.width, error).on_press(());
         let trigger: Element<'a, ()> =
             focusable(boxed).on_activate(()).ring(Ring::Inside).radius(t.shape.primary).into();
 
-        let mut cal = calendar(p.value).on_select(p.on_change).first_day(p.first_day).events(p.events).text(p.text);
+        let mut cal = calendar(p.value).on_change(on_change).first_day(p.first_day).events(p.events).text(p.text);
         if let Some(d) = p.min {
             cal = cal.min(d);
         }
@@ -219,7 +213,7 @@ impl<'a, Message: Clone + 'a> From<DatePicker<'a, Message>> for Element<'a, Mess
         a.focus_on_open = FocusOnOpen::Keyboard;
 
         // the Field anatomy (label, helper, error) is shared with every form control
-        field(Element::from(a)).label_maybe(p.label).helper_maybe(p.helper).error_maybe(p.error).width(p.width).into()
+        p.props.field(Element::from(a)).width(p.width).into()
     }
 }
 
@@ -251,17 +245,18 @@ pub struct TimeField<'a, Message> {
     on_change: Option<Box<dyn Fn(Time) -> Message + 'a>>,
     cycle: HourCycle,
     editing: Option<TimeSegment>,
-    error: bool,
+    props: FieldProps,
     width: Option<f32>,
     text: &'static DateText,
 }
 
 /// A time field showing `value` (hours and minutes).
 pub fn time_field<'a, Message>(value: Time) -> TimeField<'a, Message> {
-    TimeField { value, on_change: None, cycle: HourCycle::H23, editing: None, error: false, width: None, text: &ENGLISH }
+    TimeField { value, on_change: None, cycle: HourCycle::H23, editing: None, props: FieldProps::default(), width: None, text: &ENGLISH }
 }
 
 impl<'a, Message> TimeField<'a, Message> {
+    field_props!(props, invalid);
     /// What a change sends. Without it the field only shows.
     pub fn on_change(mut self, f: impl Fn(Time) -> Message + 'a) -> Self {
         self.on_change = Some(Box::new(f));
@@ -274,11 +269,6 @@ impl<'a, Message> TimeField<'a, Message> {
     /// Start editing `segment` (previews: the accent fill on it).
     pub fn editing(mut self, segment: TimeSegment) -> Self {
         self.editing = Some(segment);
-        self
-    }
-    /// The `danger` outline.
-    pub fn error(mut self, error: bool) -> Self {
-        self.error = error;
         self
     }
     /// A fixed width (the card's fields are 120px).
@@ -298,7 +288,7 @@ impl<'a, Message> TimeField<'a, Message> {
         }
     }
 
-    fn label(&self, seg: TimeSegment, v: Time) -> String {
+    fn segment_text(&self, seg: TimeSegment, v: Time) -> String {
         match (seg, self.cycle) {
             (TimeSegment::Hours, HourCycle::H23) => format!("{:02}", v.hour()),
             (TimeSegment::Hours, HourCycle::H12) => format!("{:02}", (v.hour() + 11) % 12 + 1),
@@ -309,8 +299,11 @@ impl<'a, Message> TimeField<'a, Message> {
 }
 
 impl<'a, Message: 'a> From<TimeField<'a, Message>> for Element<'a, Message> {
-    fn from(f: TimeField<'a, Message>) -> Self {
-        Element::new(f)
+    fn from(mut f: TimeField<'a, Message>) -> Self {
+        let props = std::mem::take(&mut f.props);
+        let invalid = props.shows_error();
+        f.props.invalid = invalid;
+        props.wrap(Element::new(f), Length::Shrink)
     }
 }
 
@@ -464,7 +457,7 @@ impl<Message> Widget<Message, Theme, Renderer> for TimeField<'_, Message> {
             } else if i == 2 {
                 x += s.space_xs;
             }
-            let w = (measure(&self.label(seg, v)) + 2.0 * s.space_xxs).max(seg_min);
+            let w = (measure(&self.segment_text(seg, v)) + 2.0 * s.space_xxs).max(seg_min);
             state.boxes.push((seg, Rectangle::new(Point::new(x, y), Size::new(w, seg_h))));
             x += w;
         }
@@ -478,7 +471,7 @@ impl<Message> Widget<Message, Theme, Renderer> for TimeField<'_, Message> {
         operation.focusable(None, layout.bounds(), &mut state.focus);
         let o = layout.bounds().position();
         for (seg, r) in state.boxes.clone() {
-            operation.text(None, Rectangle::new(o + iced::Vector::new(r.x, r.y), r.size()), &self.label(seg, v));
+            operation.text(None, Rectangle::new(o + iced::Vector::new(r.x, r.y), r.size()), &self.segment_text(seg, v));
         }
     }
 
@@ -608,7 +601,7 @@ impl<Message> Widget<Message, Theme, Renderer> for TimeField<'_, Message> {
         let focused = state.focus.focused;
         let line = if focused {
             c.focus_ring
-        } else if self.error {
+        } else if self.props.invalid {
             c.danger
         } else if cursor.is_over(bounds) {
             c.text_muted
@@ -661,7 +654,7 @@ impl<Message> Widget<Message, Theme, Renderer> for TimeField<'_, Message> {
             }
             put(
                 renderer,
-                self.label(*seg, v),
+                self.segment_text(*seg, v),
                 r,
                 s.font_md,
                 font::MONO,

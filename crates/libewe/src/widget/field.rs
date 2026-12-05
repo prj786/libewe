@@ -9,8 +9,9 @@
 //!     .helper("Shown to other devices on your network.")
 //!     .error_maybe(self.name_error.clone())
 //! ```
-//! Most controls take `.label()`, `.helper()` and `.error()` themselves and wrap
-//! their box in a field; use [`field`] for anything else.
+//! Form controls take `.label()`, `.optional()`, `.helper()`, `.error()` and
+//! `.invalid()` themselves ([`FieldProps`]) and wrap their box in a field; use
+//! [`field`] for anything else.
 
 use iced::widget::{column, row, space, text};
 use iced::{Alignment, Length};
@@ -20,63 +21,117 @@ use crate::icon::icon;
 use crate::theme::{self, Text as TextClass, Tone};
 use crate::typography::{Type, styled};
 
+/// The Field anatomy every form control shares: a label above the box,
+/// "Optional" beside it, helper text below, an error that replaces the helper,
+/// and the box's `danger` outline. Text field, Search field, Textarea, Select,
+/// Combobox, Number stepper, Date picker, Time field, Radio group and Shortcut
+/// recorder carry one, and their `.label()`, `.optional()`, `.helper()`,
+/// `.error()` and `.invalid()` (and the `_maybe` forms) are the same methods,
+/// generated from one place, with one meaning:
+///
+/// - `label`: the name above the box — 12px weight 500, sentence case, no colon.
+/// - `optional`: "Optional" in italic `text-muted` at the right of the label.
+/// - `helper`: `caption` `text-muted` below the box; an error replaces it.
+/// - `error`: what to do, in `danger` with a `circle-alert` below the box, and
+///   the `danger` outline.
+/// - `invalid`: the `danger` outline alone (the message is elsewhere).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct FieldProps {
+    pub label: Option<String>,
+    pub optional: bool,
+    pub helper: Option<String>,
+    pub error: Option<String>,
+    pub invalid: bool,
+}
+
+impl FieldProps {
+    /// Nothing to draw around the box.
+    pub fn is_empty(&self) -> bool {
+        self.label.is_none() && !self.optional && self.helper.is_none() && self.error.is_none()
+    }
+
+    /// The box draws its `danger` outline: an error, or `invalid`.
+    pub fn shows_error(&self) -> bool {
+        self.invalid || self.error.is_some()
+    }
+
+    /// `control` inside the field anatomy (a [`Field`], to add a count or a width).
+    pub fn field<'a, Message>(self, control: impl Into<Element<'a, Message>>) -> Field<'a, Message> {
+        Field { control: control.into(), props: self, count: None, width: Length::Fill }
+    }
+
+    /// `control` inside the field anatomy, `width` wide — or `control` as it
+    /// is when there is nothing to draw around it.
+    pub fn wrap<'a, Message: 'a>(self, control: impl Into<Element<'a, Message>>, width: Length) -> Element<'a, Message> {
+        if self.is_empty() { control.into() } else { self.field(control).width(width).into() }
+    }
+}
+
+/// The [`FieldProps`] setters, the same on every control that has them:
+/// `field_props!(props, invalid)` inside an `impl` block, with the path to the
+/// control's `FieldProps` (a bare [`Field`] draws no box, so it leaves
+/// `invalid` out: `field_props!(props)`).
+macro_rules! field_props {
+    ($($path:ident).+, invalid) => {
+        $crate::widget::field::field_props!($($path).+);
+        /// The `danger` outline without a message (the message is elsewhere).
+        pub fn invalid(mut self, invalid: bool) -> Self {
+            self.$($path).+.invalid = invalid;
+            self
+        }
+    };
+    ($($path:ident).+) => {
+        /// The label above the box: 12px weight 500, sentence case, no colon.
+        pub fn label(mut self, label: impl Into<String>) -> Self {
+            self.$($path).+.label = Some(label.into());
+            self
+        }
+        pub fn label_maybe(mut self, label: Option<String>) -> Self {
+            self.$($path).+.label = label;
+            self
+        }
+        /// "Optional" in italic `text-muted`, at the right of the label.
+        pub fn optional(mut self, optional: bool) -> Self {
+            self.$($path).+.optional = optional;
+            self
+        }
+        /// Helper text below the box (`caption`, `text-muted`). An error replaces it.
+        pub fn helper(mut self, helper: impl Into<String>) -> Self {
+            self.$($path).+.helper = Some(helper.into());
+            self
+        }
+        pub fn helper_maybe(mut self, helper: Option<String>) -> Self {
+            self.$($path).+.helper = helper;
+            self
+        }
+        /// The error below the box, and its `danger` outline: say what to do.
+        pub fn error(mut self, error: impl Into<String>) -> Self {
+            self.$($path).+.error = Some(error.into());
+            self
+        }
+        pub fn error_maybe(mut self, error: Option<String>) -> Self {
+            self.$($path).+.error = error;
+            self
+        }
+    };
+}
+pub(crate) use field_props;
+
 /// A labelled control. Build with [`field`].
 pub struct Field<'a, Message> {
     control: Element<'a, Message>,
-    label: Option<String>,
-    optional: bool,
-    helper: Option<String>,
-    error: Option<String>,
+    props: FieldProps,
     count: Option<(usize, Option<usize>)>,
     width: Length,
 }
 
 /// A field around `control`.
 pub fn field<'a, Message>(control: impl Into<Element<'a, Message>>) -> Field<'a, Message> {
-    Field {
-        control: control.into(),
-        label: None,
-        optional: false,
-        helper: None,
-        error: None,
-        count: None,
-        width: Length::Fill,
-    }
+    FieldProps::default().field(control)
 }
 
 impl<'a, Message: 'a> Field<'a, Message> {
-    /// The label above the box: 12px weight 500, sentence case, no colon.
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = Some(label.into());
-        self
-    }
-    pub fn label_maybe(mut self, label: Option<String>) -> Self {
-        self.label = label;
-        self
-    }
-    /// "Optional" in italic `text-muted`, at the right of the label.
-    pub fn optional(mut self, optional: bool) -> Self {
-        self.optional = optional;
-        self
-    }
-    /// Helper text below the box (`caption`, `text-muted`). An error replaces it.
-    pub fn helper(mut self, helper: impl Into<String>) -> Self {
-        self.helper = Some(helper.into());
-        self
-    }
-    pub fn helper_maybe(mut self, helper: Option<String>) -> Self {
-        self.helper = helper;
-        self
-    }
-    /// The error: what to do, in `danger` with a `circle-alert` icon.
-    pub fn error(mut self, error: impl Into<String>) -> Self {
-        self.error = Some(error.into());
-        self
-    }
-    pub fn error_maybe(mut self, error: Option<String>) -> Self {
-        self.error = error;
-        self
-    }
+    field_props!(props);
     /// A character count on the right of the helper row ("104 / 500"); it
     /// turns `danger` when the limit is reached.
     pub fn count(mut self, count: usize, max: Option<usize>) -> Self {
@@ -106,19 +161,20 @@ impl<'a, Message: 'a> From<Field<'a, Message>> for Element<'a, Message> {
     fn from(f: Field<'a, Message>) -> Self {
         let t = theme::tokens();
         let s = &t.size;
+        let p = f.props;
         let mut col = column![].spacing(s.space_xs).width(f.width);
-        if f.label.is_some() || f.optional {
-            let mut head = row![styled(Type::Label, f.label.unwrap_or_default()).class(TextClass::Primary)]
+        if p.label.is_some() || p.optional {
+            let mut head = row![styled(Type::Label, p.label.unwrap_or_default()).class(TextClass::Primary)]
                 .spacing(s.space_s)
                 .align_y(Alignment::End);
-            if f.optional {
+            if p.optional {
                 head = head.push(space().width(Length::Fill));
-                head = head.push(styled(Type::LabelItalic, "Optional").class(TextClass::Muted));
+                head = head.push(styled(Type::LabelItalic, crate::tr!("libewe-optional")).class(TextClass::Muted));
             }
             col = col.push(head);
         }
         col = col.push(f.control);
-        let message: Option<Element<'a, Message>> = match (f.error, f.helper) {
+        let message: Option<Element<'a, Message>> = match (p.error, p.helper) {
             (Some(e), _) => Some(helper_line(e, true)),
             (None, Some(h)) => Some(helper_line(h, false)),
             (None, None) => None,

@@ -6,7 +6,7 @@ and desktop integration. What libcosmic is to COSMIC, libewe is to ewe.
 ```rust
 use ewe::prelude::*;
 use ewe::app::{App, Core};
-use ewe::widget::{app_shell, button, list, list_row, page, side_nav, toggler};
+use ewe::widget::{app_shell, list, list_row, page, side_nav, switch};
 
 impl App for Settings {
     type Message = Message;
@@ -17,9 +17,9 @@ impl App for Settings {
     fn update(&mut self, core: &Core, m: Message) -> Task<Message> { … }
     fn view<'a>(&'a self, core: &'a Core) -> Element<'a, Message> {
         app_shell(
-            side_nav(&SECTIONS, self.section, Message::Go).brand("ewe Settings").compact(core.compact()),
+            side_nav(&SECTIONS, self.section).on_select(Message::Go).brand("ewe Settings").compact(core.compact()),
             page().title("Displays").push(list([
-                list_row("Night light").tile("moon").trailing(toggler(self.night)).into(),
+                list_row("Night light").tile("moon").trailing(switch(self.night).on_toggle(Message::Night)).into(),
             ])),
         )
     }

@@ -16,7 +16,7 @@ use iced::widget::{Column, Row, container, row, space, text};
 use iced::{Alignment, Length, Pixels, border};
 
 use crate::icon::icon;
-use crate::theme::{self, Container, Text as TextClass, Theme, bg};
+use crate::theme::{self, Container, Text as TextClass};
 use crate::typography::{Type, apply};
 use crate::{Element, font};
 
@@ -163,21 +163,33 @@ fn portions(f: f32) -> (u16, u16) {
     (a, 1000 - a)
 }
 
+/// A breakdown's fill portions out of 1000 — one per segment, in order (a
+/// segment past the full bar gets 0) — and the free portion after them.
+/// Rounded cumulatively, so the parts add up to exactly 1000 and float drift
+/// (0.25 + 0.5 + 0.25 = 0.99999994) never leaves a sliver of free space.
+fn breakdown_parts(fractions: &[f32]) -> (Vec<u16>, u16) {
+    let mut used = 0.0f32;
+    let mut done = 0u16;
+    let parts = fractions
+        .iter()
+        .map(|f| {
+            used = (used + f.max(0.0)).min(1.0);
+            let end = (used * 1000.0).round() as u16;
+            let part = end.saturating_sub(done);
+            done = done.max(end);
+            part
+        })
+        .collect();
+    (parts, 1000 - done)
+}
+
 /// The breakdown colours in order.
 fn segment_color(c: &ewe_tokens::Colors, i: usize) -> ewe_tokens::Rgba {
     [c.accent, c.info, c.success, c.warning][i % 4]
 }
 
-fn fill_box<'a, Message: 'a>(width: Length, h: f32, radius: border::Radius, paint: impl Fn(&ewe_tokens::Colors) -> ewe_tokens::Rgba + 'a) -> Element<'a, Message> {
-    container(space().width(Length::Fill).height(h))
-        .width(width)
-        .height(h)
-        .class(Container::custom(move |th: &Theme| container::Style {
-            background: Some(bg(paint(th.colors()))),
-            border: iced::Border { radius, ..iced::Border::default() },
-            ..container::Style::default()
-        }))
-        .into()
+fn fill_box<'a, Message: 'a>(width: Length, h: f32, radius: border::Radius, color: ewe_tokens::Rgba) -> Element<'a, Message> {
+    container(space().width(Length::Fill).height(h)).width(width).height(h).class(Container::fill_rounded(color, radius)).into()
 }
 
 impl<'a, Message: 'a> From<Meter<'a>> for Element<'a, Message> {
@@ -217,18 +229,17 @@ impl<'a, Message: 'a> From<Meter<'a>> for Element<'a, Message> {
         let round_right = border::Radius { top_left: 0.0, bottom_left: 0.0, top_right: full, bottom_right: full };
         let track: Element<'a, Message> = if breakdown {
             let mut r = Row::new().spacing(t.shape.border_2).height(h);
-            let mut used = 0.0;
-            for (i, (_, amount)) in m.segments.iter().enumerate() {
-                let sf = fraction(*amount, m.max).min(1.0 - used);
-                used += sf;
-                if sf <= 0.0 {
+            let fractions: Vec<f32> = m.segments.iter().map(|(_, amount)| fraction(*amount, m.max)).collect();
+            let (parts, free) = breakdown_parts(&fractions);
+            for (i, part) in parts.into_iter().enumerate() {
+                if part == 0 {
                     continue;
                 }
                 let radius = if i == 0 { round_left } else { border::Radius::default() };
-                r = r.push(fill_box(Length::FillPortion(portions(sf).0.max(1)), h, radius, move |c| segment_color(c, i)));
+                r = r.push(fill_box(Length::FillPortion(part), h, radius, segment_color(&t.color, i)));
             }
-            if used < 1.0 {
-                r = r.push(space().width(Length::FillPortion(portions(used).1.max(1))).height(h));
+            if free > 0 {
+                r = r.push(space().width(Length::FillPortion(free)).height(h));
             }
             container(r).width(Length::Fill).height(h).clip(true).class(Container::Track).into()
         } else if m.segmented {
@@ -244,7 +255,7 @@ impl<'a, Message: 'a> From<Meter<'a>> for Element<'a, Message> {
                 let (a, b) = portions(part);
                 let mut inner = Row::new().height(h);
                 if a > 0 {
-                    inner = inner.push(fill_box(Length::FillPortion(a), h, radius, fill));
+                    inner = inner.push(fill_box(Length::FillPortion(a), h, radius, fill(&t.color)));
                 }
                 if b > 0 {
                     inner = inner.push(space().width(Length::FillPortion(b)).height(h));
@@ -253,11 +264,7 @@ impl<'a, Message: 'a> From<Meter<'a>> for Element<'a, Message> {
                     container(inner)
                         .width(Length::FillPortion(1))
                         .height(h)
-                        .class(Container::custom(move |th: &Theme| container::Style {
-                            background: Some(bg(th.colors().surface_hover)),
-                            border: iced::Border { radius, ..iced::Border::default() },
-                            ..container::Style::default()
-                        })),
+                        .class(Container::fill_rounded(t.color.surface_hover, radius)),
                 );
             }
             r.width(Length::Fill).into()
@@ -265,7 +272,7 @@ impl<'a, Message: 'a> From<Meter<'a>> for Element<'a, Message> {
             let (a, b) = portions(f);
             let mut r = Row::new().height(h);
             if a > 0 {
-                r = r.push(fill_box(Length::FillPortion(a), h, border::radius(full), fill));
+                r = r.push(fill_box(Length::FillPortion(a), h, border::radius(full), fill(&t.color)));
             }
             if b > 0 {
                 r = r.push(space().width(Length::FillPortion(b)).height(h));
@@ -276,18 +283,13 @@ impl<'a, Message: 'a> From<Meter<'a>> for Element<'a, Message> {
         let mut col = Column::new().spacing(s.space_xs).width(Length::Fill).push(head).push(track);
         if breakdown {
             let swatch = |i: Option<usize>| -> Element<'a, Message> {
+                let c = &t.color;
+                let color = match i {
+                    Some(i) => segment_color(c, i),
+                    None => c.surface_hover,
+                };
                 container(space().width(s.space_s).height(s.space_s))
-                    .class(Container::custom(move |th: &Theme| {
-                        let c = th.colors();
-                        container::Style {
-                            background: Some(bg(match i {
-                                Some(i) => segment_color(c, i),
-                                None => c.surface_hover,
-                            })),
-                            border: theme::rounded(th.tokens().shape.border_2),
-                            ..container::Style::default()
-                        }
-                    }))
+                    .class(Container::fill_rounded(color, t.shape.border_2))
                     .into()
             };
             let entry = |sw: Element<'a, Message>, label: String| -> Element<'a, Message> {
@@ -336,5 +338,23 @@ mod tests {
         assert_eq!(fraction(f32::NAN, 10.0), 0.0);
         assert_eq!(portions(0.72), (720, 280));
         assert_eq!(portions(1.5), (1000, 0));
+    }
+
+    #[test]
+    fn a_full_breakdown_leaves_no_free_sliver() {
+        // float drift: 0.1 + 0.2 + 0.7 is not exactly 1
+        let (parts, free) = breakdown_parts(&[0.1, 0.2, 0.7]);
+        assert_eq!(parts, vec![100, 200, 700]);
+        assert_eq!(free, 0, "a full bar has no free part");
+        // rounding each part alone gives 1001 here; cumulatively it is 1000
+        let (parts, free) = breakdown_parts(&[0.3335, 0.3335, 0.333]);
+        assert_eq!(parts.iter().sum::<u16>() + free, 1000);
+        assert_eq!(free, 0);
+        // more than full: later segments get nothing
+        let (parts, free) = breakdown_parts(&[0.8, 0.5, 0.2]);
+        assert_eq!((parts, free), (vec![800, 200, 0], 0));
+        // a partial breakdown keeps its free part
+        let (parts, free) = breakdown_parts(&[0.25, 0.5]);
+        assert_eq!((parts, free), (vec![250, 500], 250));
     }
 }

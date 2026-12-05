@@ -18,11 +18,11 @@
 //! Lists of similar things are List rows, not a card per row; never nest cards.
 
 use iced::widget::{Column, Row, button as iced_button, column, container, image, row, space, text};
-use iced::{Alignment, Border, ContentFit, Length, Padding, border};
+use iced::{Alignment, ContentFit, Length, Padding, border};
 
 use crate::focus::{Ring, focusable};
 use crate::icon::icon;
-use crate::theme::{self, Button as BtnClass, Container, Text as TextClass, Theme, bg, color, outline};
+use crate::theme::{self, Button as BtnClass, Container, Text as TextClass};
 use crate::typography::{Type, apply};
 use crate::widget::ellipsis::ellipsis;
 use crate::Element;
@@ -159,25 +159,6 @@ impl<'a, Message: Clone + 'a> Card<'a, Message> {
     }
 }
 
-/// The card surface for a state (shared by the static and the interactive form).
-fn surface(th: &Theme, selected: bool, hovered: bool, pressed: bool, disabled: bool) -> (Option<iced::Background>, Border, iced::Color) {
-    let tk = th.tokens();
-    let c = &tk.color;
-    let (fill, line) = if selected {
-        (c.accent_subtle, c.accent_text)
-    } else if disabled {
-        (c.surface_raised, c.border_subtle)
-    } else if pressed {
-        (c.surface_pressed, c.border_subtle)
-    } else if hovered {
-        (c.surface_hover, c.border_subtle)
-    } else {
-        (c.surface_raised, c.border_subtle)
-    };
-    let text = if disabled { c.text_disabled } else { c.text_primary };
-    (Some(bg(fill)), outline(line, tk.shape.border_1, tk.shape.rounded), color(text))
-}
-
 impl<'a, Message: Clone + 'a> From<Card<'a, Message>> for Element<'a, Message> {
     fn from(cd: Card<'a, Message>) -> Self {
         let t = theme::tokens();
@@ -244,22 +225,11 @@ impl<'a, Message: Clone + 'a> From<Card<'a, Message>> for Element<'a, Message> {
                 .padding(0)
                 .width(cd.width)
                 .on_press_maybe(on_press.clone())
-                .class(BtnClass::custom(move |th: &Theme, status| {
-                    use iced_button::Status::*;
-                    let (background, border, text_color) =
-                        surface(th, selected, status == Hovered, status == Pressed, status == Disabled);
-                    iced_button::Style { background, border, text_color, ..iced_button::Style::default() }
-                }));
+                .class(BtnClass::Card { selected });
                 // one control, named by its title
                 focusable(b).on_activate_maybe(on_press).ring(Ring::Outside).radius(t.shape.rounded).into()
             }
-            None => container(content)
-                .width(cd.width)
-                .class(Container::custom(move |th: &Theme| {
-                    let (background, border, text_color) = surface(th, selected, false, false, disabled);
-                    container::Style { background, border, text_color: Some(text_color), ..container::Style::default() }
-                }))
-                .into(),
+            None => container(content).width(cd.width).class(Container::CardState { selected, disabled }).into(),
         }
     }
 }

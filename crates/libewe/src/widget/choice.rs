@@ -11,8 +11,8 @@
 //!         RadioOption::new(Lid::Hibernate, "Hibernate"),
 //!     ],
 //!     Some(self.lid),
-//!     Msg::Lid,
 //! )
+//! .on_change(Msg::Lid)
 //! .label("When the lid is closed")
 //! ```
 //!
@@ -30,7 +30,7 @@ use iced::keyboard::{self, Key, key::Named};
 use iced::widget::{column, text};
 use iced::{Event, Length, Point, Rectangle, Size, touch, window};
 
-use super::field::field;
+use super::field::{FieldProps, field_props};
 use super::marks::{Mark, draw_mark};
 use crate::focus::{self, Axis, Ring};
 use crate::theme::{self, Text as TextClass, Theme, bg, color, outline, rounded};
@@ -275,7 +275,7 @@ pub struct Checkbox<'a, Message> {
     description: Option<String>,
     checked: bool,
     mixed: bool,
-    error: bool,
+    invalid: bool,
     disabled: bool,
     on_toggle: Option<Box<dyn Fn(bool) -> Message + 'a>>,
 }
@@ -288,7 +288,7 @@ pub fn checkbox<'a, Message>(label: impl Into<String>, checked: bool) -> Checkbo
         description: None,
         checked,
         mixed: false,
-        error: false,
+        invalid: false,
         disabled: false,
         on_toggle: None,
     }
@@ -316,8 +316,8 @@ impl<'a, Message: Clone + 'a> Checkbox<'a, Message> {
         self
     }
     /// A `danger` box; put the message below the group.
-    pub fn error(mut self, error: bool) -> Self {
-        self.error = error;
+    pub fn invalid(mut self, invalid: bool) -> Self {
+        self.invalid = invalid;
         self
     }
     pub fn disabled(mut self, disabled: bool) -> Self {
@@ -326,6 +326,10 @@ impl<'a, Message: Clone + 'a> Checkbox<'a, Message> {
     }
     pub fn on_toggle(mut self, f: impl Fn(bool) -> Message + 'a) -> Self {
         self.on_toggle = Some(Box::new(f));
+        self
+    }
+    pub fn on_toggle_maybe(mut self, f: Option<impl Fn(bool) -> Message + 'a>) -> Self {
+        self.on_toggle = f.map(|f| Box::new(f) as Box<dyn Fn(bool) -> Message + 'a>);
         self
     }
 }
@@ -338,7 +342,7 @@ impl<'a, Message: Clone + 'a> From<Checkbox<'a, Message>> for Element<'a, Messag
         Element::new(Choice {
             kind: Kind::Check { mixed: c.mixed },
             on: c.checked || c.mixed,
-            error: c.error,
+            error: c.invalid,
             on_press,
             content: texts(c.label, c.description, disabled),
             last: None,
@@ -351,61 +355,54 @@ impl<'a, Message: Clone + 'a> From<Checkbox<'a, Message>> for Element<'a, Messag
 // ---------------------------------------------------------------------------
 
 /// A radio button. Build with [`radio`], or a whole group with [`radio_group`].
-pub struct Radio<Message> {
+pub struct Radio<V, Message> {
     label: String,
     description: Option<String>,
+    value: V,
     selected: bool,
-    error: bool,
-    on_select: Option<Message>,
+    invalid: bool,
+    disabled: bool,
+    on_change: Option<Message>,
 }
 
-/// One radio button: selected when `value == selected`.
-pub fn radio<V: PartialEq, Message>(
-    label: impl Into<String>,
-    value: V,
-    selected: Option<V>,
-    on_select: impl FnOnce(V) -> Message,
-) -> Radio<Message> {
+/// One radio button for `value`: selected when `value == selected`. Without
+/// [`Radio::on_change`] it is disabled. As an element it is one button (put
+/// several in a `focus::group`, or use [`radio_group`], which does).
+pub fn radio<V: PartialEq, Message>(label: impl Into<String>, value: V, selected: Option<V>) -> Radio<V, Message> {
     let is = selected.as_ref() == Some(&value);
-    Radio { label: label.into(), description: None, selected: is, error: false, on_select: Some(on_select(value)) }
+    Radio { label: label.into(), description: None, value, selected: is, invalid: false, disabled: false, on_change: None }
 }
 
-/// One radio button as an element (put several in a `focus::group`, or use
-/// [`radio_group`], which does).
-pub fn radio_button<'a, V: PartialEq, Message: Clone + 'a>(
-    label: impl Into<String>,
-    value: V,
-    selected: Option<V>,
-    on_select: impl Fn(V) -> Message + 'a,
-) -> Element<'a, Message> {
-    radio(label, value, selected, on_select).into()
-}
-
-impl<Message: Clone> Radio<Message> {
+impl<V: Clone, Message: Clone> Radio<V, Message> {
+    /// What choosing it sends: `f(value)`.
+    pub fn on_change(mut self, f: impl FnOnce(V) -> Message) -> Self {
+        self.on_change = Some(f(self.value.clone()));
+        self
+    }
     pub fn description(mut self, d: impl Into<String>) -> Self {
         self.description = Some(d.into());
         self
     }
-    pub fn error(mut self, error: bool) -> Self {
-        self.error = error;
+    /// A `danger` circle; the message goes below the group.
+    pub fn invalid(mut self, invalid: bool) -> Self {
+        self.invalid = invalid;
         self
     }
     pub fn disabled(mut self, disabled: bool) -> Self {
-        if disabled {
-            self.on_select = None;
-        }
+        self.disabled = disabled;
         self
     }
 }
 
-impl<'a, Message: Clone + 'a> From<Radio<Message>> for Element<'a, Message> {
-    fn from(r: Radio<Message>) -> Self {
-        let disabled = r.on_select.is_none();
+impl<'a, V, Message: Clone + 'a> From<Radio<V, Message>> for Element<'a, Message> {
+    fn from(r: Radio<V, Message>) -> Self {
+        let on_press = if r.disabled { None } else { r.on_change };
+        let disabled = on_press.is_none();
         Element::new(Choice {
             kind: Kind::Radio,
             on: r.selected,
-            error: r.error,
-            on_press: r.on_select,
+            error: r.invalid,
+            on_press,
             content: texts(r.label, r.description, disabled),
             last: None,
         })
@@ -439,39 +436,31 @@ impl<V> RadioOption<V> {
 pub struct RadioGroup<'a, V, Message> {
     options: Vec<RadioOption<V>>,
     selected: Option<V>,
-    on_select: Box<dyn Fn(V) -> Message + 'a>,
-    label: Option<String>,
-    error: Option<String>,
+    on_change: Option<Box<dyn Fn(V) -> Message + 'a>>,
+    props: FieldProps,
 }
 
-/// Two to six options, stacked 8px apart; always have one selected.
+/// Two to six options, stacked 8px apart; always have one selected. Without
+/// [`RadioGroup::on_change`] every option is disabled.
 pub fn radio_group<'a, V, Message>(
     options: impl IntoIterator<Item = RadioOption<V>>,
     selected: Option<V>,
-    on_select: impl Fn(V) -> Message + 'a,
 ) -> RadioGroup<'a, V, Message> {
     RadioGroup {
         options: options.into_iter().collect(),
         selected,
-        on_select: Box::new(on_select),
-        label: None,
-        error: None,
+        on_change: None,
+        props: FieldProps::default(),
     }
 }
 
 impl<'a, V: PartialEq + Clone, Message: Clone + 'a> RadioGroup<'a, V, Message> {
-    /// The group label above the options (12px weight 500).
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = Some(label.into());
-        self
-    }
-    /// Every circle in `danger`, and the message below the group.
-    pub fn error(mut self, error: impl Into<String>) -> Self {
-        self.error = Some(error.into());
-        self
-    }
-    pub fn error_maybe(mut self, error: Option<String>) -> Self {
-        self.error = error;
+    // the label is the group label above the options; an error or `invalid`
+    // turns every circle `danger`
+    field_props!(props, invalid);
+    /// The value of the option chosen (a click, or the arrow keys).
+    pub fn on_change(mut self, f: impl Fn(V) -> Message + 'a) -> Self {
+        self.on_change = Some(Box::new(f));
         self
     }
 }
@@ -479,24 +468,26 @@ impl<'a, V: PartialEq + Clone, Message: Clone + 'a> RadioGroup<'a, V, Message> {
 impl<'a, V: PartialEq + Clone, Message: Clone + 'a> From<RadioGroup<'a, V, Message>> for Element<'a, Message> {
     fn from(g: RadioGroup<'a, V, Message>) -> Self {
         let t = theme::tokens();
-        let invalid = g.error.is_some();
+        let invalid = g.props.shows_error();
         let mut col = column![].spacing(t.size.space_s);
         // arrows move the selection: the n-th Tab stop is the n-th enabled option
-        let stops: Vec<Message> =
-            g.options.iter().filter(|o| !o.disabled).map(|o| (g.on_select)(o.value.clone())).collect();
+        let stops: Vec<Message> = match &g.on_change {
+            Some(f) => g.options.iter().filter(|o| !o.disabled).map(|o| f(o.value.clone())).collect(),
+            None => Vec::new(),
+        };
         for o in g.options {
-            let mut r = radio(o.label, o.value, g.selected.clone(), &g.on_select).error(invalid).disabled(o.disabled);
+            let mut r = radio(o.label, o.value, g.selected.clone()).invalid(invalid).disabled(o.disabled);
+            if let Some(f) = &g.on_change {
+                r = r.on_change(f);
+            }
             if let Some(d) = o.description {
                 r = r.description(d);
             }
             col = col.push(r);
         }
-        let grouped = focus::group(col).axis(Axis::Both).on_move(move |i| stops[i.min(stops.len().saturating_sub(1))].clone());
-        let mut f = field(grouped).width(Length::Shrink).error_maybe(g.error);
-        if let Some(l) = g.label {
-            f = f.label(l);
-        }
-        f.into()
+        let grouped =
+            focus::group(col).axis(Axis::Both).on_move_maybe(move |i| stops.get(i.min(stops.len().saturating_sub(1))).cloned());
+        g.props.field(grouped).width(Length::Shrink).into()
     }
 }
 

@@ -15,7 +15,7 @@ use iced::widget::{column, container, row, space, text};
 use iced::{Alignment, Padding, Pixels, Vector};
 
 use crate::icon::icon;
-use crate::theme::{self, Container, Tone, bg, rounded};
+use crate::theme::{self, Container, Tone};
 use crate::widget::paint::{Corner, anchored};
 use crate::{Element, font};
 
@@ -115,11 +115,10 @@ impl<'a, Message: 'a> From<Badge<'a>> for Element<'a, Message> {
             container(space())
                 .width(s.space_s)
                 .height(s.space_s)
-                .class(Container::custom(move |th: &theme::Theme| {
-                    let c = th.colors();
-                    let fill = if tone == Tone::Neutral { c.text_muted } else { tone.solid(c).0 };
-                    container::Style { background: Some(bg(fill)), border: rounded(th.tokens().shape.full), ..container::Style::default() }
-                }))
+                .class(Container::fill_rounded(
+                    if tone == Tone::Neutral { t.color.text_muted } else { tone.solid(&t.color).0 },
+                    sh.full,
+                ))
                 .into()
         } else {
             // 16px tall (line-height-xs + two 1px borders), at least as wide
@@ -148,11 +147,7 @@ impl<'a, Message: 'a> From<Badge<'a>> for Element<'a, Message> {
         if b.ring {
             container(inner)
                 .padding(sh.border_2)
-                .class(Container::custom(|th: &theme::Theme| container::Style {
-                    background: Some(bg(th.colors().surface_base)),
-                    border: rounded(th.tokens().shape.full),
-                    ..container::Style::default()
-                }))
+                .class(Container::fill_rounded(t.color.surface_base, sh.full))
                 .into()
         } else {
             inner

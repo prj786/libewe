@@ -10,7 +10,7 @@
 //! Msg::Toast(e) => if let Some(m) = self.toasts.update(e) { return self.update(m) },
 //! // view: the toasts over the window, bottom centre
 //! toaster(content, &self.toasts, Msg::Toast)
-//! // subscription: timers and motion
+//! // subscription: one tick when a toast runs out, frames while one fades
 //! self.toasts.subscription().map(Msg::Toast)
 //! ```
 //!
@@ -26,28 +26,40 @@
 //! pointer is over the toast. They rise `slideOffset` and fade in over `durBase`
 //! and fade out over `durFast` (Reduce motion: no motion). The action runs from
 //! its button only — [`Toasts::update`] hands its message back to the app.
+//!
+//! What it costs while it waits: nothing per frame. The timer line draws
+//! itself on the clock ([`crate::motion::timeline`]); the app gets one tick when
+//! a toast runs out, and frames only during the short fades.
 
 use std::time::{Duration, Instant};
 
 use iced::widget::{button as iced_button, column, container, mouse_area, rich_text, row, space, span, stack, text};
-use iced::{Alignment, Length, Padding, Pixels, Shadow, Subscription};
+use iced::{Alignment, Length, Padding, Pixels, Point, Shadow, Size, Subscription};
 
 use crate::focus::{Ring, focusable};
 use crate::icon::icon;
+use crate::motion;
 use crate::theme::{self, Button as BtnClass, Container, Rgba, Text as TextClass, Theme, Tone};
 use crate::widget::ellipsis::ellipsis;
-use crate::widget::spinner::{SpinnerSize, SpinnerTone, spinner};
+use crate::icon::IconSize;
+use crate::widget::spinner::{SpinnerTone, spinner};
 use crate::{Element, font};
 
 /// How long a toast stays: 5 seconds (`Toast` card).
 pub const TIMEOUT: Duration = Duration::from_secs(5);
 /// How long a toast with an action stays: 8 seconds.
 pub const TIMEOUT_WITH_ACTION: Duration = Duration::from_secs(8);
-/// The tick while something moves (about one frame at 60 Hz) — a refresh
-/// rate, not a design duration.
-const FRAME: Duration = Duration::from_millis(16);
-/// The tick while nothing moves (a busy toast waiting to be replaced).
-const IDLE: Duration = Duration::from_millis(250);
+/// The shortest wait the expiry tick asks for (a clock can fire a hair early:
+/// the next tick is never a zero interval) — a timer floor, not a design duration.
+const MIN_WAIT: Duration = Duration::from_millis(1);
+
+/// The 2px timer line: still at a fraction left (previews, a hovered or
+/// leaving toast) or running out on the clock from `start` to `end`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Line {
+    Still(f32),
+    Running { start: Instant, end: Instant },
+}
 
 // ---------------------------------------------------------------------------
 // Toast
@@ -63,7 +75,7 @@ pub struct Toast<Message> {
     action: Option<(String, Message)>,
     busy: bool,
     timeout: Option<Duration>,
-    closable: Option<bool>,
+    close_button: Option<bool>,
     on_close: Option<Message>,
     progress: Option<f32>,
 }
@@ -78,7 +90,7 @@ pub fn toast<Message>(message: impl Into<String>) -> Toast<Message> {
         action: None,
         busy: false,
         timeout: None,
-        closable: None,
+        close_button: None,
         on_close: None,
         progress: None,
     }
@@ -120,8 +132,9 @@ impl<Message: Clone> Toast<Message> {
         self
     }
     /// Show the divider and close button (default: with an action, not busy).
-    pub fn closable(mut self, closable: bool) -> Self {
-        self.closable = Some(closable);
+    /// Toasts never close on a click outside: they time out.
+    pub fn close_button(mut self, show: bool) -> Self {
+        self.close_button = Some(show);
         self
     }
     /// The close button's message, for a toast shown on its own (previews).
@@ -139,15 +152,15 @@ impl<Message: Clone> Toast<Message> {
         self.timeout.unwrap_or(if self.action.is_some() { TIMEOUT_WITH_ACTION } else { TIMEOUT })
     }
 
-    fn closable_or_default(&self) -> bool {
-        self.closable.unwrap_or(self.action.is_some() && !self.busy)
+    fn shows_close_button(&self) -> bool {
+        self.close_button.unwrap_or(self.action.is_some() && !self.busy)
     }
 
-    /// The card, faded to `alpha`, with the timer at `progress`.
+    /// The card, faded to `alpha`, with the timer line.
     fn card<'a>(
         &self,
         alpha: f32,
-        progress: Option<f32>,
+        line: Option<Line>,
         on_action: Option<Message>,
         on_close: Option<Message>,
     ) -> Element<'a, Message>
@@ -165,7 +178,7 @@ impl<Message: Clone> Toast<Message> {
             .align_y(Alignment::Center);
         if self.busy {
             // the Spinner component: it turns on its own, no subscription needed
-            r = r.push(spinner().size(SpinnerSize::Md).tone(SpinnerTone::Neutral));
+            r = r.push(spinner().size(IconSize::Md).tone(SpinnerTone::Neutral));
         } else if let Some(name) = self.icon {
             let tint = match self.tone {
                 Tone::Success | Tone::Warning | Tone::Danger => self.tone.strong(c),
@@ -202,14 +215,8 @@ impl<Message: Clone> Toast<Message> {
                 .on_press(m.clone());
             r = r.push(focusable(b).on_activate(m).ring(Ring::Inside).radius(sh.primary));
         }
-        if let Some(m) = on_close.filter(|_| self.closable_or_default()) {
-            r = r.push(
-                container(space().width(sh.border_1).height(s.icon_md))
-                    .class(Container::custom(move |theme: &Theme| {
-                        let b = theme.colors().border_subtle;
-                        container::Style { background: Some(theme::bg(b.with_alpha(b.a * alpha))), ..Default::default() }
-                    })),
-            );
+        if let Some(m) = on_close.filter(|_| self.shows_close_button()) {
+            r = r.push(container(space().width(sh.border_1).height(s.icon_md)).class(Container::fill(fade(c.border_subtle))));
             let x = iced_button(container(icon("x").px(s.icon_sm)).center(Length::Fill))
                 .padding(0)
                 .width(s.control_sm)
@@ -245,7 +252,11 @@ impl<Message: Clone> Toast<Message> {
                 st
             }));
 
-        let Some(p) = progress.filter(|p| *p > 0.0) else {
+        let line = match line {
+            Some(Line::Still(p)) if p <= 0.0 => None,
+            other => other,
+        };
+        let Some(line) = line else {
             return card.into();
         };
         // the 2px timer line sits on the bottom edge inside the border; it
@@ -253,15 +264,17 @@ impl<Message: Clone> Toast<Message> {
         let inner = (sh.rounded - sh.border_1).max(0.0);
         let h = sh.border_2;
         let inset = sh.border_1 + inner - (inner * inner - (inner - h).max(0.0).powi(2)).max(0.0).sqrt();
-        let part = (p * 1000.0).round().clamp(1.0, 1000.0) as u16;
-        let line = row![
-            container(space().height(h)).width(Length::FillPortion(part)).class(Container::custom(move |theme: &Theme| {
-                let a = theme.colors().accent;
-                container::Style { background: Some(theme::bg(a.with_alpha(a.a * alpha))), ..Default::default() }
-            })),
-            space().width(Length::FillPortion(1000 - part + u16::from(part == 1000))),
-        ];
-        let timer = container(column![space().height(Length::Fill), line])
+        // what is left of the time, drawn from the left: no message per frame
+        let draw = move |frame: &mut iced::widget::canvas::Frame, theme: &Theme, left: f32| {
+            let a = theme.colors().accent;
+            let w = frame.width() * left.clamp(0.0, 1.0);
+            frame.fill_rectangle(Point::ORIGIN, Size::new(w, frame.height()), theme::color(a.with_alpha(a.a * alpha)));
+        };
+        let canvas = match line {
+            Line::Still(p) => motion::still_at(p, draw),
+            Line::Running { start, end } => motion::timeline(start, end, move |f, th, v| draw(f, th, 1.0 - v)),
+        };
+        let timer = container(column![space().height(Length::Fill), canvas.width(Length::Fill).height(h)])
             .width(Length::Fill)
             .height(Length::Fill)
             .padding(Padding { top: 0.0, right: inset, bottom: sh.border_1, left: inset });
@@ -302,13 +315,24 @@ impl<'a, Message: Clone + 'a> From<Toast<Message>> for Element<'a, Message> {
     fn from(t: Toast<Message>) -> Self {
         let action = t.action.as_ref().map(|(_, m)| m.clone());
         let close = t.on_close.clone();
-        t.card(1.0, t.progress, action, close)
+        t.card(1.0, t.progress.map(Line::Still), action, close)
     }
 }
 
 // ---------------------------------------------------------------------------
 // Toasts
 // ---------------------------------------------------------------------------
+
+/// When the toaster needs the clock next.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Wake {
+    /// Nothing is timed: no toasts, or they wait on a hover or the app.
+    Never,
+    /// A toast fades in or out.
+    Frames,
+    /// The next toast runs out after this.
+    After(Duration),
+}
 
 /// A toast's handle in [`Toasts`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -378,7 +402,7 @@ impl<Message: Clone> Toasts<Message> {
     }
 
     fn push_at(&mut self, toast: Toast<Message>, now: Instant) -> ToastId {
-        self.now = self.now.max(now);
+        self.advance(now);
         let staying = self.live.iter().filter(|l| l.leaving.is_none()).count();
         let excess = (staying + 1).saturating_sub(self.limit);
         for l in self.live.iter_mut().filter(|l| l.leaving.is_none()).take(excess) {
@@ -386,12 +410,19 @@ impl<Message: Clone> Toasts<Message> {
         }
         let id = ToastId(self.next);
         self.next += 1;
-        self.live.push(Live { id, toast, born: now, shown: Duration::ZERO, hovered: false, leaving: None });
+        self.live.push(Live { id, toast, born: self.now, shown: Duration::ZERO, hovered: false, leaving: None });
+        self.settle();
         id
     }
 
     /// Start a toast's exit (the app replaced or finished what it reported).
     pub fn dismiss(&mut self, id: ToastId) {
+        self.advance(Instant::now());
+        self.leave(id);
+        self.settle();
+    }
+
+    fn leave(&mut self, id: ToastId) {
         let now = self.now;
         if let Some(l) = self.live.iter_mut().find(|l| l.id == id && l.leaving.is_none()) {
             l.leaving = Some(now);
@@ -411,23 +442,20 @@ impl<Message: Clone> Toasts<Message> {
     /// Handle a toaster event. Returns the action's message when its button
     /// was pressed — run it as if it came from the app.
     pub fn update(&mut self, event: ToastEvent) -> Option<Message> {
-        match event {
-            ToastEvent::Tick(now) => {
-                let dt = now.saturating_duration_since(self.now);
-                self.now = self.now.max(now);
-                let leave = theme::tokens().motion.fast();
-                for l in &mut self.live {
-                    if l.leaving.is_none() && !l.hovered {
-                        l.shown += dt;
-                        if !l.toast.busy && l.shown >= l.toast.duration() {
-                            l.leaving = Some(self.now);
-                        }
-                    }
-                }
-                let now = self.now;
-                self.live.retain(|l| l.leaving.is_none_or(|at| now.saturating_duration_since(at) < leave));
-                None
-            }
+        self.update_at(event, Instant::now())
+    }
+
+    /// [`Toasts::update`] at a known time (a `Tick` carries its own).
+    fn update_at(&mut self, event: ToastEvent, now: Instant) -> Option<Message> {
+        let now = match event {
+            ToastEvent::Tick(at) => at,
+            _ => now,
+        };
+        // the clock first: time shown counts up to this event, at the state
+        // before it (a hover pauses from now on, not from the last tick)
+        self.advance(now);
+        let out = match event {
+            ToastEvent::Tick(_) => None,
             ToastEvent::Hover(id, on) => {
                 if let Some(l) = self.live.iter_mut().find(|l| l.id == id) {
                     l.hovered = on;
@@ -435,34 +463,97 @@ impl<Message: Clone> Toasts<Message> {
                 None
             }
             ToastEvent::Action(id) => {
-                let m = self.live.iter().find(|l| l.id == id && l.leaving.is_none())?.toast.action.as_ref()?.1.clone();
-                self.dismiss(id);
-                Some(m)
+                let m = self
+                    .live
+                    .iter()
+                    .find(|l| l.id == id && l.leaving.is_none())
+                    .and_then(|l| l.toast.action.as_ref())
+                    .map(|(_, m)| m.clone());
+                if m.is_some() {
+                    self.leave(id);
+                }
+                m
             }
             ToastEvent::Close(id) => {
-                self.dismiss(id);
+                self.leave(id);
                 None
+            }
+        };
+        self.settle();
+        out
+    }
+
+    /// Count the time shown up to `now` for every toast that is waiting.
+    fn advance(&mut self, now: Instant) {
+        let dt = now.saturating_duration_since(self.now);
+        self.now = self.now.max(now);
+        for l in &mut self.live {
+            if l.leaving.is_none() && !l.hovered {
+                l.shown += dt;
             }
         }
     }
 
-    /// Ticks while toasts are showing: every frame while one moves or its timer
-    /// line runs, slower otherwise, none when there are none.
-    pub fn subscription(&self) -> Subscription<ToastEvent> {
+    /// Start the exit of the toasts whose time is up, and drop the ones whose
+    /// exit is over.
+    fn settle(&mut self) {
+        let now = self.now;
+        for l in &mut self.live {
+            if l.leaving.is_none() && !l.toast.busy && l.shown >= l.toast.duration() {
+                l.leaving = Some(now);
+            }
+        }
+        let leave = theme::tokens().motion.fast();
+        self.live.retain(|l| l.leaving.is_none_or(|at| now.saturating_duration_since(at) < leave));
+    }
+
+    /// When the toaster needs the clock next.
+    fn wake(&self) -> Wake {
         if self.live.is_empty() {
-            return Subscription::none();
+            return Wake::Never;
         }
-        let base = theme::tokens().motion.base();
-        let entering = |l: &Live<Message>| self.now.saturating_duration_since(l.born) < base;
-        let moving = self.live.iter().any(|l| {
-            l.leaving.is_some() || entering(l) || (l.toast.action.is_some() && !l.toast.busy && !l.hovered)
+        let m = theme::tokens().motion;
+        let moving = self.live.iter().any(|l| match l.leaving {
+            Some(at) => self.now.saturating_duration_since(at) < m.fast(),
+            None => self.now.saturating_duration_since(l.born) < m.base(),
         });
-        // a settled busy toast waits for the app, not for a clock: no ticks at all
-        let waiting = self.live.iter().any(|l| !l.toast.busy || l.leaving.is_some() || entering(l));
-        if !moving && !waiting {
-            return Subscription::none();
+        if moving {
+            return Wake::Frames;
         }
-        iced::time::every(if moving { FRAME } else { IDLE }).map(ToastEvent::Tick)
+        // the first waiting toast to run out; hovered and busy ones don't
+        self.live
+            .iter()
+            .filter(|l| l.leaving.is_none() && !l.hovered && !l.toast.busy)
+            .map(|l| l.toast.duration().saturating_sub(l.shown).max(MIN_WAIT))
+            .min()
+            .map_or(Wake::Never, Wake::After)
+    }
+
+    /// The clock the toaster needs: the window's frames while a toast fades in
+    /// or out (`durBase`, `durFast`; none under Reduce motion), one tick when
+    /// the next toast runs out, nothing while they wait on a hover or the app.
+    /// The timer line runs by itself in between.
+    pub fn subscription(&self) -> Subscription<ToastEvent> {
+        match self.wake() {
+            Wake::Never => Subscription::none(),
+            Wake::Frames => motion::frames(true).map(ToastEvent::Tick),
+            Wake::After(wait) => iced::time::every(wait).map(ToastEvent::Tick),
+        }
+    }
+
+    /// The timer line of toast `l`: running on the clock while it waits,
+    /// still while hovered or leaving; none without an action, or busy.
+    fn line(&self, l: &Live<Message>) -> Option<Line> {
+        if l.toast.action.is_none() || l.toast.busy {
+            return None;
+        }
+        let d = l.toast.duration();
+        let left = 1.0 - l.shown.as_secs_f32() / d.as_secs_f32().max(f32::EPSILON);
+        if l.hovered || l.leaving.is_some() {
+            return Some(Line::Still(left.clamp(0.0, 1.0)));
+        }
+        let start = self.now.checked_sub(l.shown).unwrap_or(self.now);
+        Some(Line::Running { start, end: start + d })
     }
 
     /// The toasts alone, stacked (use [`toaster`] to put them over a view).
@@ -485,13 +576,10 @@ impl<Message: Clone> Toasts<Message> {
                     (p, offset * (1.0 - p))
                 }
             };
-            let progress = (l.toast.action.is_some() && !l.toast.busy).then(|| {
-                let d = l.toast.duration().as_secs_f32().max(f32::EPSILON);
-                (1.0 - l.shown.as_secs_f32() / d).clamp(0.0, 1.0)
-            });
+            let line = self.line(l);
             let action = l.toast.action.as_ref().map(|_| on_event(ToastEvent::Action(l.id)));
             let close = Some(on_event(ToastEvent::Close(l.id)));
-            let card = l.toast.card(alpha, progress, action, close);
+            let card = l.toast.card(alpha, line, action, close);
             let slot = container(card).padding(Padding { top: dy, bottom: offset - dy, left: 0.0, right: 0.0 });
             col = col.push(
                 mouse_area(slot).on_enter(on_event(ToastEvent::Hover(l.id, true))).on_exit(on_event(ToastEvent::Hover(l.id, false))),
@@ -531,10 +619,21 @@ mod tests {
         Undo,
     }
 
+    fn at(ms: u64) -> Duration {
+        Duration::from_millis(ms)
+    }
+
+    /// Toasts whose clock starts at `t0`.
+    fn toasts(t0: Instant) -> Toasts<M> {
+        let mut ts = Toasts::<M>::new();
+        ts.now = t0;
+        ts
+    }
+
     #[test]
     fn one_at_a_time_and_the_new_one_replaces() {
         let t0 = Instant::now();
-        let mut ts = Toasts::<M>::new();
+        let mut ts = toasts(t0);
         let a = ts.push_at(toast("Copied"), t0);
         let b = ts.push_at(toast("Copied again"), t0);
         assert_eq!(ts.ids().collect::<Vec<_>>(), vec![b]);
@@ -544,49 +643,84 @@ mod tests {
     #[test]
     fn a_toast_times_out_and_hover_pauses_it() {
         let t0 = Instant::now();
-        let mut ts = Toasts::<M>::new();
-        ts.now = t0;
+        let mut ts = toasts(t0);
         let id = ts.push_at(toast("Copied"), t0);
-        ts.update(ToastEvent::Hover(id, true));
-        ts.update(ToastEvent::Tick(t0 + Duration::from_secs(10)));
+        ts.update_at(ToastEvent::Hover(id, true), t0);
+        ts.update_at(ToastEvent::Tick(t0 + at(10_000)), t0);
         assert_eq!(ts.ids().count(), 1, "paused while hovered");
-        ts.update(ToastEvent::Hover(id, false));
-        ts.update(ToastEvent::Tick(t0 + Duration::from_secs(12)));
+        ts.update_at(ToastEvent::Hover(id, false), t0 + at(10_000));
+        ts.update_at(ToastEvent::Tick(t0 + at(12_000)), t0);
         assert_eq!(ts.ids().count(), 1, "2 of 5 seconds shown");
-        ts.update(ToastEvent::Tick(t0 + Duration::from_secs(16)));
+        ts.update_at(ToastEvent::Tick(t0 + at(15_000)), t0);
         assert_eq!(ts.ids().count(), 0, "gone after 5 seconds shown");
-        ts.update(ToastEvent::Tick(t0 + Duration::from_secs(20)));
+        ts.update_at(ToastEvent::Tick(t0 + at(20_000)), t0);
         assert!(ts.is_empty(), "and removed after its exit");
+    }
+
+    #[test]
+    fn a_hover_pauses_from_the_moment_it_starts() {
+        // no ticks in between: the pause must not lose or add time
+        let t0 = Instant::now();
+        let mut ts = toasts(t0);
+        let id = ts.push_at(toast("Copied"), t0);
+        ts.update_at(ToastEvent::Hover(id, true), t0 + at(3_000));
+        ts.update_at(ToastEvent::Hover(id, false), t0 + at(60_000));
+        assert_eq!(ts.wake(), Wake::After(at(2_000)), "3 of 5 seconds were shown");
     }
 
     #[test]
     fn an_action_waits_eight_seconds_and_hands_its_message_back() {
         let t0 = Instant::now();
-        let mut ts = Toasts::<M>::new();
-        ts.now = t0;
+        let mut ts = toasts(t0);
         let id = ts.push_at(toast("Moved **a.pdf** to Trash").action("Undo", M::Undo), t0);
-        ts.update(ToastEvent::Tick(t0 + Duration::from_secs(6)));
+        ts.update_at(ToastEvent::Tick(t0 + at(6_000)), t0);
         assert_eq!(ts.ids().count(), 1);
-        assert_eq!(ts.update(ToastEvent::Action(id)), Some(M::Undo));
+        assert_eq!(ts.update_at(ToastEvent::Action(id), t0 + at(6_000)), Some(M::Undo));
         assert_eq!(ts.ids().count(), 0, "the action closes it");
-        assert_eq!(ts.update(ToastEvent::Action(id)), None, "and runs once");
+        assert_eq!(ts.update_at(ToastEvent::Action(id), t0 + at(6_000)), None, "and runs once");
+    }
+
+    #[test]
+    fn a_waiting_toast_wakes_once_when_it_runs_out_not_every_frame() {
+        let motion = theme::tokens().motion;
+        let t0 = Instant::now();
+        let mut ts = toasts(t0);
+        let id = ts.push_at(toast("Moved **a.pdf** to Trash").action("Undo", M::Undo), t0);
+        if !motion.base().is_zero() {
+            assert_eq!(ts.wake(), Wake::Frames, "frames only while it fades in");
+        }
+        let settled = t0 + motion.base();
+        ts.update_at(ToastEvent::Tick(settled), settled);
+        assert_eq!(ts.wake(), Wake::After(TIMEOUT_WITH_ACTION - motion.base()), "then one tick, at its end");
+        // the line runs on the clock in between: from when it was shown to when it ends
+        let line = ts.line(&ts.live[0]);
+        assert_eq!(line, Some(Line::Running { start: t0, end: t0 + TIMEOUT_WITH_ACTION }));
+        // hovered: no clock at all, the line stands still
+        ts.update_at(ToastEvent::Hover(id, true), t0 + at(4_000));
+        assert_eq!(ts.wake(), Wake::Never);
+        assert_eq!(ts.line(&ts.live[0]), Some(Line::Still(0.5)));
+        // it runs out: frames for the fade, then nothing
+        ts.update_at(ToastEvent::Hover(id, false), t0 + at(4_000));
+        ts.update_at(ToastEvent::Tick(t0 + at(8_000)), t0);
+        assert!(ts.ids().next().is_none(), "out of time");
+        ts.update_at(ToastEvent::Tick(t0 + at(8_000) + motion.fast()), t0);
+        assert_eq!(ts.wake(), Wake::Never);
+        assert!(ts.is_empty());
     }
 
     #[test]
     fn busy_toasts_wait() {
         let t0 = Instant::now();
-        let mut ts = Toasts::<M>::new();
-        ts.now = t0;
+        let mut ts = toasts(t0);
         ts.push_at(toast("Moving 3 files…").busy(), t0);
-        ts.update(ToastEvent::Tick(t0 + Duration::from_secs(60)));
+        ts.update_at(ToastEvent::Tick(t0 + at(60_000)), t0);
         assert_eq!(ts.ids().count(), 1);
         // settled and busy: nothing to time, so no clock runs
         assert!(ts.subscription().units() == 0, "a waiting busy toast asks for no ticks");
         assert!(Toasts::<M>::new().subscription().units() == 0, "no toasts, no ticks");
-        let mut ts = Toasts::<M>::new();
-        ts.now = t0;
+        let mut ts = toasts(t0);
         ts.push_at(toast("Copied"), t0);
-        ts.update(ToastEvent::Tick(t0 + Duration::from_secs(1)));
+        ts.update_at(ToastEvent::Tick(t0 + at(1_000)), t0);
         assert!(ts.subscription().units() > 0, "a timed toast keeps its clock");
     }
 }

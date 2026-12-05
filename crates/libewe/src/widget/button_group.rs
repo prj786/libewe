@@ -10,7 +10,7 @@
 //!     GroupItem::icon_only("text-align-center", "Center").on_press(Msg::Align(1)),
 //! ])
 //! // a split button: the main action and a chevron that opens its Menu
-//! split_button("Install", Msg::Install, Msg::InstallMenu).variant(Variant::Primary).icon("download")
+//! split_button("Install").on_press(Msg::Install).on_menu(Msg::InstallMenu).icon("download")
 //! ```
 //!
 //! Buttons touch: only the outer corners keep the `primary` radius and
@@ -24,7 +24,8 @@ use iced::border::Radius;
 use iced::widget::{button as iced_button, container, row, space, text};
 use iced::{Alignment, Border, Event, Length, Padding, Pixels, Rectangle, Shadow, Size, Vector};
 
-use super::button::{ControlSize, Variant, with_tooltip};
+use super::button::{ControlSize, Variant};
+use super::tooltip::tooltip;
 use crate::focus::{self, Axis, Ring, focusable};
 use crate::icon::icon;
 use crate::theme::{self, Button as BtnClass, Container, Theme, bg, color};
@@ -311,7 +312,7 @@ impl<'a, Message: Clone + 'a> From<ButtonGroup<'a, Message>> for Element<'a, Mes
                     }));
                 let f = focusable(b).on_activate_maybe(item.on_press).ring(Ring::Outside).radius(t.shape.primary);
                 match (icon_only, item.name) {
-                    (true, Some(name)) => with_tooltip(f, name),
+                    (true, Some(name)) => tooltip(f, name).into(),
                     _ => f.into(),
                 }
             })
@@ -338,21 +339,36 @@ pub struct SplitButton<'a, Message> {
 }
 
 /// The most common action, and a `chevron-down` that opens a Menu of its
-/// variants (`on_menu`: the app opens the menu).
-pub fn split_button<'a, Message>(label: impl Into<String>, on_press: Message, on_menu: Message) -> SplitButton<'a, Message> {
+/// variants ([`SplitButton::on_menu`]: the app opens the menu). Without
+/// messages both parts are disabled.
+pub fn split_button<'a, Message>(label: impl Into<String>) -> SplitButton<'a, Message> {
     let label = label.into();
     SplitButton {
-        menu_label: format!("More {} options", label.to_lowercase()),
+        menu_label: crate::tr!("libewe-more-options", action = label.to_lowercase()),
         label,
         icon: None,
         variant: Variant::Primary,
         size: ControlSize::Md,
-        on_press: Some(on_press),
-        on_menu: Some(on_menu),
+        on_press: None,
+        on_menu: None,
     }
 }
 
 impl<'a, Message: Clone + 'a> SplitButton<'a, Message> {
+    /// The main action.
+    pub fn on_press(mut self, message: Message) -> Self {
+        self.on_press = Some(message);
+        self
+    }
+    pub fn on_press_maybe(mut self, message: Option<Message>) -> Self {
+        self.on_press = message;
+        self
+    }
+    /// The chevron: the app opens the menu of variants.
+    pub fn on_menu(mut self, message: Message) -> Self {
+        self.on_menu = Some(message);
+        self
+    }
     /// Primary (default) or Secondary.
     pub fn variant(mut self, variant: Variant) -> Self {
         self.variant = variant;
@@ -395,12 +411,8 @@ impl<'a, Message: Clone + 'a> From<SplitButton<'a, Message>> for Element<'a, Mes
         let enabled = sb.on_press.is_some() || sb.on_menu.is_some();
         let arrow_content: Element<'a, Message> = if variant == Variant::Primary && enabled {
             row![
-                container(space().width(t.shape.border_1).height(Length::Fill)).class(Container::custom(|th: &Theme| {
-                    iced::widget::container::Style {
-                        background: Some(bg(th.colors().on_accent.with_alpha(0.3))),
-                        ..iced::widget::container::Style::default()
-                    }
-                })),
+                container(space().width(t.shape.border_1).height(Length::Fill))
+                    .class(Container::fill(t.color.on_accent.with_alpha(0.3))),
                 chevron
             ]
             .into()
@@ -417,7 +429,8 @@ impl<'a, Message: Clone + 'a> From<SplitButton<'a, Message>> for Element<'a, Mes
         let overlap = if variant == Variant::Primary && enabled { 0.0 } else { t.shape.border_1 };
         let children = vec![
             focusable(main).on_activate_maybe(sb.on_press).ring(Ring::Outside).radius(t.shape.primary).into(),
-            with_tooltip(focusable(arrow).on_activate_maybe(sb.on_menu).ring(Ring::Outside).radius(t.shape.primary), sb.menu_label),
+            tooltip(focusable(arrow).on_activate_maybe(sb.on_menu).ring(Ring::Outside).radius(t.shape.primary), sb.menu_label)
+                .into(),
         ];
         focus::group(Element::new(Attached { children, overlap, raised: None })).axis(Axis::Horizontal).into()
     }

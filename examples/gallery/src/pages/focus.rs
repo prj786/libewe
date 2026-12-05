@@ -11,7 +11,7 @@ use ewe::theme::{IconVariant, Text as TextClass};
 use ewe::widget::list::Density;
 use ewe::widget::{
     ControlSize, button, check, column, container, ellipsis, header_bar, icon_button, list, list_row, page,
-    radio_button, row, section_header, switch, text_input,
+    radio, row, section_header, switch, text_input,
 };
 
 use crate::{Gallery, Message};
@@ -56,7 +56,7 @@ pub fn view<'a>(g: &'a Gallery, _core: &'a Core) -> Element<'a, Message> {
         .push(
             focus::group(
                 column(DENSITIES.iter().map(|d| {
-                    radio_button(*d, *d, Some(density), |v: &'static str| Message::Pick("density", v.to_string()))
+                    radio(*d, *d, Some(density)).on_change(|v: &'static str| Message::Pick("density", v.to_string())).into()
                 }))
                 .spacing(s.space_s),
             )

@@ -8,7 +8,7 @@
 //! key_value([
 //!     kv("Device name", "ewe-laptop"),
 //!     kv("ewe version", "0.14.2").mono().badge(badge("Latest").tone(Tone::Success)),
-//!     kv("Machine ID", machine_id).mono().shorten(4).copyable(Msg::Copy(machine_id.clone())),
+//!     kv("Machine ID", machine_id).mono().shorten(4).on_copy(Msg::Copy(machine_id.clone())),
 //! ])
 //! ```
 
@@ -18,7 +18,8 @@ use iced::{Alignment, Length, Padding};
 use crate::theme::{self, Divider, Text as TextClass};
 use crate::typography::{Type, apply};
 use crate::widget::badge::Badge;
-use crate::widget::button::{ControlSize, icon_button, with_tooltip};
+use crate::widget::button::{ControlSize, icon_button};
+use crate::widget::tooltip::tooltip;
 use crate::Element;
 
 /// Shorten a long value in the middle, keeping `keep` characters at each end:
@@ -65,9 +66,10 @@ impl<'a, Message: Clone + 'a> KeyValueItem<'a, Message> {
         self.badge = Some(b);
         self
     }
-    /// A copy Icon button at the right, for values people paste elsewhere.
-    pub fn copyable(mut self, on_copy: Message) -> Self {
-        self.on_copy = Some(on_copy);
+    /// A copy Icon button at the right, for values people paste elsewhere;
+    /// pressing it sends this.
+    pub fn on_copy(mut self, message: Message) -> Self {
+        self.on_copy = Some(message);
         self
     }
 }
@@ -111,7 +113,7 @@ pub fn key_value<'a, Message: Clone + 'a>(items: impl IntoIterator<Item = KeyVal
             apply(text(shown.clone()), Type::Body).class(TextClass::Primary)
         };
         let value: Element<'a, Message> = if shown != item.value {
-            with_tooltip(value_text, item.value.clone())
+            tooltip(value_text, item.value.clone()).into()
         } else {
             value_text.into()
         };
@@ -122,7 +124,7 @@ pub fn key_value<'a, Message: Clone + 'a>(items: impl IntoIterator<Item = KeyVal
         }
         if let Some(m) = item.on_copy {
             v = v.push(space().width(Length::Fill));
-            v = v.push(icon_button("copy", "Copy").size(ControlSize::Sm).on_press(m));
+            v = v.push(icon_button("copy", crate::tr!("libewe-copy")).size(ControlSize::Sm).on_press(m));
         }
         values = values.push(cell(v.into(), Length::Fill));
         if !last {

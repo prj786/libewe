@@ -55,5 +55,6 @@ pub mod prelude {
     pub use crate::icon::{Icon, IconSize, icon};
     pub use crate::theme::{self, Theme, Tone};
     pub use crate::typography::{Type, body, body_strong, caption, heading, label, mono, overline, styled};
+    pub use crate::widget::size::ControlSize;
     pub use iced::{Alignment, Length, Padding, Size, Subscription, Task};
 }

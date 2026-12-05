@@ -14,7 +14,7 @@ use iced_test::Simulator;
 #[derive(Debug, Clone, PartialEq)]
 enum M {
     View(&'static str),
-    Toggle(usize),
+    Toggle(usize, bool),
     Sort(String),
     Row(usize),
     Press(&'static str),
@@ -43,7 +43,8 @@ fn messages(s: Simulator<'_, M, ewe::Theme, ewe::Renderer>) -> Vec<M> {
 
 #[test]
 fn arrows_move_between_tabs_and_selection_follows() {
-    let view = tabs("discover", M::View)
+    let view = tabs("discover")
+        .on_change(M::View)
         .push(tab("discover", "Discover").icon("compass"))
         .push(tab("installed", "Installed").disabled(true))
         .push(tab("updates", "Updates").count(12));
@@ -57,19 +58,18 @@ fn arrows_move_between_tabs_and_selection_follows() {
 
 #[test]
 fn accordion_triggers_toggle_with_enter_and_space() {
-    let view = accordion(
-        [
-            accordion_item("Advanced display options", text("…")).icon("sliders-horizontal").open(true),
-            accordion_item("Troubleshooting", text("…")),
-        ],
-        M::Toggle,
-    );
+    let view = accordion([
+        accordion_item("Advanced display options", text("…")).icon("sliders-horizontal").open(true),
+        accordion_item("Troubleshooting", text("…")),
+    ])
+    .on_toggle(M::Toggle);
     let mut s = sim(view);
     s.tap_key(Key::Named(Named::Tab));
     s.tap_key(Key::Named(Named::Enter));
     s.tap_key(Key::Named(Named::Tab));
     s.tap_key(Key::Named(Named::Space));
-    assert_eq!(messages(s), vec![M::Toggle(0), M::Toggle(1)]);
+    // the open one asks to close, the closed one to open
+    assert_eq!(messages(s), vec![M::Toggle(0, false), M::Toggle(1, true)]);
 }
 
 #[test]

@@ -16,6 +16,10 @@ libewe-delete = Delete
 libewe-clear = Clear
 libewe-retry = Try again
 libewe-more = More
+libewe-dismiss = Dismiss
+libewe-remove = Remove
+# The arrow of a split button: { $action } is its main action, lowercased.
+libewe-more-options = More { $action } options
 
 ## Editing
 libewe-copy = Copy
@@ -29,6 +33,22 @@ libewe-redo = Redo
 libewe-search = Search
 libewe-show-password = Show password
 libewe-hide-password = Hide password
+# Beside a field's label when it can be left empty.
+libewe-optional = Optional
+libewe-decrease = Decrease
+libewe-increase = Increase
+# A number stepper's buttons with what it counts: "Decrease gaps".
+libewe-decrease-named = Decrease { $name }
+libewe-increase-named = Increase { $name }
+libewe-custom-color = Custom color
+libewe-choose-file = Choose file
+
+## Shortcut recorder
+libewe-shortcut-press = Press the new shortcut…
+libewe-shortcut-not-set = Not set
+libewe-shortcut-clear = Clear shortcut
+libewe-shortcut-reset = Reset to default
+libewe-shortcut-conflict = Already used by “{ $action }”. Press another shortcut.
 
 ## File dialogs (titles for the shell's picker)
 libewe-open-file = Open file

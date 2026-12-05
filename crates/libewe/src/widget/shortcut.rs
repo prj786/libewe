@@ -7,7 +7,7 @@
 //!     .recording(self.recording == Some(Action::Launcher))
 //!     .held(self.held.clone())
 //!     .on_start(Msg::Record(Action::Launcher))
-//!     .on_record(|s| Msg::Recorded(Action::Launcher, s))
+//!     .on_change(|s| Msg::Recorded(Action::Launcher, s))
 //!     .on_held(Msg::Held)
 //!     .on_cancel(Msg::StopRecording)
 //!     .on_clear(Msg::Clear(Action::Launcher))
@@ -17,7 +17,7 @@
 //!
 //! Click starts recording (the app sets `recording`); while recording the
 //! recorder takes every key: the first combination with a non-modifier key is
-//! sent with `on_record`, Esc cancels, Backspace clears, modifiers held so far
+//! sent with `on_change`, Esc cancels, Backspace clears, modifiers held so far
 //! come with `on_held`. Combinations the system reserves are not recorded.
 
 use std::fmt;
@@ -30,11 +30,11 @@ use iced::widget::{container, row};
 use iced::{Alignment, Event, Length, Padding, Rectangle, Size, Vector};
 
 use super::button::{ControlSize, icon_button};
-use super::field::field;
+use super::field::{FieldProps, field_props};
 use super::input::{Look, frame};
 use super::ellipsis::ellipsis;
 use crate::focus::{Ring, focusable};
-use crate::theme::{self, Container, Text as TextClass, Theme, bg};
+use crate::theme::{self, Container, Text as TextClass, Theme};
 use crate::typography::Type;
 use crate::Element;
 
@@ -224,13 +224,13 @@ pub struct ShortcutRecorder<'a, Message> {
     conflict: Option<String>,
     disabled: bool,
     on_start: Option<Message>,
-    on_record: Option<ShortcutFn<'a, Message>>,
+    on_change: Option<ShortcutFn<'a, Message>>,
     on_held: Option<ShortcutFn<'a, Message>>,
     on_cancel: Option<Message>,
     on_clear: Option<Message>,
     on_reset: Option<Message>,
     width: Option<Length>,
-    label: Option<String>,
+    props: FieldProps,
 }
 
 /// A recorder showing `value` ("Not set" when `None`).
@@ -243,13 +243,13 @@ pub fn shortcut_recorder<'a, Message>(value: Option<&Shortcut>) -> ShortcutRecor
         conflict: None,
         disabled: false,
         on_start: None,
-        on_record: None,
+        on_change: None,
         on_held: None,
         on_cancel: None,
         on_clear: None,
         on_reset: None,
         width: None,
-        label: None,
+        props: FieldProps::default(),
     }
 }
 
@@ -289,8 +289,8 @@ impl<'a, Message: Clone + 'a> ShortcutRecorder<'a, Message> {
         self
     }
     /// The first complete, unreserved combination pressed while recording.
-    pub fn on_record(mut self, f: impl Fn(Shortcut) -> Message + 'a) -> Self {
-        self.on_record = Some(Box::new(f));
+    pub fn on_change(mut self, f: impl Fn(Shortcut) -> Message + 'a) -> Self {
+        self.on_change = Some(Box::new(f));
         self
     }
     /// Held modifiers changed while recording.
@@ -318,38 +318,31 @@ impl<'a, Message: Clone + 'a> ShortcutRecorder<'a, Message> {
         self.width = Some(width.into());
         self
     }
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = Some(label.into());
-        self
-    }
+    field_props!(props, invalid);
 }
 
 impl<'a, Message: Clone + 'a> From<ShortcutRecorder<'a, Message>> for Element<'a, Message> {
     fn from(r: ShortcutRecorder<'a, Message>) -> Self {
         let t = theme::tokens();
         let s = &t.size;
-        let hint = |words: &str, class: TextClass| ellipsis(words).style(Type::Body).class(class).width(Length::Fill);
+        let hint = |words: String, class: TextClass| ellipsis(words).style(Type::Body).class(class).width(Length::Fill);
         let mut content = row![].spacing(s.space_s).align_y(Alignment::Center).width(Length::Fill);
         if r.recording && !r.disabled {
             let dot = container(iced::widget::space())
                 .width(s.space_s)
                 .height(s.space_s)
-                .class(Container::custom(|th: &Theme| container::Style {
-                    background: Some(bg(th.colors().danger)),
-                    border: crate::theme::rounded(th.tokens().shape.full),
-                    ..container::Style::default()
-                }));
+                .class(Container::fill_rounded(t.color.danger, t.shape.full));
             content = content.push(dot);
             match r.held.as_ref().filter(|h| !h.is_empty()) {
                 Some(h) => content = content.push(row![keycaps::<Message>(&h.keys())].width(Length::Fill)),
-                None => content = content.push(hint("Press the new shortcut…", TextClass::Accent)),
+                None => content = content.push(hint(crate::tr!("libewe-shortcut-press"), TextClass::Accent)),
             }
         } else {
             match &r.value {
                 Some(v) => content = content.push(row![keycaps::<Message>(&v.keys())].width(Length::Fill)),
                 None => {
                     content = content.push(hint(
-                        "Not set",
+                        crate::tr!("libewe-shortcut-not-set"),
                         if r.disabled { TextClass::Disabled } else { TextClass::Muted },
                     ))
                 }
@@ -358,12 +351,12 @@ impl<'a, Message: Clone + 'a> From<ShortcutRecorder<'a, Message>> for Element<'a
         if !r.disabled {
             match (&r.value, r.recording, &r.on_clear, &r.on_reset) {
                 (Some(_), false, Some(clear), _) => {
-                    content = content.push(icon_button("x", "Clear shortcut").size(ControlSize::Sm).on_press(clear.clone()))
+                    content = content.push(icon_button("x", crate::tr!("libewe-shortcut-clear")).size(ControlSize::Sm).on_press(clear.clone()))
                 }
                 (_, _, _, Some(reset)) if r.value.is_none() || r.recording => {
                     let differs = r.default.is_some() && r.default != r.value;
                     content = content.push(
-                        icon_button("rotate-ccw", "Reset to default")
+                        icon_button("rotate-ccw", crate::tr!("libewe-shortcut-reset"))
                             .size(ControlSize::Sm)
                             .on_press_maybe((differs || r.recording).then(|| reset.clone())),
                     )
@@ -378,7 +371,7 @@ impl<'a, Message: Clone + 'a> From<ShortcutRecorder<'a, Message>> for Element<'a
             .gap(s.space_s)
             .interaction(mouse::Interaction::Pointer)
             .look(Look {
-                error: r.conflict.is_some(),
+                error: r.conflict.is_some() || r.props.shows_error(),
                 disabled: r.disabled,
                 active: r.recording && !r.disabled,
                 accent_fill: true,
@@ -391,7 +384,7 @@ impl<'a, Message: Clone + 'a> From<ShortcutRecorder<'a, Message>> for Element<'a
         let capture: Element<'a, Message> = focusable(Element::new(Capture {
             content: boxed.into(),
             recording: r.recording && !r.disabled,
-            on_record: r.on_record,
+            on_change: r.on_change,
             on_held: r.on_held,
             on_cancel: r.on_cancel,
             on_clear: r.on_clear,
@@ -402,18 +395,12 @@ impl<'a, Message: Clone + 'a> From<ShortcutRecorder<'a, Message>> for Element<'a
         .radius(t.shape.primary)
         .into();
         let width = r.width.unwrap_or(Length::Shrink);
-        match (r.label, r.conflict) {
-            (None, None) => capture,
-            (label, conflict) => {
-                let mut f = field(capture).width(width).error_maybe(
-                    conflict.map(|a| format!("Already used by “{a}”. Press another shortcut.")),
-                );
-                if let Some(l) = label {
-                    f = f.label(l);
-                }
-                f.into()
-            }
+        let mut props = r.props;
+        if let Some(a) = r.conflict {
+            // a conflict is the field's error
+            props.error = Some(crate::tr!("libewe-shortcut-conflict", action = a));
         }
+        props.wrap(capture, width)
     }
 }
 
@@ -421,7 +408,7 @@ impl<'a, Message: Clone + 'a> From<ShortcutRecorder<'a, Message>> for Element<'a
 struct Capture<'a, Message> {
     content: Element<'a, Message>,
     recording: bool,
-    on_record: Option<ShortcutFn<'a, Message>>,
+    on_change: Option<ShortcutFn<'a, Message>>,
     on_held: Option<ShortcutFn<'a, Message>>,
     on_cancel: Option<Message>,
     on_clear: Option<Message>,
@@ -495,7 +482,7 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Capture<'a, M
                     let message = match interpret(key, *modifiers) {
                         Recorded::Cancel => self.on_cancel.clone(),
                         Recorded::Clear => self.on_clear.clone(),
-                        Recorded::Record(s) => self.on_record.as_ref().map(|f| f(s)),
+                        Recorded::Record(s) => self.on_change.as_ref().map(|f| f(s)),
                         Recorded::Ignore => None,
                     };
                     if let Some(m) = message {

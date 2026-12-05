@@ -9,7 +9,7 @@
 //!     .description("The new kernel is used after a restart.")
 //!     .action(button("Restart now").on_press(Msg::Restart))
 //!     .action(button("Later").ghost().on_press(Msg::Later))
-//!     .on_dismiss(Msg::Dismiss)
+//!     .on_close(Msg::Dismiss)
 //! inline_alert(Tone::Warning, "You're offline. Changes will sync when you reconnect.")
 //!     .icon("wifi-off").banner()          // across the top of a window
 //! ```
@@ -44,14 +44,14 @@ pub struct InlineAlert<'a, Message> {
     description: Option<String>,
     icon: Option<&'a str>,
     actions: Vec<Element<'a, Message>>,
-    on_dismiss: Option<Message>,
+    on_close: Option<Message>,
     banner: bool,
 }
 
 /// An alert in a tone (neutral: `surface-raised` with an outline; the others:
 /// their subtle wash, icon and title in the tone colour).
 pub fn inline_alert<'a, Message>(tone: Tone, title: impl Into<String>) -> InlineAlert<'a, Message> {
-    InlineAlert { tone, title: title.into(), description: None, icon: None, actions: Vec::new(), on_dismiss: None, banner: false }
+    InlineAlert { tone, title: title.into(), description: None, icon: None, actions: Vec::new(), on_close: None, banner: false }
 }
 
 impl<'a, Message: Clone + 'a> InlineAlert<'a, Message> {
@@ -70,8 +70,8 @@ impl<'a, Message: Clone + 'a> InlineAlert<'a, Message> {
         self
     }
     /// Dismissible: a ghost `x` icon button at the end.
-    pub fn on_dismiss(mut self, m: Message) -> Self {
-        self.on_dismiss = Some(m);
+    pub fn on_close(mut self, m: Message) -> Self {
+        self.on_close = Some(m);
         self
     }
     /// The banner form, across the top of a window: no radius, a 1px bottom
@@ -89,7 +89,7 @@ impl<'a, Message: Clone + 'a> From<InlineAlert<'a, Message>> for Element<'a, Mes
         let bw = t.shape.border_1;
         let tone = a.tone;
         let title_class = if tone == Tone::Neutral { TextClass::Primary } else { TextClass::Tone(tone) };
-        let dismissible = a.on_dismiss.is_some();
+        let dismissible = a.on_close.is_some();
         // the close button sits 2px higher and 4px further right than the text
         // (its negative margin in the CSS), so the padding makes room for it
         let lift = if dismissible { s.space_xxs } else { 0.0 };
@@ -111,8 +111,8 @@ impl<'a, Message: Clone + 'a> From<InlineAlert<'a, Message>> for Element<'a, Mes
         let mut line = row![glyph, body]
             .spacing(s.space_s)
             .align_y(if a.banner { Alignment::Center } else { Alignment::Start });
-        if let Some(m) = a.on_dismiss {
-            line = line.push(icon_button("x", "Dismiss").size(ControlSize::Sm).on_press(m));
+        if let Some(m) = a.on_close {
+            line = line.push(icon_button("x", crate::tr!("libewe-dismiss")).size(ControlSize::Sm).on_press(m));
         }
         let side = s.space_s + s.space_xs;
         let pad = Padding {

@@ -9,7 +9,8 @@
 //!
 //! There are two ways to animate, and a component picks the cheaper one:
 //!
-//! 1. **Self-driven canvas** ([`looping`], [`tweened`], [`still`]): an
+//! 1. **Self-driven canvas** ([`looping`], [`tweened`], [`timeline`],
+//!    [`still`]): an
 //!    [`Animated`] widget asks iced for the next frame itself, and only while
 //!    it is moving and inside the visible viewport. The app needs no
 //!    subscription and gets no message per frame — iced redraws the window
@@ -23,6 +24,8 @@
 //!    })
 //!    // a tween: `value` eases toward `target` whenever the view changes it
 //!    motion::tweened(if open { 1.0 } else { 0.0 }, motion::Speed::Base, |frame, theme, value| { … })
+//!    // a timeline: `value` runs 0 → 1 from `start` to `end` on the clock (a timer line)
+//!    motion::timeline(start, start + Duration::from_secs(8), |frame, theme, value| { … })
 //!    ```
 //!
 //! 2. **App state** ([`Tween`] + [`frames`]): when the *layout* must change
@@ -249,6 +252,8 @@ enum Drive {
     Loop { period: Option<Duration>, start_phase: f32 },
     /// `value` eases toward `target` whenever the view changes it.
     Tween { target: f32, speed: Speed },
+    /// `value` runs linearly 0 → 1 from `start` to `end` on the wall clock.
+    Timeline { start: Instant, end: Instant },
 }
 
 /// A canvas that animates itself. Build with [`looping`], [`tweened`] or [`still`].
@@ -280,9 +285,36 @@ pub fn tweened<'a>(target: f32, speed: Speed, draw: impl Fn(&mut canvas::Frame, 
     Animated { width: Length::Shrink, height: Length::Shrink, drive: Drive::Tween { target, speed }, draw: Box::new(draw) }
 }
 
+/// A timeline: `draw` gets a value that runs linearly from 0 at `start` to 1
+/// at `end` on the clock — a countdown or a timer line that needs no message
+/// per frame. It asks for frames only while visible and before `end`. Not a
+/// transition: Reduce motion does not change it (the timer runs regardless).
+pub fn timeline<'a>(start: Instant, end: Instant, draw: impl Fn(&mut canvas::Frame, &Theme, f32) + 'a) -> Animated<'a> {
+    Animated { width: Length::Shrink, height: Length::Shrink, drive: Drive::Timeline { start, end }, draw: Box::new(draw) }
+}
+
+/// Where a timeline from `start` to `end` is at `now`, 0 → 1.
+pub fn timeline_value(start: Instant, end: Instant, now: Instant) -> f32 {
+    let total = end.saturating_duration_since(start);
+    if total.is_zero() {
+        return if now >= end { 1.0 } else { 0.0 };
+    }
+    (now.saturating_duration_since(start).as_secs_f32() / total.as_secs_f32()).clamp(0.0, 1.0)
+}
+
 /// A canvas drawing that never moves (`draw` gets 0).
 pub fn still<'a>(draw: impl Fn(&mut canvas::Frame, &Theme, f32) + 'a) -> Animated<'a> {
     looping(None, draw)
+}
+
+/// A canvas drawing that never moves, at `value` (a paused timer line).
+pub fn still_at<'a>(value: f32, draw: impl Fn(&mut canvas::Frame, &Theme, f32) + 'a) -> Animated<'a> {
+    Animated {
+        width: Length::Shrink,
+        height: Length::Shrink,
+        drive: Drive::Loop { period: None, start_phase: 0.0 },
+        draw: Box::new(move |frame, theme, _| draw(frame, theme, value)),
+    }
 }
 
 impl<'a> Animated<'a> {
@@ -318,6 +350,8 @@ impl<'a> Animated<'a> {
                 (Some(tween), Some(now)) => tween.value(now),
                 _ => target,
             },
+            // before the first frame, the clock itself
+            Drive::Timeline { start, end } => timeline_value(start, end, state.now.unwrap_or_else(Instant::now)),
         }
     }
 }
@@ -379,6 +413,11 @@ impl<'a, Message> Widget<Message, Theme, iced::Renderer> for Animated<'a> {
                     tween.go(target, now);
                 }
                 if tween.is_animating(now) && visible {
+                    shell.request_redraw();
+                }
+            }
+            Drive::Timeline { end, .. } => {
+                if now < end && visible {
                     shell.request_redraw();
                 }
             }
@@ -488,6 +527,18 @@ mod tests {
         assert_eq!(period_for(SPIN, WhenReduced::Slower, true), Some(Duration::from_millis(2400)));
         assert_eq!(period_for(INDETERMINATE, WhenReduced::Slower, true), Some(Duration::from_millis(4200)));
         assert_eq!(period_for(SHIMMER, WhenReduced::Still, true), None);
+    }
+
+    #[test]
+    fn a_timeline_runs_on_the_clock() {
+        let t0 = Instant::now();
+        let end = t0 + Duration::from_secs(8);
+        assert_eq!(timeline_value(t0, end, t0), 0.0);
+        assert!((timeline_value(t0, end, t0 + Duration::from_secs(2)) - 0.25).abs() < 1e-6);
+        assert_eq!(timeline_value(t0, end, t0 + Duration::from_secs(9)), 1.0);
+        assert_eq!(timeline_value(t0, t0, t0), 1.0, "an empty timeline has ended");
+        // a start in the past (a timer resumed after a pause) is fine
+        assert!((timeline_value(t0, end, t0 + Duration::from_secs(4)) - 0.5).abs() < 1e-6);
     }
 
     #[test]

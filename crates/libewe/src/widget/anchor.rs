@@ -215,11 +215,14 @@ pub(crate) struct Anchored<'a, Message> {
     /// Menus and pickers: a message from inside closes the overlay.
     pub close_on_message: bool,
     /// A click outside closes (a popover with a form closes only with Esc).
-    pub dismiss_outside: bool,
+    pub close_on_outside_click: bool,
     /// Draw a focus ring of this radius round the target while open (fields).
     pub ring_when_open: Option<f32>,
     /// When the content takes keyboard focus as it opens.
     pub focus_on_open: FocusOnOpen,
+    /// Focusables to pass over when focus moves in (a popover's header close
+    /// button): focus lands on the next one, or the first when there is none.
+    pub focus_skip: usize,
 }
 
 /// When an opening overlay moves keyboard focus into its content (its first
@@ -243,9 +246,10 @@ impl<'a, Message> Anchored<'a, Message> {
             placement: Placement::Below,
             gap: theme::tokens().size.space_xs,
             close_on_message: false,
-            dismiss_outside: true,
+            close_on_outside_click: true,
             ring_when_open: None,
             focus_on_open: FocusOnOpen::Keyboard,
+            focus_skip: 0,
         }
     }
 
@@ -564,7 +568,8 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Anchored<'a, 
                 placement: self.placement,
                 gap,
                 close_on_message: self.close_on_message,
-                dismiss_outside: self.dismiss_outside,
+                close_on_outside_click: self.close_on_outside_click,
+                focus_skip: self.focus_skip,
             }))),
         }
     }
@@ -584,7 +589,8 @@ struct PlainOverlay<'a, 'b, Message> {
     placement: Placement,
     gap: f32,
     close_on_message: bool,
-    dismiss_outside: bool,
+    close_on_outside_click: bool,
+    focus_skip: usize,
 }
 
 impl<Message: Clone> Overlay<Message, Theme, Renderer> for PlainOverlay<'_, '_, Message> {
@@ -598,7 +604,12 @@ impl<Message: Clone> Overlay<Message, Theme, Renderer> for PlainOverlay<'_, '_, 
             && level.fresh
         {
             level.fresh = false;
-            let target = level.focus_first.then_some(0);
+            let target = level.focus_first.then(|| {
+                // pass over the first `focus_skip` stops when there is one after them
+                let mut count = Focused::default();
+                self.content.as_widget_mut().operate(self.tree, Layout::new(&node), renderer, &mut count);
+                if count.current > self.focus_skip { self.focus_skip } else { 0 }
+            });
             level.focus_first = false;
             self.content.as_widget_mut().operate(
                 self.tree,
@@ -637,7 +648,7 @@ impl<Message: Clone> Overlay<Message, Theme, Renderer> for PlainOverlay<'_, '_, 
         if let Event::Mouse(mouse::Event::ButtonPressed(button)) = event
             && !cursor.is_over(bounds)
         {
-            if self.dismiss_outside {
+            if self.close_on_outside_click {
                 self.closer.close(self.state, shell);
                 // a left click outside is spent closing; a right click goes
                 // on, so a context menu elsewhere can open at once

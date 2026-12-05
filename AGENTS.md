@@ -13,7 +13,7 @@ what is specific to this repo.
 |---|---|
 | `crates/ewe-tokens/` | the v3 design tokens, typed; reads + watches `~/.config/quickshell/theme-tokens.json`; no UI toolkit |
 | `crates/ewe-desktop/` | desktop integration, no UI toolkit: `ewe.conf` (read by dotted key, watched, written only through `ewe-conf set`), app state (`$XDG_STATE_HOME/<app-id>/`), XDG, desktop entries, icon theme, default apps (`mimeapps.list`, read only), open, `recently-used.xbel`, portals, notifications, Fluent i18n, panic → journal; libewe wraps it as `ewe::{desktop,dialog,notify,i18n}` |
-| `crates/libewe/` (lib `ewe`) | the toolkit: `theme` (Theme + every iced Catalog), `font`, `icon`, `typography`, `widget/*` (components), `app` (runtime) |
+| `crates/libewe/` (lib `ewe`) | the toolkit: `theme` (Theme + every iced Catalog), `font`, `icon`, `typography`, `widget/*` (components), `app` (runtime); `API.md` is the builder vocabulary every component follows |
 | `examples/gallery/` | `ewe-gallery` (every component, a real app) and `ewe-shot` (headless PNGs) |
 | `assets/fonts/` | Geist/Geist Mono static instances + Lucide.ttf (generated, see `tools/`) |
 | `tools/` | `gen-defaults.sh` (built-in schemes from the real `ewe-theme`), `gen-lucide.py`, `font-instance.py` |
@@ -36,14 +36,22 @@ so in your report and pick the closest documented pattern.
 
 1. **Tokens only.** No raw colour, size or duration in a component. Paint
    comes from a theme class (`crate::theme::{Button, Container, Text, …}` —
-   add a variant in `theme/catalog.rs` if a component needs a new paint);
+   add a variant in `theme/catalog.rs` if a component needs a new paint, not a
+   new `custom` closure — API.md lists the few left; a one-off solid fill is
+   `Container::fill(_rounded)`);
    layout comes from `crate::theme::tokens()` (`t.size.control_md`,
    `t.shape.primary`, `t.motion.base()` …). Arithmetic on tokens is fine
    (`s.space_s + s.space_xs`), literals are not (exception: 0, 1.0 factors,
    and fixed layout constants a card states in px, like the 720px measure).
-2. **One component, one card.** Name the card in the module doc. Builders
-   follow the existing pattern: a struct with chained setters + `impl From<X>
-   for Element`. Match the card's "What a build provides" list.
+2. **One component, one card, one vocabulary.** Name the card in the module
+   doc. Builders follow the existing pattern: a struct with chained setters +
+   `impl From<X> for Element`. Match the card's "What a build provides" list
+   using the words in [`crates/libewe/API.md`](crates/libewe/API.md): data in
+   the constructor, callbacks as builders (`on_press`, `on_toggle`,
+   `on_change`, `on_select`, `on_close`, `on_clear`; none = disabled),
+   `size(ControlSize | IconSize)`, `FieldProps` for form controls,
+   `close_button` / `close_on_outside_click` for overlays, one `tooltip`.
+   Extend API.md before deviating from it.
 3. **Both schemes, always.** Every component must read in Ewe Dark and Ewe
    Light. Components never branch on the scheme or mode — they read roles.
 4. **No overshoot, no bounce.** Motion uses `t.motion.{fast,base,slow}()` and
@@ -70,7 +78,9 @@ dialogs, sheets, toasts) open with steps before the shot: `ewe-shot --tag menu
 `--point X,Y`; buttons further down a long page need a tall `--height`).
 Shots render with Reduce motion, so nothing is caught mid-fade. Tooltips need
 a hover delay and don't show — test behaviour with `iced_test::Simulator`
-(`crates/libewe/tests/overlays.rs`).
+(`crates/libewe/tests/overlays.rs`); `find` cannot see a tooltip (iced's
+tooltip overlay has no `operate`), so compare hovered frames with and without
+it (`one_tooltip_takes_a_plain_label_or_a_rich_tip`).
 
 ## iced 0.14 facts that bite
 
@@ -91,9 +101,12 @@ a hover delay and don't show — test behaviour with `iced_test::Simulator`
   borders): apps draw their own header (`widget::shell::header_bar`).
 - The bundled Lucide font mixes old and new names; `icon::codepoint` resolves
   both through `ALIASES`. A missing name draws `circle-help` and logs in debug.
-- Animate with `crate::motion`. Loops and small tweens are self-driven
-  canvases (`motion::looping`, `motion::tweened`): they ask for frames only
-  while visible and moving, with no subscription and no message per frame.
+- Animate with `crate::motion`. Loops, small tweens and timers are
+  self-driven canvases (`motion::looping`, `motion::tweened`,
+  `motion::timeline`): they ask for frames only while visible and moving,
+  with no subscription and no message per frame. A timeout is one tick at its
+  end (`iced::time::every(remaining)`, re-planned after each update — see
+  `Toasts::subscription`), never a polling clock.
   Layout that changes over time keeps a `motion::Tween` in app state and
   subscribes to `motion::frames(animating)`. Reduce motion: tweens cut; working
   loops (spinner) run 3× slower; decorative ones (shimmer) stop.

@@ -3,11 +3,14 @@
 //!
 //! ```ignore
 //! use ewe::widget::{select, combobox, ControlSize};
-//! select(&LAYOUTS[..], self.layout.as_ref(), Msg::Layout)
+//! select(&LAYOUTS[..], self.layout.as_ref())
+//!     .on_change(Msg::Layout)
 //!     .label("Keyboard layout")
 //!     .icon("keyboard")
 //!     .placeholder("Choose…")
-//! combobox(&self.zones, "Search for a city", self.zone.as_ref(), Msg::Zone)
+//! combobox(&self.zones, self.zone.as_ref())
+//!     .placeholder("Search for a city")
+//!     .on_change(Msg::Zone)
 //!     .label("Time zone")
 //!     .icon("globe")
 //! ```
@@ -24,10 +27,10 @@ use iced::widget::{button as iced_button, combo_box, container, pick_list, row, 
 use iced::{Alignment, Length, Padding, Pixels};
 
 use super::button::ControlSize;
-use super::field::field;
+use super::field::{FieldProps, field_props};
 use super::input::{Look, frame};
 use crate::icon::{codepoint, icon};
-use crate::theme::{self, Button as BtnClass, Container, Text as TextClass, TextField as InputClass, Theme, color, outline, rounded};
+use crate::theme::{self, Button as BtnClass, Container, Text as TextClass, TextField as InputClass, Theme, color, outline};
 use crate::typography::{Type, styled};
 use crate::{Element, font};
 
@@ -63,26 +66,20 @@ where
 {
     options: L,
     selected: Option<V>,
-    on_select: Box<dyn Fn(T) -> Message + 'a>,
+    on_change: Option<Box<dyn Fn(T) -> Message + 'a>>,
     placeholder: String,
     size: ControlSize,
     icon: Option<&'a str>,
     width: Length,
     disabled: bool,
-    invalid: bool,
-    label: Option<String>,
-    helper: Option<String>,
-    error: Option<String>,
+    props: FieldProps,
     on_open: Option<Message>,
     on_close: Option<Message>,
 }
 
-/// A select over `options` with `selected` chosen.
-pub fn select<'a, T, L, V, Message>(
-    options: L,
-    selected: Option<V>,
-    on_select: impl Fn(T) -> Message + 'a,
-) -> Select<'a, T, L, V, Message>
+/// A select over `options` with `selected` chosen. Without
+/// [`Select::on_change`] it is disabled.
+pub fn select<'a, T, L, V, Message>(options: L, selected: Option<V>) -> Select<'a, T, L, V, Message>
 where
     T: ToString + PartialEq + Clone + 'a,
     L: Borrow<[T]> + 'a,
@@ -91,16 +88,13 @@ where
     Select {
         options,
         selected,
-        on_select: Box::new(on_select),
+        on_change: None,
         placeholder: String::new(),
         size: ControlSize::Md,
         icon: None,
         width: Length::Fill,
         disabled: false,
-        invalid: false,
-        label: None,
-        helper: None,
-        error: None,
+        props: FieldProps::default(),
         on_open: None,
         on_close: None,
     }
@@ -113,6 +107,12 @@ where
     V: Borrow<T> + 'a,
     Message: Clone + 'a,
 {
+    field_props!(props, invalid);
+    /// The option chosen in the menu.
+    pub fn on_change(mut self, f: impl Fn(T) -> Message + 'a) -> Self {
+        self.on_change = Some(Box::new(f));
+        self
+    }
     /// Shown while nothing is chosen ("Choose…").
     pub fn placeholder(mut self, placeholder: impl Into<String>) -> Self {
         self.placeholder = placeholder.into();
@@ -136,27 +136,6 @@ where
         self.disabled = disabled;
         self
     }
-    /// The `danger` outline without a message.
-    pub fn invalid(mut self, invalid: bool) -> Self {
-        self.invalid = invalid;
-        self
-    }
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = Some(label.into());
-        self
-    }
-    pub fn helper(mut self, helper: impl Into<String>) -> Self {
-        self.helper = Some(helper.into());
-        self
-    }
-    pub fn error(mut self, error: impl Into<String>) -> Self {
-        self.error = Some(error.into());
-        self
-    }
-    pub fn error_maybe(mut self, error: Option<String>) -> Self {
-        self.error = error;
-        self
-    }
     pub fn on_open(mut self, message: Message) -> Self {
         self.on_open = Some(message);
         self
@@ -176,25 +155,10 @@ where
 {
     fn from(sel: Select<'a, T, L, V, Message>) -> Self {
         let m = sel.size.field();
-        let invalid = sel.invalid || sel.error.is_some();
+        let invalid = sel.props.shows_error();
         let lead = sel.icon.map(|_| m.icon + m.gap).unwrap_or(0.0);
-        let trigger: Element<'a, Message> = if sel.disabled {
-            let shown = sel.selected.as_ref().map(|v| v.borrow().to_string()).unwrap_or(sel.placeholder.clone());
-            let mut r = row![].spacing(m.gap).align_y(Alignment::Center);
-            if let Some(name) = sel.icon {
-                r = r.push(icon(name).px(m.icon).class(TextClass::Disabled));
-            }
-            r = r.push(
-                text(shown)
-                    .size(m.font_size)
-                    .line_height(Pixels(m.line_height))
-                    .wrapping(text::Wrapping::None)
-                    .width(Length::Fill)
-                    .class(TextClass::Disabled),
-            );
-            r = r.push(icon("chevron-down").px(m.icon).class(TextClass::Disabled));
-            frame(r, sel.size).width(sel.width).look(Look { disabled: true, ..Look::default() }).into()
-        } else {
+        let on_change = if sel.disabled { None } else { sel.on_change };
+        let trigger: Element<'a, Message> = if let Some(on_change) = on_change {
             let chevron = |name: &str| pick_list::Icon {
                 font: font::ICONS,
                 code_point: lucide_char(name),
@@ -203,7 +167,7 @@ where
                 shaping: text::Shaping::Basic,
             };
             let pad_y = ((m.height - m.line_height) / 2.0).max(0.0);
-            let mut list = pick_list(sel.options, sel.selected, sel.on_select)
+            let mut list = pick_list(sel.options, sel.selected, on_change)
                 .placeholder(sel.placeholder)
                 .text_size(m.font_size)
                 .text_line_height(Pixels(m.line_height))
@@ -230,15 +194,24 @@ where
                 layers = layers.push(error_ring());
             }
             layers.into()
+        } else {
+            let shown = sel.selected.as_ref().map(|v| v.borrow().to_string()).unwrap_or(sel.placeholder.clone());
+            let mut r = row![].spacing(m.gap).align_y(Alignment::Center);
+            if let Some(name) = sel.icon {
+                r = r.push(icon(name).px(m.icon).class(TextClass::Disabled));
+            }
+            r = r.push(
+                text(shown)
+                    .size(m.font_size)
+                    .line_height(Pixels(m.line_height))
+                    .wrapping(text::Wrapping::None)
+                    .width(Length::Fill)
+                    .class(TextClass::Disabled),
+            );
+            r = r.push(icon("chevron-down").px(m.icon).class(TextClass::Disabled));
+            frame(r, sel.size).width(sel.width).look(Look { disabled: true, ..Look::default() }).into()
         };
-        if sel.label.is_none() && sel.helper.is_none() && sel.error.is_none() {
-            return trigger;
-        }
-        let mut f = field(trigger).width(sel.width).helper_maybe(sel.helper).error_maybe(sel.error);
-        if let Some(l) = sel.label {
-            f = f.label(l);
-        }
-        f.into()
+        sel.props.wrap(trigger, sel.width)
     }
 }
 
@@ -247,44 +220,49 @@ where
 // ---------------------------------------------------------------------------
 
 type RemoveFn<'a, Message> = Box<dyn Fn(usize) -> Message + 'a>;
+type StaticFn<T, Message> = Box<dyn Fn(T) -> Message + 'static>;
 
 /// A combobox. Build with [`combobox`].
 pub struct Combobox<'a, T, Message>
 where
     T: std::fmt::Display + Clone + 'static,
 {
-    inner: combo_box::ComboBox<'a, T, Message, Theme>,
+    state: &'a combo_box::State<T>,
+    selection: Option<T>,
+    placeholder: String,
+    on_change: Option<StaticFn<T, Message>>,
+    on_input: Option<StaticFn<String, Message>>,
+    on_open: Option<Message>,
+    on_close: Option<Message>,
     size: ControlSize,
     icon: Option<&'a str>,
     width: Length,
-    invalid: bool,
-    label: Option<String>,
-    helper: Option<String>,
-    error: Option<String>,
+    disabled: bool,
+    props: FieldProps,
     chosen: Option<(Vec<String>, RemoveFn<'a, Message>)>,
 }
 
 /// A combobox over the options in `state` (which the app owns, built with
-/// `combo_box::State::new(options)`); suggestions appear as people type.
-pub fn combobox<'a, T, Message>(
-    state: &'a combo_box::State<T>,
-    placeholder: &str,
-    selection: Option<&T>,
-    on_selected: impl Fn(T) -> Message + 'static,
-) -> Combobox<'a, T, Message>
+/// `combo_box::State::new(options)`) with `selection` chosen; suggestions
+/// appear as people type. Without [`Combobox::on_change`] it is disabled.
+pub fn combobox<'a, T, Message>(state: &'a combo_box::State<T>, selection: Option<&T>) -> Combobox<'a, T, Message>
 where
     T: std::fmt::Display + Clone + 'static,
-    Message: Clone + 'a,
+    Message: Clone + 'static,
 {
     Combobox {
-        inner: combo_box(state, placeholder, selection, on_selected),
+        state,
+        selection: selection.cloned(),
+        placeholder: String::new(),
+        on_change: None,
+        on_input: None,
+        on_open: None,
+        on_close: None,
         size: ControlSize::Md,
         icon: None,
         width: Length::Fill,
-        invalid: false,
-        label: None,
-        helper: None,
-        error: None,
+        disabled: false,
+        props: FieldProps::default(),
         chosen: None,
     }
 }
@@ -292,19 +270,30 @@ where
 impl<'a, T, Message> Combobox<'a, T, Message>
 where
     T: std::fmt::Display + Clone + 'static,
-    Message: Clone + 'a,
+    Message: Clone + 'static,
 {
+    field_props!(props, invalid);
+    /// The suggestion chosen (click, or Enter on the highlighted one).
+    pub fn on_change(mut self, f: impl Fn(T) -> Message + 'static) -> Self {
+        self.on_change = Some(Box::new(f));
+        self
+    }
     /// What is typed so far (filtering happens in the state; this is for free text).
     pub fn on_input(mut self, f: impl Fn(String) -> Message + 'static) -> Self {
-        self.inner = self.inner.on_input(f);
+        self.on_input = Some(Box::new(f));
+        self
+    }
+    /// What an empty field says ("Search for a city").
+    pub fn placeholder(mut self, placeholder: impl Into<String>) -> Self {
+        self.placeholder = placeholder.into();
         self
     }
     pub fn on_open(mut self, message: Message) -> Self {
-        self.inner = self.inner.on_open(message);
+        self.on_open = Some(message);
         self
     }
     pub fn on_close(mut self, message: Message) -> Self {
-        self.inner = self.inner.on_close(message);
+        self.on_close = Some(message);
         self
     }
     pub fn size(mut self, size: ControlSize) -> Self {
@@ -319,20 +308,8 @@ where
         self.width = width.into();
         self
     }
-    pub fn invalid(mut self, invalid: bool) -> Self {
-        self.invalid = invalid;
-        self
-    }
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = Some(label.into());
-        self
-    }
-    pub fn helper(mut self, helper: impl Into<String>) -> Self {
-        self.helper = Some(helper.into());
-        self
-    }
-    pub fn error(mut self, error: impl Into<String>) -> Self {
-        self.error = Some(error.into());
+    pub fn disabled(mut self, disabled: bool) -> Self {
+        self.disabled = disabled;
         self
     }
     /// Multiple values: the chosen ones as removable tags inside the field;
@@ -357,16 +334,7 @@ fn input_tag<'a, Message: Clone + 'a>(label: String, on_remove: Message) -> Elem
         .width(s.line_xs)
         .height(s.line_xs)
         .on_press(on_remove)
-        .class(BtnClass::custom(|th: &Theme, status| {
-            let c = th.colors();
-            let hot = matches!(status, iced_button::Status::Hovered | iced_button::Status::Pressed);
-            iced_button::Style {
-                background: hot.then(|| theme::bg(c.surface_pressed)),
-                text_color: color(if hot { c.text_primary } else { c.text_secondary }),
-                border: rounded(th.tokens().shape.full),
-                ..iced_button::Style::default()
-            }
-        }));
+        .class(BtnClass::TagRemove { selected: false });
     container(
         row![styled(Type::Caption, label).font(font::sans(iced::font::Weight::Medium)).wrapping(text::Wrapping::None), remove]
             .spacing(s.space_xxs)
@@ -389,18 +357,45 @@ fn input_tag<'a, Message: Clone + 'a>(label: String, on_remove: Message) -> Elem
 impl<'a, T, Message> From<Combobox<'a, T, Message>> for Element<'a, Message>
 where
     T: std::fmt::Display + Clone + 'static,
-    Message: Clone + 'a,
+    Message: Clone + 'static,
 {
     fn from(cb: Combobox<'a, T, Message>) -> Self {
         let t = theme::tokens();
         let s = &t.size;
         let m = cb.size.field();
-        let invalid = cb.invalid || cb.error.is_some();
-        let mut inner = cb
-            .inner
+        let invalid = cb.props.shows_error();
+        let on_change = if cb.disabled { None } else { cb.on_change };
+        let Some(on_change) = on_change else {
+            // nothing to choose with: the selection (or placeholder) as plain text
+            let shown = cb.selection.as_ref().map(ToString::to_string).unwrap_or(cb.placeholder);
+            let mut r = row![].spacing(m.gap).align_y(Alignment::Center);
+            if let Some(name) = cb.icon {
+                r = r.push(icon(name).px(m.icon).class(TextClass::Disabled));
+            }
+            r = r.push(
+                text(shown)
+                    .size(m.font_size)
+                    .line_height(Pixels(m.line_height))
+                    .wrapping(text::Wrapping::None)
+                    .width(Length::Fill)
+                    .class(TextClass::Disabled),
+            );
+            let boxed = frame(r, cb.size).width(cb.width).look(Look { disabled: true, ..Look::default() });
+            return cb.props.wrap(boxed, cb.width);
+        };
+        let mut inner = combo_box(cb.state, &cb.placeholder, cb.selection.as_ref(), on_change)
             .size(m.font_size)
             .line_height(Pixels(m.line_height))
             .font(font::SANS);
+        if let Some(f) = cb.on_input {
+            inner = inner.on_input(f);
+        }
+        if let Some(msg) = cb.on_open {
+            inner = inner.on_open(msg);
+        }
+        if let Some(msg) = cb.on_close {
+            inner = inner.on_close(msg);
+        }
         if let Some(name) = cb.icon {
             inner = inner.icon(text_input::Icon {
                 font: font::ICONS,
@@ -439,13 +434,6 @@ where
                     .into()
             }
         };
-        if cb.label.is_none() && cb.helper.is_none() && cb.error.is_none() {
-            return boxed;
-        }
-        let mut f = field(boxed).width(cb.width).helper_maybe(cb.helper).error_maybe(cb.error);
-        if let Some(l) = cb.label {
-            f = f.label(l);
-        }
-        f.into()
+        cb.props.wrap(boxed, cb.width)
     }
 }

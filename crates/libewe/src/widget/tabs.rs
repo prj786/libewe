@@ -3,8 +3,9 @@
 //! filter is a Segmented control; an app's sections are Side navigation.
 //!
 //! ```ignore
-//! use ewe::widget::{tab, tabs, TabsSize};
-//! tabs(self.view, Msg::View)
+//! use ewe::widget::{tab, tabs, ControlSize};
+//! tabs(self.view)
+//!     .on_change(Msg::View)
 //!     .push(tab(View::Discover, "Discover").icon("compass"))
 //!     .push(tab(View::Installed, "Installed").icon("package"))
 //!     .push(tab(View::Updates, "Updates").icon("download").count(12))
@@ -18,19 +19,10 @@ use iced::{Alignment, Length, Padding, Pixels};
 
 use crate::focus::{self, Axis, Ring, focusable};
 use crate::icon::icon;
-use crate::theme::{self, Button as BtnClass, Container, Divider, Theme, Tone, bg, rounded};
+use crate::theme::{self, Button as BtnClass, Container, Divider, Tone};
 use crate::widget::badge::badge_count;
+use crate::widget::size::ControlSize;
 use crate::{Element, font};
-
-/// Tab sizes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum TabsSize {
-    /// 32px, 13px, 16px icons. The default.
-    #[default]
-    Md,
-    /// 28px, 12px, 14px icons — inside a panel.
-    Sm,
-}
 
 /// One tab. Build with [`tab`].
 #[derive(Debug, Clone, PartialEq)]
@@ -67,21 +59,28 @@ impl<'a, Id> Tab<'a, Id> {
 pub struct Tabs<'a, Id, Message> {
     tabs: Vec<Tab<'a, Id>>,
     value: Id,
-    on_change: Box<dyn Fn(Id) -> Message + 'a>,
-    size: TabsSize,
+    on_change: Option<Box<dyn Fn(Id) -> Message + 'a>>,
+    size: ControlSize,
 }
 
-/// A tab list with `value` selected; `on_change` gets the pressed tab's id.
-pub fn tabs<'a, Id, Message>(value: Id, on_change: impl Fn(Id) -> Message + 'a) -> Tabs<'a, Id, Message> {
-    Tabs { tabs: Vec::new(), value, on_change: Box::new(on_change), size: TabsSize::Md }
+/// A tab list with `value` selected. Without [`Tabs::on_change`] every tab is
+/// disabled.
+pub fn tabs<'a, Id, Message>(value: Id) -> Tabs<'a, Id, Message> {
+    Tabs { tabs: Vec::new(), value, on_change: None, size: ControlSize::Md }
 }
 
 impl<'a, Id: Clone + PartialEq + 'a, Message: Clone + 'a> Tabs<'a, Id, Message> {
+    /// The id of the tab pressed (or reached with the arrow keys).
+    pub fn on_change(mut self, f: impl Fn(Id) -> Message + 'a) -> Self {
+        self.on_change = Some(Box::new(f));
+        self
+    }
     pub fn push(mut self, t: Tab<'a, Id>) -> Self {
         self.tabs.push(t);
         self
     }
-    pub fn size(mut self, size: TabsSize) -> Self {
+    /// md (32px, the default) or sm (28px, inside a panel) — see the Tabs card.
+    pub fn size(mut self, size: ControlSize) -> Self {
         self.size = size;
         self
     }
@@ -93,9 +92,9 @@ impl<'a, Id: Clone + PartialEq + 'a, Message: Clone + 'a> From<Tabs<'a, Id, Mess
         let s = &t.size;
         let bw = t.shape.border_1;
         let bar = t.shape.border_2;
-        let (h, font_size, line, glyph) = match tb.size {
-            TabsSize::Md => (s.control_lg, s.font_md, s.line_md, s.icon_md),
-            TabsSize::Sm => (s.control_md, s.font_s, s.line_s, s.icon_sm),
+        let (h, font_size, line, glyph) = match tb.size.sm_or_md() {
+            ControlSize::Sm => (s.control_md, s.font_s, s.line_s, s.icon_sm),
+            _ => (s.control_lg, s.font_md, s.line_md, s.icon_md),
         };
         let mut list = Row::new().spacing(s.space_md);
         // arrows move focus among the enabled tabs, and selection follows
@@ -116,7 +115,7 @@ impl<'a, Id: Clone + PartialEq + 'a, Message: Clone + 'a> From<Tabs<'a, Id, Mess
             if let Some(n) = tab.count {
                 content = content.push(badge_count(n).tone(Tone::Accent).solid());
             }
-            let msg = (!tab.disabled).then(|| (tb.on_change)(tab.id.clone()));
+            let msg = tb.on_change.as_ref().filter(|_| !tab.disabled).map(|f| f(tab.id.clone()));
             // the bar is 2px and sits on the 1px line: the tab ends 1px above it
             let button = iced_button(container(content).center_y(Length::Fill))
                 .padding(Padding::from([0.0, s.space_xxs]))
@@ -125,17 +124,16 @@ impl<'a, Id: Clone + PartialEq + 'a, Message: Clone + 'a> From<Tabs<'a, Id, Mess
                 .class(BtnClass::Tab { selected });
             let button = focusable(button).on_activate_maybe(msg).ring(Ring::Outside).radius(t.shape.slight);
             let indicator = container(space().width(Length::Fill).height(bar)).width(Length::Fill).height(bar).class(
-                Container::custom(move |th: &Theme| container::Style {
-                    background: selected.then(|| bg(th.colors().accent)),
-                    border: rounded(th.tokens().shape.border_2),
-                    ..container::Style::default()
-                }),
+                if selected { Container::fill_rounded(t.color.accent, t.shape.border_2) } else { Container::Transparent },
             );
             list = list.push(column![button, indicator].width(Length::Shrink));
         }
         let line = column![space().height(h), rule::horizontal(bw).class(Divider::Subtle)].width(Length::Fill);
         let on_change = tb.on_change;
-        let list = focus::group(list).axis(Axis::Horizontal).on_move(move |i| on_change(enabled[i.min(enabled.len().saturating_sub(1))].clone()));
+        let list = focus::group(list).axis(Axis::Horizontal).on_move_maybe(move |i| {
+            let id = enabled.get(i.min(enabled.len().saturating_sub(1)))?;
+            on_change.as_ref().map(|f| f(id.clone()))
+        });
         stack![line, list].width(Length::Fill).into()
     }
 }

@@ -125,7 +125,8 @@ pub struct FileDropZone<'a, Message> {
     hint: Option<String>,
     dragging_title: Option<String>,
     dragging_hint: Option<String>,
-    choose: Option<(String, Message)>,
+    on_choose: Option<Message>,
+    choose_label: Option<String>,
     width: Length,
 }
 
@@ -138,7 +139,8 @@ pub fn file_drop_zone<'a, Message>(title: impl Into<String>) -> FileDropZone<'a,
         hint: None,
         dragging_title: None,
         dragging_hint: None,
-        choose: None,
+        on_choose: None,
+        choose_label: None,
         width: Length::Fill,
     }
 }
@@ -168,13 +170,15 @@ impl<'a, Message: Clone + 'a> FileDropZone<'a, Message> {
         self.dragging_hint = Some(hint.into());
         self
     }
-    /// The "Choose file" button (the keyboard path), shown when idle.
-    pub fn on_choose(self, message: Message) -> Self {
-        self.choose_label("Choose file", message)
+    /// The "Choose file" button (the keyboard path), shown when idle;
+    /// pressing it sends this.
+    pub fn on_choose(mut self, message: Message) -> Self {
+        self.on_choose = Some(message);
+        self
     }
-    /// The choose button with another label ("Choose image").
-    pub fn choose_label(mut self, label: impl Into<String>, message: Message) -> Self {
-        self.choose = Some((label.into(), message));
+    /// The choose button's label ("Choose image"; default "Choose file").
+    pub fn choose_label(mut self, label: impl Into<String>) -> Self {
+        self.choose_label = Some(label.into());
         self
     }
     pub fn width(mut self, w: impl Into<Length>) -> Self {
@@ -221,7 +225,8 @@ impl<'a, Message: Clone + 'a> From<FileDropZone<'a, Message>> for Element<'a, Me
                     .class(TextClass::Muted),
             );
         }
-        if let (Some((label, m)), DropState::Idle) = (z.choose, z.state) {
+        if let (Some(m), DropState::Idle) = (z.on_choose, z.state) {
+            let label = z.choose_label.unwrap_or_else(|| crate::tr!("libewe-choose-file"));
             col = col.push(button(label).size(ControlSize::Sm).on_press(m));
         }
         let pad = s.space_md;
@@ -363,7 +368,7 @@ impl<'a, Message: Clone + 'a> From<FileRow<'a, Message>> for Element<'a, Message
                 text(m).size(s.font_xs).line_height(Pixels(s.line_xs)).font(font::SANS).class(TextClass::Muted),
             );
         }
-        let label = if f.remove_icon == "x" { "Cancel" } else { "Remove" };
+        let label = if f.remove_icon == "x" { crate::tr!("libewe-cancel") } else { crate::tr!("libewe-remove") };
         let r = row![
             icon(f.icon).px(s.icon_md).class(TextClass::Secondary),
             body,

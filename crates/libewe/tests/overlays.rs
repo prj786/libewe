@@ -35,15 +35,15 @@ fn sim<'a>(el: impl Into<Element<'a, Msg>>) -> Simulator<'a, Msg, Theme, Rendere
 
 fn file_menu() -> Menu<'static, Msg> {
     menu()
-        .item(menu_item("Open").icon("folder-open").shortcut(["Enter"]).on_select(Msg::Open))
+        .item(menu_item("Open").icon("folder-open").shortcut(["Enter"]).on_press(Msg::Open))
         .item(menu_item("Open with").icon("app-window").submenu(
-            menu().item(menu_item("Text editor").on_select(Msg::Editor)),
+            menu().item(menu_item("Text editor").on_press(Msg::Editor)),
         ))
-        .item(menu_item("Copy path").icon("copy").shortcut(["Ctrl", "C"]).on_select(Msg::Copy))
+        .item(menu_item("Copy path").icon("copy").shortcut(["Ctrl", "C"]).on_press(Msg::Copy))
         .divider()
-        .item(menu_item("Compress").icon("archive").disabled(true).on_select(Msg::Compress))
+        .item(menu_item("Compress").icon("archive").disabled(true).on_press(Msg::Compress))
         .divider()
-        .item(menu_item("Move to trash").icon("trash-2").danger().on_select(Msg::Trash))
+        .item(menu_item("Move to trash").icon("trash-2").danger().on_press(Msg::Trash))
 }
 
 fn key(sim: &mut Simulator<'_, Msg, Theme, Renderer>, named: keyboard::key::Named) {
@@ -151,7 +151,7 @@ fn a_stepper_keeps_what_is_typed_until_it_is_a_number() {
         default_font: ewe::font::SANS,
         ..Settings::default()
     };
-    let view = || ewe::focus::scope(Element::<N>::from(number_stepper(12, N::Set).range(10..=99)));
+    let view = || ewe::focus::scope(Element::<N>::from(number_stepper(12).on_change(N::Set).range(10..=99)));
     let mut s = Simulator::with_size(settings.clone(), Size::new(400.0, 200.0), view());
     s.click("12").expect("the number field");
     // clear it and type "4": not in range yet, so nothing is sent and the
@@ -342,6 +342,113 @@ fn a_popover_opens_by_the_app_and_closes_on_escape_or_outside() {
     assert_eq!(s.into_messages().collect::<Vec<_>>(), vec![D::Close, D::Close]);
 }
 
+/// The close button's glyph (an icon button shows Lucide's `x`, its name is a tooltip).
+fn close_glyph() -> String {
+    ewe::icon::codepoint("x").expect("lucide x").to_string()
+}
+
+fn click_at(s: &mut Simulator<'_, D, Theme, Renderer>, x: f32, y: f32) {
+    s.point_at(Point::new(x, y));
+    let _ = s.simulate([
+        Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
+        Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
+    ]);
+}
+
+#[test]
+fn every_overlay_names_its_closing_the_same_way() {
+    // a dialog: no close button and no scrim click by default
+    let mut s = dsim(ewe::widget::modal(behind(), Some(restart_dialog().on_close(D::Close))));
+    assert!(s.find(close_glyph().as_str()).is_err(), "a dialog shows no close button by default");
+    click_at(&mut s, 4.0, 4.0);
+    assert!(s.into_messages().next().is_none(), "a click on the scrim does nothing by default");
+    // … both when asked for
+    let d = restart_dialog().on_close(D::Close).close_button(true).close_on_outside_click(true);
+    let mut s = dsim(ewe::widget::modal(behind(), Some(d)));
+    click_at(&mut s, 4.0, 4.0);
+    assert_eq!(s.into_messages().collect::<Vec<_>>(), vec![D::Close], "the scrim closes it");
+    let d = restart_dialog().on_close(D::Close).close_button(true);
+    let mut s = dsim(ewe::widget::modal(behind(), Some(d)));
+    s.click(close_glyph().as_str()).expect("the close button");
+    assert_eq!(s.into_messages().collect::<Vec<_>>(), vec![D::Close]);
+
+    // a sheet: both by default, either can be turned off
+    let sh = ewe::widget::sheet("Import scheme").on_close(D::Close).close_button(false).close_on_outside_click(false);
+    let mut s = dsim(ewe::widget::with_sheet(behind(), Some(sh)));
+    assert!(s.find(close_glyph().as_str()).is_err(), "no close button");
+    s.click("Behind").unwrap();
+    assert_eq!(s.into_messages().collect::<Vec<_>>(), vec![D::Behind], "an outside click only reaches the window");
+
+    // a popover: the header's close button and outside clicks, by default
+    use ewe::widget::{popover, with_popover};
+    let pop = popover().title("home-5G").on_close(D::Close);
+    let mut s = dsim(with_popover(button("Network").on_press(D::Toggle), Some(pop)));
+    assert!(s.find(close_glyph().as_str()).is_ok(), "a popover with on_close has a close button");
+    let pop = popover().title("home-5G").on_close(D::Close).close_button(false).close_on_outside_click(false);
+    let anchor = button("Network").on_press(D::Toggle);
+    let mut s = dsim(column![with_popover(anchor, Some(pop)), text("Elsewhere")].spacing(300));
+    assert!(s.find(close_glyph().as_str()).is_err(), "no close button");
+    s.click("Elsewhere").unwrap();
+    assert!(s.into_messages().next().is_none(), "an outside click does not close it");
+}
+
+#[test]
+fn one_tooltip_takes_a_plain_label_or_a_rich_tip() {
+    // iced draws a tooltip in an overlay that `find` cannot see: compare the
+    // hovered frame with the same view without tooltips instead
+    use std::time::Duration;
+    use ewe::widget::{tip, tooltip};
+    let dir = std::env::temp_dir().join(format!("libewe-tooltip-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let theme = Theme::ewe_dark();
+    let view = |tips: bool| -> Element<'static, D> {
+        let wifi = button("Wi-Fi").on_press(D::Toggle);
+        let battery = button("Battery").on_press(D::Toggle);
+        if !tips {
+            return column![wifi, battery].spacing(80).into();
+        }
+        column![
+            tooltip(wifi, "Wi-Fi: home").delay(Duration::ZERO),
+            tooltip(battery, tip("Battery · 72%").description("About 3 h left.")).delay(Duration::ZERO),
+        ]
+        .spacing(80)
+        .into()
+    };
+    for (n, target) in ["Wi-Fi", "Battery"].into_iter().enumerate() {
+        let hash = dir.join(format!("frame-{n}"));
+        let hovered = |tips: bool| {
+            let mut s = dsim(view(tips));
+            let at = s.find(target).unwrap().bounds().center();
+            s.point_at(at);
+            let _ = s.simulate([Event::Mouse(mouse::Event::CursorMoved { position: at })]);
+            s.snapshot(&theme).unwrap().matches_hash(&hash).unwrap()
+        };
+        assert!(hovered(false), "records the frame without tooltips");
+        assert!(!hovered(true), "{target}: hovering shows its tooltip");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_popover_focuses_past_its_close_button() {
+    use ewe::widget::{popover, with_popover};
+    // header (title + close button), then an action: focus lands on the action
+    let pop = popover().title("home-5G").on_close(D::Close).action(button("Settings").on_press(D::Restart));
+    let mut s = dsim(with_popover(button("Network").on_press(D::Toggle), Some(pop)));
+    dkey(&mut s, keyboard::key::Named::Enter);
+    assert_eq!(s.into_messages().collect::<Vec<_>>(), vec![D::Restart], "Enter runs the action, not Close");
+    // a field in the body takes the typing
+    let pop = popover().title("Rename").on_close(D::Close).push(ewe::widget::text_input("Name", "").on_input(D::Field));
+    let mut s = dsim(with_popover(button("Network").on_press(D::Toggle), Some(pop)));
+    let _ = s.typewrite("x");
+    assert_eq!(s.into_messages().collect::<Vec<_>>(), vec![D::Field("x".into())]);
+    // nothing after the header: the close button is the first stop after all
+    let pop = popover().title("About").on_close(D::Close).text("Just words.");
+    let mut s = dsim(with_popover(button("Network").on_press(D::Toggle), Some(pop)));
+    dkey(&mut s, keyboard::key::Named::Enter);
+    assert_eq!(s.into_messages().collect::<Vec<_>>(), vec![D::Close]);
+}
+
 #[test]
 fn a_popover_button_toggles_by_itself() {
     use ewe::widget::{popover, popover_button};
@@ -384,7 +491,7 @@ const SEP17: Date = jiff::civil::date(2026, 9, 17);
 
 #[test]
 fn a_calendar_selects_a_day_and_pages_months() {
-    let cal = ewe::widget::calendar(Some(SEP17)).today(SEP17).on_select(C::Day);
+    let cal = ewe::widget::calendar(Some(SEP17)).today(SEP17).on_change(C::Day);
     let mut s = csim(cal);
     assert!(s.find("September 2026").is_ok());
     s.click("24").unwrap();
@@ -399,7 +506,7 @@ fn a_calendar_selects_a_day_and_pages_months() {
 #[test]
 fn a_calendar_is_a_tab_stop_with_arrow_keys() {
     use keyboard::key::Named::*;
-    let cal = ewe::widget::calendar(Some(SEP17)).today(SEP17).on_select(C::Day);
+    let cal = ewe::widget::calendar(Some(SEP17)).today(SEP17).on_change(C::Day);
     let mut s = csim(cal);
     ckey(&mut s, Tab); // focus on the selected day
     ckey(&mut s, ArrowDown); // a week later
@@ -416,7 +523,7 @@ fn a_calendar_is_a_tab_stop_with_arrow_keys() {
 
 #[test]
 fn unavailable_days_cannot_be_chosen() {
-    let cal = ewe::widget::calendar(None).today(SEP17).min(SEP17).on_select(C::Day);
+    let cal = ewe::widget::calendar(None).today(SEP17).min(SEP17).on_change(C::Day);
     let mut s = csim(cal);
     s.click("10").unwrap();
     s.click("18").unwrap();
@@ -425,7 +532,7 @@ fn unavailable_days_cannot_be_chosen() {
 
 #[test]
 fn a_date_picker_opens_a_calendar_and_closes_on_a_choice() {
-    let picker = ewe::widget::date_picker(Some(SEP17), C::Day).label("Start date").today(SEP17);
+    let picker = ewe::widget::date_picker(Some(SEP17)).on_change(C::Day).label("Start date").today(SEP17);
     let mut s = csim(picker);
     assert!(s.find("September 2026").is_err(), "closed");
     s.click("17 Sep 2026").expect("the field");
