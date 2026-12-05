@@ -14,9 +14,9 @@
 use iced::widget::{container, row, rule};
 use iced::{Alignment, Length, Padding};
 
+use crate::Element;
 use crate::theme::{self, Divider as DividerClass, Text as TextClass};
 use crate::typography::overline;
-use crate::Element;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 enum Orientation {

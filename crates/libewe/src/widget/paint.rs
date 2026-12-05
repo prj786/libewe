@@ -13,8 +13,8 @@ use iced::advanced::widget::{Operation, Tree, Widget, tree};
 use iced::advanced::{Clipboard, Shell, mouse, overlay};
 use iced::{Color, Event, Length, Point, Rectangle, Size, Vector};
 
-use crate::theme::Theme;
 use crate::Element;
+use crate::theme::Theme;
 
 type Renderer = iced::Renderer;
 
@@ -99,9 +99,7 @@ impl<'a, Message> Widget<Message, Theme, Renderer> for Anchored<'a, Message> {
         viewport: &Rectangle,
     ) {
         // the overlay is on top: it sees events first
-        for ((child, state), layout) in
-            self.children.iter_mut().zip(&mut tree.children).zip(layout.children()).rev()
-        {
+        for ((child, state), layout) in self.children.iter_mut().zip(&mut tree.children).zip(layout.children()).rev() {
             child.as_widget_mut().update(state, event, layout, cursor, renderer, clipboard, shell, viewport);
             if shell.is_event_captured() {
                 return;
@@ -122,7 +120,9 @@ impl<'a, Message> Widget<Message, Theme, Renderer> for Anchored<'a, Message> {
             .zip(&tree.children)
             .zip(layout.children())
             .rev()
-            .map(|((child, state), layout)| child.as_widget().mouse_interaction(state, layout, cursor, viewport, renderer))
+            .map(|((child, state), layout)| {
+                child.as_widget().mouse_interaction(state, layout, cursor, viewport, renderer)
+            })
             .find(|i| *i != mouse::Interaction::None)
             .unwrap_or_default()
     }
@@ -243,7 +243,16 @@ impl<'a, Message> Widget<Message, Theme, Renderer> for Underline<'a, Message> {
         viewport: &Rectangle,
     ) {
         if let Some(l) = layout.children().next() {
-            self.content.as_widget_mut().update(&mut tree.children[0], event, l, cursor, renderer, clipboard, shell, viewport);
+            self.content.as_widget_mut().update(
+                &mut tree.children[0],
+                event,
+                l,
+                cursor,
+                renderer,
+                clipboard,
+                shell,
+                viewport,
+            );
         }
         let hovered = cursor.is_over(layout.bounds());
         let state = tree.state.downcast_mut::<UnderlineState>();

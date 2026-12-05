@@ -34,7 +34,15 @@ pub struct Tag<'a, Message> {
 
 /// A tag with a sentence-case label. Never truncated: shorten the words.
 pub fn tag<'a, Message>(label: impl Into<String>) -> Tag<'a, Message> {
-    Tag { label: label.into(), icon: None, size: ControlSize::Sm, selected: false, disabled: false, on_press: None, on_remove: None }
+    Tag {
+        label: label.into(),
+        icon: None,
+        size: ControlSize::Sm,
+        selected: false,
+        disabled: false,
+        on_press: None,
+        on_remove: None,
+    }
 }
 
 impl<'a, Message: Clone + 'a> Tag<'a, Message> {
@@ -102,7 +110,8 @@ impl<'a, Message: Clone + 'a> From<Tag<'a, Message>> for Element<'a, Message> {
                 .on_press_maybe(on_remove.clone())
                 .class(BtnClass::TagRemove { selected: tg.selected });
             // its own Tab stop: "Remove linux-zen"
-            content = content.push(focusable(remove).on_activate_maybe(on_remove).ring(Ring::Outside).radius(t.shape.full));
+            content =
+                content.push(focusable(remove).on_activate_maybe(on_remove).ring(Ring::Outside).radius(t.shape.full));
         }
         let right = if removable { s.space_xxs } else { pad };
         // a tag with nothing to press (a chosen value) still looks at rest

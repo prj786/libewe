@@ -123,9 +123,12 @@ impl<'a, Id: Clone + PartialEq + 'a, Message: Clone + 'a> From<Tabs<'a, Id, Mess
                 .on_press_maybe(msg.clone())
                 .class(BtnClass::Tab { selected });
             let button = focusable(button).on_activate_maybe(msg).ring(Ring::Outside).radius(t.shape.slight);
-            let indicator = container(space().width(Length::Fill).height(bar)).width(Length::Fill).height(bar).class(
-                if selected { Container::fill_rounded(t.color.accent, t.shape.border_2) } else { Container::Transparent },
-            );
+            let indicator =
+                container(space().width(Length::Fill).height(bar)).width(Length::Fill).height(bar).class(if selected {
+                    Container::fill_rounded(t.color.accent, t.shape.border_2)
+                } else {
+                    Container::Transparent
+                });
             list = list.push(column![button, indicator].width(Length::Shrink));
         }
         let line = column![space().height(h), rule::horizontal(bw).class(Divider::Subtle)].width(Length::Fill);

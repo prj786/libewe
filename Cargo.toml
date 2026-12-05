@@ -5,7 +5,7 @@ members = ["crates/ewe-tokens", "crates/ewe-desktop", "crates/libewe", "examples
 [workspace.package]
 version = "0.1.0-alpha.1"
 edition = "2024"
-license = "MPL-2.0"
+license = "GPL-3.0-or-later"
 repository = "https://github.com/prj786/libewe"
 rust-version = "1.88"
 

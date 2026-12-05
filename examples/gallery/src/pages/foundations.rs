@@ -13,17 +13,16 @@ fn swatch<'a>(name: &'static str, c: Rgba) -> Element<'a, Message> {
     let t = ewe::theme::tokens();
     let s = &t.size;
     column![
-        container(ewe::widget::space())
-            .width(s.control_2xl * 2.0)
-            .height(s.control_xl)
-            .class(Container::custom(move |th| {
+        container(ewe::widget::space()).width(s.control_2xl * 2.0).height(s.control_xl).class(Container::custom(
+            move |th| {
                 let tk = th.tokens();
                 ewe::iced::widget::container::Style {
                     background: Some(ewe::theme::bg(c)),
                     border: ewe::theme::outline(tk.color.border_subtle, tk.shape.border_1, tk.shape.primary),
                     ..Default::default()
                 }
-            })),
+            }
+        )),
         caption(name).class(TextClass::Secondary),
         ewe::typography::mono(c.to_hex()).size(s.font_xs).class(TextClass::Muted),
     ]
@@ -55,9 +54,30 @@ pub fn view<'a>(_g: &'a Gallery, _core: &'a Core) -> Element<'a, Message> {
         .into()
     });
     let icons = [
-        "search", "settings", "wifi", "bluetooth", "volume-2", "battery-full", "folder", "download",
-        "package", "lock", "user", "bell", "moon", "sun", "monitor", "terminal", "circle-check",
-        "triangle-alert", "info", "trash-2", "pencil", "share-2", "plus", "x",
+        "search",
+        "settings",
+        "wifi",
+        "bluetooth",
+        "volume-2",
+        "battery-full",
+        "folder",
+        "download",
+        "package",
+        "lock",
+        "user",
+        "bell",
+        "moon",
+        "sun",
+        "monitor",
+        "terminal",
+        "circle-check",
+        "triangle-alert",
+        "info",
+        "trash-2",
+        "pencil",
+        "share-2",
+        "plus",
+        "x",
     ];
     page()
         .title("Foundations")
@@ -108,13 +128,20 @@ pub fn view<'a>(_g: &'a Gallery, _core: &'a Core) -> Element<'a, Message> {
             ],
         ))
         .push(section_header("Type scale").overline())
-        .push(container(column(type_rows).spacing(s.space_s)).padding(s.space_md).width(Length::Fill).class(Container::Card))
+        .push(
+            container(column(type_rows).spacing(s.space_s))
+                .padding(s.space_md)
+                .width(Length::Fill)
+                .class(Container::Card),
+        )
         .push(section_header("Icons — Lucide").overline())
         .push(
             container(
-                ewe::iced::widget::row(icons.iter().map(|n| icon(n).size(IconSize::Lg).class(TextClass::Secondary).into()))
-                    .spacing(s.space_md)
-                    .wrap(),
+                ewe::iced::widget::row(
+                    icons.iter().map(|n| icon(n).size(IconSize::Lg).class(TextClass::Secondary).into()),
+                )
+                .spacing(s.space_md)
+                .wrap(),
             )
             .padding(s.space_md)
             .width(Length::Fill)

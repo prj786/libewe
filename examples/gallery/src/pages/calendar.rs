@@ -71,10 +71,7 @@ pub fn view<'a>(g: &'a Gallery, _core: &'a Core) -> Element<'a, Message> {
         shown(time_field(time("from")).on_change(|v| Message::Time("from", v)).width(120.0), "Default"),
         shown(time_field(time("alarm")).editing(TimeSegment::Hours).width(120.0), "Editing hours"),
         shown(time_field(time("alarm")).editing(TimeSegment::Minutes).width(120.0), "Editing minutes"),
-        shown(
-            time_field(time("from")).hour_cycle(HourCycle::H12).on_change(|v| Message::Time("from", v)),
-            "12-hour",
-        ),
+        shown(time_field(time("from")).hour_cycle(HourCycle::H12).on_change(|v| Message::Time("from", v)), "12-hour",),
     ]
     .spacing(s.space_md)
     .align_y(Alignment::Start);
@@ -112,12 +109,8 @@ pub fn view<'a>(g: &'a Gallery, _core: &'a Core) -> Element<'a, Message> {
     ]
     .spacing(s.space_md)
     .align_y(Alignment::Start);
-    let dropping: Vec<String> = g
-        .drop
-        .hovering()
-        .iter()
-        .filter_map(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
-        .collect();
+    let dropping: Vec<String> =
+        g.drop.hovering().iter().filter_map(|p| p.file_name().map(|n| n.to_string_lossy().into_owned())).collect();
     let live = file_drop_zone("Drop files on this window")
         .hint("Any file · it is listed below")
         .dragging_title("Release to add")

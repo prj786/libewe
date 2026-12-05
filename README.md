@@ -47,5 +47,15 @@ cargo run -p libewe-gallery --bin ewe-gallery            # every component
 ICED_TEST_BACKEND=tiny-skia cargo run -p libewe-gallery --bin ewe-shot -- --out target/shots
 ```
 
-Licence: MPL-2.0 (to be confirmed by the owner). Fonts: Geist (OFL),
-Lucide (ISC) — see `assets/fonts/`.
+## Licence
+
+libewe is free software: **GPL-3.0-or-later** (see `LICENSE`). Apps built on
+it are GPL too. The bundled fonts keep their own licences: Geist and Geist
+Mono are under the SIL Open Font License, Lucide under ISC
+(`assets/fonts/GEIST-LICENSE`, `assets/fonts/LUCIDE-LICENSE`).
+
+## Contributing
+
+See `CONTRIBUTING.md`. The design system in ewe's repository
+(`design/system/`) is the spec for every component.
+

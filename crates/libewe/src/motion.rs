@@ -17,7 +17,7 @@
 //!    without rebuilding the view. The Spinner, the indeterminate Progress
 //!    bar, the Skeleton shimmer and the Accordion chevron work this way.
 //!
-//!    ```ignore
+//!    ```text
 //!    // a loop: `phase` runs 0 → 1 once per period, then wraps
 //!    motion::looping(motion::loop_period(motion::SPIN, motion::WhenReduced::Slower), |frame, theme, phase| {
 //!        /* draw with canvas::Path + theme.colors() */
@@ -58,8 +58,8 @@ use iced::{Event, Length, Rectangle, Size, Subscription, Vector, window};
 pub use ewe_tokens::Easing;
 pub use iced::time::{Duration, Instant};
 
-use crate::theme::{self, Theme};
 use crate::Element;
+use crate::theme::{self, Theme};
 
 // ---------------------------------------------------------------------------
 // The motion table
@@ -282,7 +282,12 @@ pub fn looping<'a>(period: Option<Duration>, draw: impl Fn(&mut canvas::Frame, &
 /// A tween: `draw` gets a value that eases toward `target` (at `speed`) each
 /// time the view hands the widget a new target. The first frame starts on it.
 pub fn tweened<'a>(target: f32, speed: Speed, draw: impl Fn(&mut canvas::Frame, &Theme, f32) + 'a) -> Animated<'a> {
-    Animated { width: Length::Shrink, height: Length::Shrink, drive: Drive::Tween { target, speed }, draw: Box::new(draw) }
+    Animated {
+        width: Length::Shrink,
+        height: Length::Shrink,
+        drive: Drive::Tween { target, speed },
+        draw: Box::new(draw),
+    }
 }
 
 /// A timeline: `draw` gets a value that runs linearly from 0 at `start` to 1
@@ -290,7 +295,12 @@ pub fn tweened<'a>(target: f32, speed: Speed, draw: impl Fn(&mut canvas::Frame, 
 /// per frame. It asks for frames only while visible and before `end`. Not a
 /// transition: Reduce motion does not change it (the timer runs regardless).
 pub fn timeline<'a>(start: Instant, end: Instant, draw: impl Fn(&mut canvas::Frame, &Theme, f32) + 'a) -> Animated<'a> {
-    Animated { width: Length::Shrink, height: Length::Shrink, drive: Drive::Timeline { start, end }, draw: Box::new(draw) }
+    Animated {
+        width: Length::Shrink,
+        height: Length::Shrink,
+        drive: Drive::Timeline { start, end },
+        draw: Box::new(draw),
+    }
 }
 
 /// Where a timeline from `start` to `end` is at `now`, 0 → 1.

@@ -18,8 +18,8 @@ use iced::advanced::{Clipboard, Shell, Widget, mouse, overlay, renderer};
 use iced::widget::container;
 use iced::{Background, Color, Event, Length, Padding, Point, Rectangle, Size, Vector};
 
-use crate::theme::{self, Container, Theme, outline, rounded};
 use crate::Element;
+use crate::theme::{self, Container, Theme, outline, rounded};
 use iced::Renderer;
 
 /// Child marks a menu overlay sets: `ring` = the keyboard focus ring,
@@ -181,7 +181,9 @@ impl<Message> Widget<Message, Theme, Renderer> for FitColumn<'_, Message> {
             .iter()
             .zip(&tree.children)
             .zip(layout.children())
-            .map(|((child, state), layout)| child.as_widget().mouse_interaction(state, layout, cursor, viewport, renderer))
+            .map(|((child, state), layout)| {
+                child.as_widget().mouse_interaction(state, layout, cursor, viewport, renderer)
+            })
             .max()
             .unwrap_or_default()
     }
@@ -212,7 +214,11 @@ impl<Message> Widget<Message, Theme, Renderer> for FitColumn<'_, Message> {
         for (i, ((child, state), l)) in self.children.iter().zip(&tree.children).zip(layout.children()).enumerate() {
             if marks.open == Some(i) {
                 renderer.fill_quad(
-                    renderer::Quad { bounds: l.bounds(), border: rounded(self.mark_radius), ..renderer::Quad::default() },
+                    renderer::Quad {
+                        bounds: l.bounds(),
+                        border: rounded(self.mark_radius),
+                        ..renderer::Quad::default()
+                    },
                     Background::Color(theme::color(c.surface_hover)),
                 );
             }

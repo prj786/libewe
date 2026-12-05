@@ -42,7 +42,11 @@ pub(crate) fn draw_mark(renderer: &mut Renderer, mark: Mark, bounds: Rectangle, 
     let mut frame = Frame::new(renderer, bounds.size());
     frame.stroke(
         &path,
-        Stroke::default().with_color(color).with_width(stroke).with_line_cap(LineCap::Round).with_line_join(LineJoin::Round),
+        Stroke::default()
+            .with_color(color)
+            .with_width(stroke)
+            .with_line_cap(LineCap::Round)
+            .with_line_join(LineJoin::Round),
     );
     let geometry = frame.into_geometry();
     renderer.with_translation(Vector::new(bounds.x, bounds.y), |r| r.draw_geometry(geometry));

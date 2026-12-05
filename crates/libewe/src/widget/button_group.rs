@@ -104,7 +104,10 @@ impl<'a, Message: 'a> Widget<Message, Theme, Renderer> for Attached<'a, Message>
         viewport: &Rectangle,
     ) {
         let parts: Vec<_> = self.children.iter().zip(&tree.children).zip(layout.children()).enumerate().collect();
-        let order = parts.iter().filter(|(i, _)| Some(*i) != self.raised).chain(parts.iter().filter(|(i, _)| Some(*i) == self.raised));
+        let order = parts
+            .iter()
+            .filter(|(i, _)| Some(*i) != self.raised)
+            .chain(parts.iter().filter(|(i, _)| Some(*i) == self.raised));
         for (_, ((c, s), l)) in order {
             c.as_widget().draw(s, renderer, theme, style, *l, cursor, viewport);
         }
@@ -269,7 +272,11 @@ impl<'a, Message: Clone + 'a> ButtonGroup<'a, Message> {
     }
 }
 
-fn label_row<'a, Message: 'a>(label: Option<String>, icon_name: Option<&'a str>, size: ControlSize) -> Element<'a, Message> {
+fn label_row<'a, Message: 'a>(
+    label: Option<String>,
+    icon_name: Option<&'a str>,
+    size: ControlSize,
+) -> Element<'a, Message> {
     let m = size.button();
     let mut r = row![].spacing(m.gap).align_y(Alignment::Center);
     if let Some(name) = icon_name {
@@ -429,8 +436,11 @@ impl<'a, Message: Clone + 'a> From<SplitButton<'a, Message>> for Element<'a, Mes
         let overlap = if variant == Variant::Primary && enabled { 0.0 } else { t.shape.border_1 };
         let children = vec![
             focusable(main).on_activate_maybe(sb.on_press).ring(Ring::Outside).radius(t.shape.primary).into(),
-            tooltip(focusable(arrow).on_activate_maybe(sb.on_menu).ring(Ring::Outside).radius(t.shape.primary), sb.menu_label)
-                .into(),
+            tooltip(
+                focusable(arrow).on_activate_maybe(sb.on_menu).ring(Ring::Outside).radius(t.shape.primary),
+                sb.menu_label,
+            )
+            .into(),
         ];
         focus::group(Element::new(Attached { children, overlap, raised: None })).axis(Axis::Horizontal).into()
     }

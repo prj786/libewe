@@ -2,7 +2,7 @@
 //! a multi-step flow — the installer, first-run setup. At most seven steps,
 //! one- or two-word labels.
 //!
-//! ```ignore
+//! ```text
 //! use ewe::widget::{step, step_indicator, StepState::*};
 //! step_indicator([
 //!     step("Language", Done), step("Keyboard", Done), step("Disk", Current),
@@ -129,7 +129,10 @@ fn line<'a, Message: 'a>(done: bool, vertical: bool) -> Element<'a, Message> {
     let bw = t.shape.border_1;
     let paint = Container::custom(move |th: &Theme| {
         let c = th.colors();
-        container::Style { background: Some(bg(if done { c.accent_text } else { c.border_subtle })), ..container::Style::default() }
+        container::Style {
+            background: Some(bg(if done { c.accent_text } else { c.border_subtle })),
+            ..container::Style::default()
+        }
     });
     if vertical {
         // centred under the 24px dot
@@ -154,9 +157,11 @@ impl<'a, Message: Clone + 'a> From<StepIndicator<'a, Message>> for Element<'a, M
                 StepState::Done => TextClass::Secondary,
             };
             let ty = if st.state == StepState::Current { Type::BodyStrong } else { Type::Body };
-            let mut label = column![apply(text(st.label.clone()), ty).class(label_class).wrapping(text::Wrapping::None)];
+            let mut label =
+                column![apply(text(st.label.clone()), ty).class(label_class).wrapping(text::Wrapping::None)];
             if let (Some(d), true) = (&st.description, si.vertical) {
-                label = label.push(apply(text(d.clone()), Type::Caption).class(TextClass::Muted).wrapping(text::Wrapping::None));
+                label = label
+                    .push(apply(text(d.clone()), Type::Caption).class(TextClass::Muted).wrapping(text::Wrapping::None));
             }
             let body = row![dot(i + 1, st.state), label].spacing(s.space_s).align_y(Alignment::Center);
             let item: Element<'a, Message> = match (&si.on_select, st.state) {

@@ -20,11 +20,11 @@
 use iced::widget::{Column, Row, column, container, row, rule, space, text};
 use iced::{Alignment, Length, Padding};
 
+use crate::Element;
 use crate::icon::icon;
 use crate::theme::{self, Container, Divider, Text as TextClass, Tone, bg};
 use crate::typography::{Type, apply};
 use crate::widget::button::{ControlSize, icon_button};
-use crate::Element;
 
 /// The icon an alert shows when none is set.
 pub fn default_icon(tone: Tone) -> &'static str {
@@ -51,7 +51,15 @@ pub struct InlineAlert<'a, Message> {
 /// An alert in a tone (neutral: `surface-raised` with an outline; the others:
 /// their subtle wash, icon and title in the tone colour).
 pub fn inline_alert<'a, Message>(tone: Tone, title: impl Into<String>) -> InlineAlert<'a, Message> {
-    InlineAlert { tone, title: title.into(), description: None, icon: None, actions: Vec::new(), on_close: None, banner: false }
+    InlineAlert {
+        tone,
+        title: title.into(),
+        description: None,
+        icon: None,
+        actions: Vec::new(),
+        on_close: None,
+        banner: false,
+    }
 }
 
 impl<'a, Message: Clone + 'a> InlineAlert<'a, Message> {
@@ -108,9 +116,8 @@ impl<'a, Message: Clone + 'a> From<InlineAlert<'a, Message>> for Element<'a, Mes
         let glyph = container(icon(a.icon.unwrap_or(default_icon(tone))).class(TextClass::Tone(tone)))
             .padding(Padding { top: if a.banner { 0.0 } else { bw + lift }, ..Padding::ZERO });
         let body = container(body).padding(Padding { top: if a.banner { 0.0 } else { lift }, ..Padding::ZERO });
-        let mut line = row![glyph, body]
-            .spacing(s.space_s)
-            .align_y(if a.banner { Alignment::Center } else { Alignment::Start });
+        let mut line =
+            row![glyph, body].spacing(s.space_s).align_y(if a.banner { Alignment::Center } else { Alignment::Start });
         if let Some(m) = a.on_close {
             line = line.push(icon_button("x", crate::tr!("libewe-dismiss")).size(ControlSize::Sm).on_press(m));
         }
@@ -122,14 +129,15 @@ impl<'a, Message: Clone + 'a> From<InlineAlert<'a, Message>> for Element<'a, Mes
             left: side,
         };
         if a.banner {
-            let fill = container(line).padding(pad).width(Length::Fill).class(Container::custom(move |th: &theme::Theme| {
-                let c = th.colors();
-                container::Style {
-                    text_color: Some(theme::color(c.text_primary)),
-                    background: Some(bg(if tone == Tone::Neutral { c.surface_raised } else { tone.subtle(c) })),
-                    ..container::Style::default()
-                }
-            }));
+            let fill =
+                container(line).padding(pad).width(Length::Fill).class(Container::custom(move |th: &theme::Theme| {
+                    let c = th.colors();
+                    container::Style {
+                        text_color: Some(theme::color(c.text_primary)),
+                        background: Some(bg(if tone == Tone::Neutral { c.surface_raised } else { tone.subtle(c) })),
+                        ..container::Style::default()
+                    }
+                }));
             // the bottom edge: `border-subtle` on the neutral banner; the tones
             // keep the 1px but draw it transparent, as the CSS does
             let edge: Element<'a, Message> = if tone == Tone::Neutral {

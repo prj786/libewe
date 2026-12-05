@@ -83,7 +83,8 @@ impl<'a, Message: 'a> From<Tip> for Element<'a, Message> {
                 Padding::from([s.space_xs, s.space_s]),
             ),
             None => {
-                let mut r = row![line(t.label, iced::font::Weight::Normal)].spacing(s.space_s).align_y(Alignment::Center);
+                let mut r =
+                    row![line(t.label, iced::font::Weight::Normal)].spacing(s.space_s).align_y(Alignment::Center);
                 if !t.shortcut.is_empty() {
                     r = r.push(kbd::kbd(t.shortcut.iter().cloned()));
                 }

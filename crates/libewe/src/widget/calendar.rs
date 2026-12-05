@@ -74,8 +74,18 @@ pub struct DateText {
 /// US English.
 pub const ENGLISH: DateText = DateText {
     months: [
-        "January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
-        "November", "December",
+        "January",
+        "February",
+        "March",
+        "April",
+        "May",
+        "June",
+        "July",
+        "August",
+        "September",
+        "October",
+        "November",
+        "December",
     ],
     months_short: ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"],
     weekdays: ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"],
@@ -426,7 +436,11 @@ impl<Message> Widget<Message, Theme, Renderer> for Calendar<'_, Message> {
         let m = Metrics::get();
         let o = bounds.position();
         let (y, mo) = self.shown(state);
-        operation.text(None, Rectangle::new(o, Size::new(m.width - 2.0 * m.button, m.head)), &self.text.month_year(y, mo));
+        operation.text(
+            None,
+            Rectangle::new(o, Size::new(m.width - 2.0 * m.button, m.head)),
+            &self.text.month_year(y, mo),
+        );
         operation.text(None, m.previous(o), self.text.previous_month);
         operation.text(None, m.next(o), self.text.next_month);
         let (start, weeks) = self.grid((y, mo));
@@ -584,24 +598,25 @@ impl<Message> Widget<Message, Theme, Renderer> for Calendar<'_, Message> {
         let hover = cursor.position_over(bounds).and_then(|p| self.hit(state, bounds, p));
         let (y, mo) = self.shown(state);
 
-        let put = |r: &mut Renderer, content: String, at: Rectangle, size: f32, font: Font, color: Color, left: bool| {
-            r.fill_text(
-                core_text::Text {
-                    content,
-                    bounds: at.size(),
-                    size: Pixels(size),
-                    line_height: LineHeight::Absolute(Pixels(at.height)),
-                    font,
-                    align_x: if left { core_text::Alignment::Left } else { core_text::Alignment::Center },
-                    align_y: Vertical::Center,
-                    shaping: Shaping::Advanced,
-                    wrapping: Wrapping::None,
-                },
-                if left { Point::new(at.x, at.center_y()) } else { at.center() },
-                color,
-                bounds,
-            );
-        };
+        let put =
+            |r: &mut Renderer, content: String, at: Rectangle, size: f32, font: Font, color: Color, left: bool| {
+                r.fill_text(
+                    core_text::Text {
+                        content,
+                        bounds: at.size(),
+                        size: Pixels(size),
+                        line_height: LineHeight::Absolute(Pixels(at.height)),
+                        font,
+                        align_x: if left { core_text::Alignment::Left } else { core_text::Alignment::Center },
+                        align_y: Vertical::Center,
+                        shaping: Shaping::Advanced,
+                        wrapping: Wrapping::None,
+                    },
+                    if left { Point::new(at.x, at.center_y()) } else { at.center() },
+                    color,
+                    bounds,
+                );
+            };
 
         // header: month and year, previous and next
         let title_at = Rectangle::new(

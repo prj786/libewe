@@ -17,8 +17,8 @@
 
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
-use iced::widget::canvas::{LineCap, Path, Stroke, path::Arc};
 use iced::Radians;
+use iced::widget::canvas::{LineCap, Path, Stroke, path::Arc};
 
 use crate::Element;
 use crate::icon::IconSize;

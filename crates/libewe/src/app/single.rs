@@ -27,8 +27,7 @@ pub(crate) const PATH: &str = "/org/ewe/App";
 
 /// The bus name for an app id: `ewe-files` → `org.ewe.ewe_files`.
 pub(crate) fn bus_name(id: &str) -> String {
-    let clean: String =
-        id.chars().map(|c| if c.is_ascii_alphanumeric() || c == '_' { c } else { '_' }).collect();
+    let clean: String = id.chars().map(|c| if c.is_ascii_alphanumeric() || c == '_' { c } else { '_' }).collect();
     format!("org.ewe.{clean}")
 }
 

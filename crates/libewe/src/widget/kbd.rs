@@ -81,11 +81,7 @@ impl<'a, Message: 'a> From<Kbd> for Element<'a, Message> {
         for (i, key) in k.keys.into_iter().enumerate() {
             if i > 0 {
                 r = r.push(
-                    text("+")
-                        .size(s.font_xs)
-                        .line_height(Pixels(s.line_xs))
-                        .font(font::SANS)
-                        .class(TextClass::Muted),
+                    text("+").size(s.font_xs).line_height(Pixels(s.line_xs)).font(font::SANS).class(TextClass::Muted),
                 );
             }
             r = r.push(cap(key, k.size));

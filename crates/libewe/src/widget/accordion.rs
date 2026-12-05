@@ -24,12 +24,12 @@ use iced::widget::canvas::{LineCap, LineJoin, Path, Stroke};
 use iced::widget::{Column, button as iced_button, container, row, rule, text};
 use iced::{Alignment, Length, Padding, Point, Vector};
 
+use crate::Element;
 use crate::focus::{Ring, focusable};
 use crate::icon::icon;
 use crate::motion::{self, Speed};
 use crate::theme::{self, Button as BtnClass, Container, Divider, Text as TextClass, Theme, color};
 use crate::typography::{Type, apply};
-use crate::Element;
 
 /// One section. Build with [`accordion_item`].
 pub struct AccordionItem<'a, Message> {
@@ -40,7 +40,10 @@ pub struct AccordionItem<'a, Message> {
 }
 
 /// A section with a title and the content its panel shows when open.
-pub fn accordion_item<'a, Message>(title: impl Into<String>, content: impl Into<Element<'a, Message>>) -> AccordionItem<'a, Message> {
+pub fn accordion_item<'a, Message>(
+    title: impl Into<String>,
+    content: impl Into<Element<'a, Message>>,
+) -> AccordionItem<'a, Message> {
     AccordionItem { title: title.into(), icon: None, content: content.into(), open: false }
 }
 
@@ -131,11 +134,11 @@ impl<'a, Message: Clone + 'a> From<Accordion<'a, Message>> for Element<'a, Messa
             let (top, bottom) = (if first { inner } else { 0.0 }, if last { inner } else { 0.0 });
             let toggle = a.on_toggle.as_ref().map(|f| f(i, !item.open));
             let trigger = iced_button(container(head).center_y(Length::Fill))
-                    .padding(Padding::from([0.0, side]))
-                    .height(s.control_xl)
-                    .width(Length::Fill)
-                    .on_press_maybe(toggle.clone())
-                    .class(BtnClass::AccordionTrigger { first, last });
+                .padding(Padding::from([0.0, side]))
+                .height(s.control_xl)
+                .width(Length::Fill)
+                .on_press_maybe(toggle.clone())
+                .class(BtnClass::AccordionTrigger { first, last });
             // the ring on the trigger's edge (`outline-offset: -1px`)
             col = col.push(focusable(trigger).on_activate_maybe(toggle).ring(Ring::Inside).radius(top.max(bottom)));
             if item.open {

@@ -33,11 +33,7 @@ pub fn view<'a>(g: &'a Gallery, _core: &'a Core) -> Element<'a, Message> {
                 .chevron()
                 .on_press(Message::Press("schedule"))
                 .into(),
-            list_row("Strength")
-                .tile("sun-dim")
-                .trailing_value("Medium")
-                .disabled(!g.toggle("night-light"))
-                .into(),
+            list_row("Strength").tile("sun-dim").trailing_value("Medium").disabled(!g.toggle("night-light")).into(),
         ]))
         .push(
             section_header("Networks")
@@ -45,28 +41,24 @@ pub fn view<'a>(g: &'a Gallery, _core: &'a Core) -> Element<'a, Message> {
                 .action(button("Add network").icon("plus").size(ControlSize::Sm).on_press(Message::Press("add"))),
         )
         .push(list([
-            list_row("786")
+            list_row("Home 5G")
                 .description("Connected, secured")
                 .icon("wifi")
                 .active(true)
                 .selected(true)
                 .trailing(icon("check").class(TextClass::Accent))
-                .on_press(Message::Press("786"))
+                .on_press(Message::Press("home-5g"))
                 .into(),
-            list_row("Cafe guest")
-                .description("Open")
-                .icon("wifi-low")
-                .on_press(Message::Press("cafe"))
-                .into(),
-            list_row("Office")
-                .description("Out of range")
-                .icon("wifi-off")
-                .disabled(true)
-                .into(),
+            list_row("Cafe guest").description("Open").icon("wifi-low").on_press(Message::Press("cafe")).into(),
+            list_row("Office").description("Out of range").icon("wifi-off").disabled(true).into(),
         ]))
         .push(section_header("Densities").overline())
         .push(list([
-            list_row("Dense row — files, menus in panels").icon("file").density(Density::Dense).on_press(Message::Press("dense")).into(),
+            list_row("Dense row — files, menus in panels")
+                .icon("file")
+                .density(Density::Dense)
+                .on_press(Message::Press("dense"))
+                .into(),
             list_row("Default row — settings, devices").icon("laptop").on_press(Message::Press("default")).into(),
             list_row("Tall row — app icons, launcher results")
                 .description("ewe Files · Files and folders")

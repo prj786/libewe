@@ -36,7 +36,12 @@ fn media<'a>() -> Element<'a, Message> {
             ewe::widget::container::Style {
                 background: Some(ewe::iced::Background::Gradient(g.into())),
                 border: ewe::iced::Border {
-                    radius: ewe::iced::border::Radius { top_left: r, top_right: r, bottom_right: 0.0, bottom_left: 0.0 },
+                    radius: ewe::iced::border::Radius {
+                        top_left: r,
+                        top_right: r,
+                        bottom_right: 0.0,
+                        bottom_left: 0.0,
+                    },
                     ..Default::default()
                 },
                 ..Default::default()
@@ -81,15 +86,33 @@ fn cards<'a>(g: &'a Gallery) -> Element<'a, Message> {
         column![display("Display 1"), cap("Interactive")].spacing(s.space_xs),
         column![display("Display 2"), cap("Selected")].spacing(s.space_xs),
         column![
-            card::<Message>().compact().icon("monitor").title("Display 3").description("Disconnected").disabled(true).on_press(Message::Press("x")).width(180),
+            card::<Message>()
+                .compact()
+                .icon("monitor")
+                .title("Display 3")
+                .description("Disconnected")
+                .disabled(true)
+                .on_press(Message::Press("x"))
+                .width(180),
             cap("Disabled"),
         ]
         .spacing(s.space_xs),
     ]
     .spacing(s.space_md);
     let with_media = row![
-        card().media(media()).title("Flock").description("Neutral grey · 2560 × 1600").meta("Default wallpaper").width(240),
-        card().media(media()).title("Dawn").description("Warm glow · 2560 × 1600").meta("In use").selected(true).width(240),
+        card()
+            .media(media())
+            .title("Flock")
+            .description("Neutral grey · 2560 × 1600")
+            .meta("Default wallpaper")
+            .width(240),
+        card()
+            .media(media())
+            .title("Dawn")
+            .description("Warm glow · 2560 × 1600")
+            .meta("In use")
+            .selected(true)
+            .width(240),
     ]
     .spacing(s.space_md);
     column![types, interactive, with_media].spacing(s.space_md).into()
@@ -129,15 +152,19 @@ fn accordions<'a>(g: &'a Gallery) -> Element<'a, Message> {
         setting("Variable refresh rate", None, "acc-vrr", true),
     ]
     .spacing(s.space_s);
-    container(accordion(
-        [
+    container(
+        accordion([
             accordion_item("Advanced display options", advanced).icon("sliders-horizontal").open(open(0)),
             accordion_item("Color profile", body("sRGB, from the display’s EDID.")).icon("palette").open(open(1)),
-            accordion_item("Night light schedule", body("Sunset to sunrise, from your time zone.")).icon("moon").open(open(2)),
-            accordion_item("Troubleshooting", body("Reset the display layout if a monitor stays dark.")).icon("life-buoy").open(open(3)),
-        ],
+            accordion_item("Night light schedule", body("Sunset to sunrise, from your time zone."))
+                .icon("moon")
+                .open(open(2)),
+            accordion_item("Troubleshooting", body("Reset the display layout if a monitor stays dark."))
+                .icon("life-buoy")
+                .open(open(3)),
+        ])
+        .on_toggle(|i, open| Message::Toggle(SECTIONS[i], open)),
     )
-    .on_toggle(|i, open| Message::Toggle(SECTIONS[i], open)))
     .width(420)
     .into()
 }
@@ -174,7 +201,12 @@ fn tab_lists<'a>(g: &'a Gallery) -> Element<'a, Message> {
         ]
         .spacing(s.space_s + s.space_xs),
     )
-    .padding(ewe::iced::Padding { top: 0.0, right: s.space_s + s.space_xs, bottom: s.space_s + s.space_xs, left: s.space_s + s.space_xs })
+    .padding(ewe::iced::Padding {
+        top: 0.0,
+        right: s.space_s + s.space_xs,
+        bottom: s.space_s + s.space_xs,
+        left: s.space_s + s.space_xs,
+    })
     .width(340)
     .class(Container::ListRaised);
     column![
@@ -201,7 +233,10 @@ fn packages<'a>(g: &'a Gallery) -> Element<'a, Message> {
     let s = &t.size;
     // the sort lives in one pick: "name:asc"
     let sort = g.pick("table-sort").cloned().unwrap_or_else(|| "name:asc".to_string());
-    let (key, order) = sort.split_once(':').map(|(k, o)| (k.to_string(), if o == "desc" { Sort::Descending } else { Sort::Ascending })).unwrap_or(("name".into(), Sort::Ascending));
+    let (key, order) = sort
+        .split_once(':')
+        .map(|(k, o)| (k.to_string(), if o == "desc" { Sort::Descending } else { Sort::Ascending }))
+        .unwrap_or(("name".into(), Sort::Ascending));
     let mut rows: Vec<usize> = (0..APPS.len()).collect();
     rows.sort_by(|&a, &b| {
         let (x, y) = (APPS[a], APPS[b]);
@@ -215,18 +250,23 @@ fn packages<'a>(g: &'a Gallery) -> Element<'a, Message> {
     let picked: String = g.pick("table-selected").cloned().unwrap_or_else(|| "2".to_string());
     let selected = |i: usize| picked.contains(char::from(b'0' + i as u8));
     let with = move |picked: &str, i: usize, on: bool| -> String {
-        (0..APPS.len()).filter(|&j| if j == i { on } else { picked.contains(char::from(b'0' + j as u8)) }).map(|j| char::from(b'0' + j as u8)).collect()
+        (0..APPS.len())
+            .filter(|&j| if j == i { on } else { picked.contains(char::from(b'0' + j as u8)) })
+            .map(|j| char::from(b'0' + j as u8))
+            .collect()
     };
     let all_on = (0..APPS.len()).all(selected);
     let app_cell = |name: &'a str, glyph: &'a str| -> Element<'a, Message> {
         row![
-            container(icon(glyph).size(IconSize::Sm)).center(s.control_sm).class(Container::custom(|th: &ewe::Theme| {
-                ewe::widget::container::Style {
-                    background: Some(ewe::theme::bg(th.colors().surface_hover)),
-                    border: ewe::theme::rounded(th.tokens().shape.secondary),
-                    ..Default::default()
+            container(icon(glyph).size(IconSize::Sm)).center(s.control_sm).class(Container::custom(
+                |th: &ewe::Theme| {
+                    ewe::widget::container::Style {
+                        background: Some(ewe::theme::bg(th.colors().surface_hover)),
+                        border: ewe::theme::rounded(th.tokens().shape.secondary),
+                        ..Default::default()
+                    }
                 }
-            })),
+            )),
             body(name),
         ]
         .spacing(s.space_s)
@@ -245,7 +285,8 @@ fn packages<'a>(g: &'a Gallery) -> Element<'a, Message> {
         ],
         rows.clone().into_iter().map(|i| {
             let (name, glyph, version, source, size, installed) = APPS[i];
-            let status = if installed { badge("Installed").tone(Tone::Success) } else { badge("Update").tone(Tone::Warning) };
+            let status =
+                if installed { badge("Installed").tone(Tone::Success) } else { badge("Update").tone(Tone::Warning) };
             table_row([
                 cell(app_cell(name, glyph)),
                 version.into(),

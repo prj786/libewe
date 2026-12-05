@@ -18,9 +18,9 @@ use iced::widget::canvas::{Fill, Path, Style, gradient};
 use iced::widget::{Column, container, row, space};
 use iced::{Length, Padding, Point};
 
+use crate::Element;
 use crate::motion::{self, Easing, WhenReduced};
 use crate::theme::{self, Theme, color};
-use crate::Element;
 
 /// What a skeleton stands in for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -147,11 +147,7 @@ impl<'a, Message: 'a> From<Skeleton> for Element<'a, Message> {
             }
             _ => shape,
         };
-        if margin > 0.0 {
-            container(shape).padding(Padding::from([margin, 0.0])).width(sk.width).into()
-        } else {
-            shape
-        }
+        if margin > 0.0 { container(shape).padding(Padding::from([margin, 0.0])).width(sk.width).into() } else { shape }
     }
 }
 

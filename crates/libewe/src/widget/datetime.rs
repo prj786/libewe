@@ -166,7 +166,12 @@ impl<'a, Message: Clone + 'a> From<DatePicker<'a, Message>> for Element<'a, Mess
             None => (p.placeholder.clone().unwrap_or_else(|| p.text.pick_a_date.to_string()), TextClass::Muted),
         };
         // the field: a button so it takes the pointer; disabled without `on_change`
-        fn boxed<'a, M: 'a>(shown: String, class: TextClass, width: Length, error: bool) -> iced_button::Button<'a, M, Theme> {
+        fn boxed<'a, M: 'a>(
+            shown: String,
+            class: TextClass,
+            width: Length,
+            error: bool,
+        ) -> iced_button::Button<'a, M, Theme> {
             let t = theme::tokens();
             let s = &t.size;
             let content = row![
@@ -252,7 +257,15 @@ pub struct TimeField<'a, Message> {
 
 /// A time field showing `value` (hours and minutes).
 pub fn time_field<'a, Message>(value: Time) -> TimeField<'a, Message> {
-    TimeField { value, on_change: None, cycle: HourCycle::H23, editing: None, props: FieldProps::default(), width: None, text: &ENGLISH }
+    TimeField {
+        value,
+        on_change: None,
+        cycle: HourCycle::H23,
+        editing: None,
+        props: FieldProps::default(),
+        width: None,
+        text: &ENGLISH,
+    }
 }
 
 impl<'a, Message> TimeField<'a, Message> {

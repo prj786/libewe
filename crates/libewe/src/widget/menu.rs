@@ -262,8 +262,7 @@ impl<'a, Message: Clone + 'a> Menu<'a, Message> {
                         subs += 1;
                         (k, m.build())
                     });
-                    let message =
-                        if item.disabled || submenu.is_some() { None } else { item.on_press.clone() };
+                    let message = if item.disabled || submenu.is_some() { None } else { item.on_press.clone() };
                     children.push(item_row(item, has_icons, submenu.is_some(), message, focused));
                     items.push(Slot { row, submenu });
                 }
@@ -324,7 +323,11 @@ fn item_row<'a, Message: Clone + 'a>(
         );
     }
     if item.checked {
-        r = r.push(icon("check").px(s.icon_md).class(if item.disabled { TextClass::Disabled } else { TextClass::Accent }));
+        r = r.push(icon("check").px(s.icon_md).class(if item.disabled {
+            TextClass::Disabled
+        } else {
+            TextClass::Accent
+        }));
     }
     if has_submenu {
         r = r.push(icon("chevron-right").px(s.icon_md));
@@ -502,7 +505,10 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for MenuRow<'_, Message> {
         };
         let st = <Theme as iced_button::Catalog>::style(theme, &BtnClass::MenuItem { danger: self.danger }, status);
         if let Some(bg) = st.background {
-            renderer.fill_quad(renderer::Quad { bounds: layout.bounds(), border: st.border, ..renderer::Quad::default() }, bg);
+            renderer.fill_quad(
+                renderer::Quad { bounds: layout.bounds(), border: st.border, ..renderer::Quad::default() },
+                bg,
+            );
         }
         // icons inherit: `text-secondary` at rest, `text-primary` on hover
         let text_color = if status == Status::Active && !self.danger {
@@ -629,18 +635,30 @@ impl<'a, 'b, Message: Clone> MenuOverlay<'a, 'b, Message> {
     }
 
     /// Keys the rows and the focus group left alone.
-    fn key(&mut self, key: &keyboard::Key, layout: Layout<'_>, renderer: &Renderer, shell: &mut Shell<'_, Message>) -> bool {
+    fn key(
+        &mut self,
+        key: &keyboard::Key,
+        layout: Layout<'_>,
+        renderer: &Renderer,
+        shell: &mut Shell<'_, Message>,
+    ) -> bool {
         use key::Named;
         let depth = self.depth;
         let n = self.menu.items.len();
         match key.as_ref() {
             keyboard::Key::Named(Named::Escape) => {
-                if depth == 0 { self.close_all(shell) } else { self.close_self(shell) }
+                if depth == 0 {
+                    self.close_all(shell)
+                } else {
+                    self.close_self(shell)
+                }
             }
             keyboard::Key::Named(Named::ArrowLeft) if depth > 0 => self.close_self(shell),
             // nothing focused yet: Down enters at the top, Up at the bottom
             keyboard::Key::Named(Named::ArrowDown | Named::Home) if n > 0 => self.focus_item(Some(0), layout, renderer),
-            keyboard::Key::Named(Named::ArrowUp | Named::End) if n > 0 => self.focus_item(Some(n - 1), layout, renderer),
+            keyboard::Key::Named(Named::ArrowUp | Named::End) if n > 0 => {
+                self.focus_item(Some(n - 1), layout, renderer)
+            }
             keyboard::Key::Named(Named::ArrowRight | Named::Enter | Named::Space) => {
                 match self.focused(layout, renderer) {
                     Some(i) if self.menu.items[i].submenu.is_some() => self.open_sub(i, true, shell),
@@ -666,8 +684,11 @@ impl<Message: Clone> Overlay<Message, Theme, Renderer> for MenuOverlay<'_, '_, M
     fn layout(&mut self, renderer: &Renderer, bounds: Size) -> layout::Node {
         let margin = theme::tokens().size.space_xs;
         let max = Size::new((bounds.width - 2.0 * margin).max(0.0), (bounds.height - 2.0 * margin).max(0.0));
-        let node =
-            self.menu.element.as_widget_mut().layout(&mut self.tree.children[0], renderer, &layout::Limits::new(Size::ZERO, max));
+        let node = self.menu.element.as_widget_mut().layout(
+            &mut self.tree.children[0],
+            renderer,
+            &layout::Limits::new(Size::ZERO, max),
+        );
         let at = anchor::place(self.anchor, node.size(), bounds, self.placement, self.gap, margin);
         let node = node.move_to(at);
         if let Some(lvl) = self.level()
@@ -682,7 +703,14 @@ impl<Message: Clone> Overlay<Message, Theme, Renderer> for MenuOverlay<'_, '_, M
         node
     }
 
-    fn draw(&self, renderer: &mut Renderer, theme: &Theme, style: &renderer::Style, layout: Layout<'_>, cursor: mouse::Cursor) {
+    fn draw(
+        &self,
+        renderer: &mut Renderer,
+        theme: &Theme,
+        style: &renderer::Style,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+    ) {
         let bounds = layout.bounds();
         self.menu.element.as_widget().draw(&self.tree.children[0], renderer, theme, style, layout, cursor, &bounds);
     }
@@ -799,7 +827,8 @@ impl<Message: Clone> Overlay<Message, Theme, Renderer> for MenuOverlay<'_, '_, M
 
     fn mouse_interaction(&self, layout: Layout<'_>, cursor: mouse::Cursor, renderer: &Renderer) -> mouse::Interaction {
         let bounds = layout.bounds();
-        let i = self.menu.element.as_widget().mouse_interaction(&self.tree.children[0], layout, cursor, &bounds, renderer);
+        let i =
+            self.menu.element.as_widget().mouse_interaction(&self.tree.children[0], layout, cursor, &bounds, renderer);
         if i == mouse::Interaction::None && cursor.is_over(bounds) { mouse::Interaction::Idle } else { i }
     }
 

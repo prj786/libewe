@@ -14,8 +14,8 @@ use iced::{Alignment, Length, Padding, Pixels};
 
 use crate::focus::{Ring, focusable};
 use crate::icon::icon;
-pub use crate::widget::size::ControlSize;
 use crate::theme::{self, Button as Class, IconVariant};
+pub use crate::widget::size::ControlSize;
 use crate::widget::tooltip::tooltip;
 use crate::{Element, font};
 
@@ -50,7 +50,12 @@ impl ControlSize {
         let t = theme::tokens();
         let s = &t.size;
         let m = |height, padding_x, font_size, line_height, icon, gap| ButtonMetrics {
-            height, padding_x, font_size, line_height, icon, gap,
+            height,
+            padding_x,
+            font_size,
+            line_height,
+            icon,
+            gap,
         };
         match self {
             ControlSize::Sm => m(s.control_sm, s.space_s, s.font_s, s.line_s, s.icon_sm, s.space_xs),
@@ -205,7 +210,11 @@ impl<'a, Message: Clone + 'a> From<Button<'a, Message>> for Element<'a, Message>
         // busy, not disabled): no on_press, painted as the variant at rest.
         let class = if b.loading {
             Class::custom(move |theme, _status| {
-                <crate::Theme as iced::widget::button::Catalog>::style(theme, &paint(variant), iced::widget::button::Status::Active)
+                <crate::Theme as iced::widget::button::Catalog>::style(
+                    theme,
+                    &paint(variant),
+                    iced::widget::button::Status::Active,
+                )
             })
         } else {
             paint(variant)
@@ -300,10 +309,11 @@ impl<'a, Message: Clone + 'a> From<IconButton<'a, Message>> for Element<'a, Mess
             .height(side)
             .on_press_maybe(b.on_press.clone())
             .class(Class::Icon { variant: b.variant, round: b.round, selected: b.selected });
-        let btn = focusable(btn)
-            .on_activate_maybe(b.on_press)
-            .ring(Ring::Outside)
-            .radius(if b.round { s.full } else { s.primary });
+        let btn = focusable(btn).on_activate_maybe(b.on_press).ring(Ring::Outside).radius(if b.round {
+            s.full
+        } else {
+            s.primary
+        });
         if b.tooltip { tooltip(btn, b.label).into() } else { btn.into() }
     }
 }

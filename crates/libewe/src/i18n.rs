@@ -109,10 +109,25 @@ mod tests {
         // the ids `tr!` is called with in src/widget (a missing one would show
         // its id instead of words)
         let used = [
-            "libewe-close", "libewe-copy", "libewe-clear", "libewe-cancel", "libewe-remove", "libewe-dismiss",
-            "libewe-optional", "libewe-decrease", "libewe-increase", "libewe-decrease-named", "libewe-increase-named",
-            "libewe-custom-color", "libewe-choose-file", "libewe-more-options", "libewe-back",
-            "libewe-shortcut-press", "libewe-shortcut-not-set", "libewe-shortcut-clear", "libewe-shortcut-reset",
+            "libewe-close",
+            "libewe-copy",
+            "libewe-clear",
+            "libewe-cancel",
+            "libewe-remove",
+            "libewe-dismiss",
+            "libewe-optional",
+            "libewe-decrease",
+            "libewe-increase",
+            "libewe-decrease-named",
+            "libewe-increase-named",
+            "libewe-custom-color",
+            "libewe-choose-file",
+            "libewe-more-options",
+            "libewe-back",
+            "libewe-shortcut-press",
+            "libewe-shortcut-not-set",
+            "libewe-shortcut-clear",
+            "libewe-shortcut-reset",
             "libewe-shortcut-conflict",
         ];
         let en = message_ids(EN);
@@ -123,7 +138,10 @@ mod tests {
             en.get_args("libewe-more-options", &Args::new().with("action", "install")).as_deref(),
             Some("More install options")
         );
-        assert_eq!(en.get_args("libewe-decrease-named", &Args::new().with("name", "gaps")).as_deref(), Some("Decrease gaps"));
+        assert_eq!(
+            en.get_args("libewe-decrease-named", &Args::new().with("name", "gaps")).as_deref(),
+            Some("Decrease gaps")
+        );
     }
 
     #[test]

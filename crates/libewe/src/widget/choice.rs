@@ -32,10 +32,10 @@ use iced::{Event, Length, Point, Rectangle, Size, touch, window};
 
 use super::field::{FieldProps, field_props};
 use super::marks::{Mark, draw_mark};
+use crate::Element;
 use crate::focus::{self, Axis, Ring};
 use crate::theme::{self, Text as TextClass, Theme, bg, color, outline, rounded};
 use crate::typography::{Type, styled};
-use crate::Element;
 
 type Renderer = iced::Renderer;
 
@@ -115,7 +115,8 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Choice<'a, Me
     fn layout(&mut self, tree: &mut Tree, renderer: &Renderer, limits: &layout::Limits) -> layout::Node {
         let t = theme::tokens();
         let lead = t.size.icon_md + t.size.space_s;
-        let inner = layout::Limits::new(Size::ZERO, Size::new((limits.max().width - lead).max(0.0), limits.max().height));
+        let inner =
+            layout::Limits::new(Size::ZERO, Size::new((limits.max().width - lead).max(0.0), limits.max().height));
         let content = self.content.as_widget_mut().layout(&mut tree.children[0], renderer, &inner);
         let cs = content.size();
         let size = limits.resolve(
@@ -146,7 +147,10 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Choice<'a, Me
                     (Some(m), true) => {
                         state.focused = true;
                         state.visible = false;
-                        if matches!(event, Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) | Event::Touch(_)) {
+                        if matches!(
+                            event,
+                            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) | Event::Touch(_)
+                        ) {
                             shell.publish(m.clone());
                             shell.capture_event();
                         }
@@ -161,7 +165,8 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Choice<'a, Me
             Event::Keyboard(keyboard::Event::KeyPressed { key, .. })
                 if state.focused
                     && !shell.is_event_captured()
-                    && (matches!(key, Key::Named(Named::Enter | Named::Space)) || matches!(key, Key::Character(c) if c == " ")) =>
+                    && (matches!(key, Key::Named(Named::Enter | Named::Space))
+                        || matches!(key, Key::Character(c) if c == " ")) =>
             {
                 if let Some(m) = &self.on_press {
                     shell.publish(m.clone());
@@ -194,7 +199,11 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Choice<'a, Me
         let indicator = self.indicator(b, t);
         let radius = self.radius(t);
         renderer.fill_quad(
-            renderer::Quad { bounds: indicator, border: outline(line, t.shape.border_1, radius), ..renderer::Quad::default() },
+            renderer::Quad {
+                bounds: indicator,
+                border: outline(line, t.shape.border_1, radius),
+                ..renderer::Quad::default()
+            },
             bg(fill),
         );
         if self.on {
@@ -206,7 +215,13 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Choice<'a, Me
                         Size::new(g, g),
                     );
                     // the card's fixed 2px stroke
-                    draw_mark(renderer, if mixed { Mark::Minus } else { Mark::Check }, at, t.shape.border_2, color(mark));
+                    draw_mark(
+                        renderer,
+                        if mixed { Mark::Minus } else { Mark::Check },
+                        at,
+                        t.shape.border_2,
+                        color(mark),
+                    );
                 }
                 Kind::Radio => {
                     let d = t.size.space_xs + t.size.space_xxs;
@@ -257,7 +272,8 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Choice<'a, Me
 fn texts<'a, Message: 'a>(label: String, description: Option<String>, disabled: bool) -> Element<'a, Message> {
     let mut col = column![];
     if !label.is_empty() {
-        col = col.push(styled(Type::Body, label).class(if disabled { TextClass::Disabled } else { TextClass::Primary }));
+        col =
+            col.push(styled(Type::Body, label).class(if disabled { TextClass::Disabled } else { TextClass::Primary }));
     }
     if let Some(d) = description {
         col = col.push(styled(Type::Caption, d).class(TextClass::Muted).wrapping(text::Wrapping::WordOrGlyph));
@@ -370,7 +386,15 @@ pub struct Radio<V, Message> {
 /// several in a `focus::group`, or use [`radio_group`], which does).
 pub fn radio<V: PartialEq, Message>(label: impl Into<String>, value: V, selected: Option<V>) -> Radio<V, Message> {
     let is = selected.as_ref() == Some(&value);
-    Radio { label: label.into(), description: None, value, selected: is, invalid: false, disabled: false, on_change: None }
+    Radio {
+        label: label.into(),
+        description: None,
+        value,
+        selected: is,
+        invalid: false,
+        disabled: false,
+        on_change: None,
+    }
 }
 
 impl<V: Clone, Message: Clone> Radio<V, Message> {
@@ -446,12 +470,7 @@ pub fn radio_group<'a, V, Message>(
     options: impl IntoIterator<Item = RadioOption<V>>,
     selected: Option<V>,
 ) -> RadioGroup<'a, V, Message> {
-    RadioGroup {
-        options: options.into_iter().collect(),
-        selected,
-        on_change: None,
-        props: FieldProps::default(),
-    }
+    RadioGroup { options: options.into_iter().collect(), selected, on_change: None, props: FieldProps::default() }
 }
 
 impl<'a, V: PartialEq + Clone, Message: Clone + 'a> RadioGroup<'a, V, Message> {
@@ -485,8 +504,9 @@ impl<'a, V: PartialEq + Clone, Message: Clone + 'a> From<RadioGroup<'a, V, Messa
             }
             col = col.push(r);
         }
-        let grouped =
-            focus::group(col).axis(Axis::Both).on_move_maybe(move |i| stops.get(i.min(stops.len().saturating_sub(1))).cloned());
+        let grouped = focus::group(col)
+            .axis(Axis::Both)
+            .on_move_maybe(move |i| stops.get(i.min(stops.len().saturating_sub(1))).cloned());
         g.props.field(grouped).width(Length::Shrink).into()
     }
 }

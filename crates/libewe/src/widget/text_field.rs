@@ -219,7 +219,8 @@ impl<'a, Message: Clone + 'a> From<TextField<'a, Message>> for Element<'a, Messa
         let mut button_at_end = false;
         // a hint shown always (the launcher's Esc) stands in for the clear button
         let always_hint = matches!(f.shortcut, Some((_, true)));
-        if let (Some(clear), false, false, false) = (f.clear, f.value.is_empty(), disabled || f.read_only, always_hint) {
+        if let (Some(clear), false, false, false) = (f.clear, f.value.is_empty(), disabled || f.read_only, always_hint)
+        {
             content = content.push(icon_button("x", crate::tr!("libewe-clear")).size(ControlSize::Sm).on_press(clear));
             button_at_end = true;
         }
@@ -229,8 +230,8 @@ impl<'a, Message: Clone + 'a> From<TextField<'a, Message>> for Element<'a, Messa
         }
 
         let invalid = f.props.shows_error();
-        let mut boxed = frame(content, f.size)
-            .look(Look { error: invalid, read_only: f.read_only, disabled, ..Look::default() });
+        let mut boxed =
+            frame(content, f.size).look(Look { error: invalid, read_only: f.read_only, disabled, ..Look::default() });
         if button_at_end {
             // `.ewe-input .ewe-iconbtn { margin-right: -space-xs }`
             boxed = boxed.padding(Padding {
@@ -268,7 +269,10 @@ struct InputLook {
 }
 
 impl InputLook {
-    fn apply<'a, M: Clone + 'a>(&self, input: text_input::TextInput<'a, M, crate::Theme>) -> text_input::TextInput<'a, M, crate::Theme> {
+    fn apply<'a, M: Clone + 'a>(
+        &self,
+        input: text_input::TextInput<'a, M, crate::Theme>,
+    ) -> text_input::TextInput<'a, M, crate::Theme> {
         let mut input = input
             .size(self.m.font_size)
             .line_height(Pixels(self.m.line_height))

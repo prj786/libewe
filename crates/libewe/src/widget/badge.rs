@@ -48,7 +48,14 @@ pub struct Badge<'a> {
 /// A status badge: one or two words ("Installed", "Update"), neutral and subtle
 /// until you set a tone.
 pub fn badge<'a>(label: impl Into<String>) -> Badge<'a> {
-    Badge { content: Content::Label(label.into()), tone: Tone::Neutral, solid: false, icon: None, max: DEFAULT_MAX, ring: false }
+    Badge {
+        content: Content::Label(label.into()),
+        tone: Tone::Neutral,
+        solid: false,
+        icon: None,
+        max: DEFAULT_MAX,
+        ring: false,
+    }
 }
 
 /// A count badge: at least as wide as tall, so one digit is a circle; above
@@ -145,10 +152,7 @@ impl<'a, Message: 'a> From<Badge<'a>> for Element<'a, Message> {
                 .into()
         };
         if b.ring {
-            container(inner)
-                .padding(sh.border_2)
-                .class(Container::fill_rounded(t.color.surface_base, sh.full))
-                .into()
+            container(inner).padding(sh.border_2).class(Container::fill_rounded(t.color.surface_base, sh.full)).into()
         } else {
             inner
         }

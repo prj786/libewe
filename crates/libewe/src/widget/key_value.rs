@@ -15,12 +15,12 @@
 use iced::widget::{Column, Row, container, row, rule, space, text};
 use iced::{Alignment, Length, Padding};
 
+use crate::Element;
 use crate::theme::{self, Divider, Text as TextClass};
 use crate::typography::{Type, apply};
 use crate::widget::badge::Badge;
 use crate::widget::button::{ControlSize, icon_button};
 use crate::widget::tooltip::tooltip;
-use crate::Element;
 
 /// Shorten a long value in the middle, keeping `keep` characters at each end:
 /// `4f2a…9c1e`. Values that are short enough come back unchanged.
@@ -76,7 +76,9 @@ impl<'a, Message: Clone + 'a> KeyValueItem<'a, Message> {
 
 /// The list: a label column as wide as its longest label, 16px, the values.
 /// Rows sit 4px from 1px `border-subtle` dividers; the last row has none.
-pub fn key_value<'a, Message: Clone + 'a>(items: impl IntoIterator<Item = KeyValueItem<'a, Message>>) -> Element<'a, Message> {
+pub fn key_value<'a, Message: Clone + 'a>(
+    items: impl IntoIterator<Item = KeyValueItem<'a, Message>>,
+) -> Element<'a, Message> {
     let t = theme::tokens();
     let s = &t.size;
     let bw = t.shape.border_1;
@@ -112,11 +114,8 @@ pub fn key_value<'a, Message: Clone + 'a>(items: impl IntoIterator<Item = KeyVal
         } else {
             apply(text(shown.clone()), Type::Body).class(TextClass::Primary)
         };
-        let value: Element<'a, Message> = if shown != item.value {
-            tooltip(value_text, item.value.clone()).into()
-        } else {
-            value_text.into()
-        };
+        let value: Element<'a, Message> =
+            if shown != item.value { tooltip(value_text, item.value.clone()).into() } else { value_text.into() };
         let mut v = Row::new().spacing(s.space_xs).align_y(Alignment::Center).width(Length::Fill);
         v = v.push(value);
         if let Some(b) = item.badge {

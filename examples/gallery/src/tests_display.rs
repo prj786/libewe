@@ -2,13 +2,13 @@
 //! `iced_test`: each view sits in a `focus::scope` (what the runtime adds) and
 //! the messages that come out say what was activated.
 
+use ewe::Element;
 use ewe::iced::keyboard::Key;
 use ewe::iced::keyboard::key::Named;
 use ewe::iced::{Settings, Size};
 use ewe::widget::{
     accordion, accordion_item, card, column, link, tab, table, table_column, table_row, tabs, tag, text,
 };
-use ewe::Element;
 use iced_test::Simulator;
 
 #[derive(Debug, Clone, PartialEq)]

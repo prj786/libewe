@@ -3,7 +3,7 @@
 //! shell's own picker on an overlay layer, above every window (decision 73,
 //! RFC-011); the GTK dialog is only the portal's fallback.
 //!
-//! ```ignore
+//! ```text
 //! use ewe::dialog::{self, FileFilter, OpenRequest};
 //! // in update():
 //! Message::Import => dialog::open_file(

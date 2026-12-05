@@ -137,7 +137,14 @@ pub struct Focusable<'a, Message> {
 /// Make `content` focusable. Without [`Focusable::on_activate`] it is disabled:
 /// skipped by Tab and never drawn with a ring.
 pub fn focusable<'a, Message>(content: impl Into<Element<'a, Message>>) -> Focusable<'a, Message> {
-    Focusable { content: content.into(), on_activate: None, ring: Ring::Outside, radius: None, id: None, autofocus: false }
+    Focusable {
+        content: content.into(),
+        on_activate: None,
+        ring: Ring::Outside,
+        radius: None,
+        id: None,
+        autofocus: false,
+    }
 }
 
 impl<'a, Message: Clone + 'a> Focusable<'a, Message> {

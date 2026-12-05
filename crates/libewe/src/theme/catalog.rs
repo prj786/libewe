@@ -7,8 +7,8 @@
 
 use iced::widget::overlay::menu;
 use iced::widget::{
-    button, checkbox, container, markdown, pane_grid, pick_list, progress_bar, qr_code, radio,
-    rule, scrollable, slider, svg, table, text, text_editor, text_input, toggler,
+    button, checkbox, container, markdown, pane_grid, pick_list, progress_bar, qr_code, radio, rule, scrollable,
+    slider, svg, table, text, text_editor, text_input, toggler,
 };
 use iced::{Background, Border, Color, Padding, Shadow, border};
 
@@ -56,37 +56,70 @@ pub enum Button<'a> {
     /// Destructive actions that were confirmed first (`danger` fill).
     Danger,
     /// Icon button. `selected` is the toggle-on state; `round` is the media variant.
-    Icon { variant: IconVariant, round: bool, selected: bool },
+    Icon {
+        variant: IconVariant,
+        round: bool,
+        selected: bool,
+    },
     /// A side navigation item.
-    Nav { selected: bool },
+    Nav {
+        selected: bool,
+    },
     /// An interactive list row.
-    Row { selected: bool },
+    Row {
+        selected: bool,
+    },
     /// A menu item.
-    MenuItem { danger: bool },
+    MenuItem {
+        danger: bool,
+    },
     /// One segment of a segmented control (`accent` = the accent variant).
-    Segment { selected: bool, accent: bool },
+    Segment {
+        selected: bool,
+        accent: bool,
+    },
     /// A tab label (the underline is drawn by the Tabs widget).
-    Tab { selected: bool },
+    Tab {
+        selected: bool,
+    },
     /// An interactive card (`selected`: `accent-subtle` with an `accent-text` outline).
-    Card { selected: bool },
+    Card {
+        selected: bool,
+    },
     /// A text link (`quiet` = secondary text, underlined by the widget).
-    Link { quiet: bool },
+    Link {
+        quiet: bool,
+    },
     /// A tag chip (`selected` = filter on). A tag with nothing to press (a
     /// chosen value) still looks at rest; only `disabled` draws it disabled.
-    Tag { selected: bool, disabled: bool },
+    Tag {
+        selected: bool,
+        disabled: bool,
+    },
     /// The 18px round `x` that removes a tag (also inside an input).
-    TagRemove { selected: bool },
+    TagRemove {
+        selected: bool,
+    },
     /// A breadcrumb item: `text-secondary`, `surface-hover` on hover.
     Crumb,
     /// An accordion trigger: `surface-hover` / `surface-pressed`, its corners
     /// following the card's (`first`: top; `last`: bottom, while closed).
-    AccordionTrigger { first: bool, last: bool },
+    AccordionTrigger {
+        first: bool,
+        last: bool,
+    },
     /// A sortable table header: `text-muted`, `text-primary` when hovered or sorted.
-    TableHeader { sorted: bool },
+    TableHeader {
+        sorted: bool,
+    },
     /// A table row: `accent-subtle` when selected, `surface-hover` and
     /// `surface-pressed` when `clickable`; the `last` row rounds its bottom
     /// corners into the card's.
-    TableRow { selected: bool, clickable: bool, last: bool },
+    TableRow {
+        selected: bool,
+        clickable: bool,
+        last: bool,
+    },
     /// No chrome at all: for custom content that only needs a click.
     Plain,
     Custom(StyleFn<'a, button::Style, button::Status>),
@@ -121,8 +154,7 @@ impl button::Catalog for Theme {
             shadow: Shadow::default(),
             snap: true,
         };
-        let disabled_filled =
-            |radius| base(Some(c.surface_raised), Some(c.border_subtle), c.text_disabled, radius);
+        let disabled_filled = |radius| base(Some(c.surface_raised), Some(c.border_subtle), c.text_disabled, radius);
         match class {
             Button::Primary => match status {
                 Disabled => disabled_filled(s.primary),
@@ -362,7 +394,10 @@ pub enum Container<'a> {
     Card,
     /// A card's surface in a state: `selected` (`accent-subtle`, `accent-text`
     /// outline) or `disabled` (`text-disabled`).
-    CardState { selected: bool, disabled: bool },
+    CardState {
+        selected: bool,
+        disabled: bool,
+    },
     /// A table's header band: `surface-base`, its top corners following the card's.
     TableHead,
     /// A sunken well (code, previews).
@@ -382,11 +417,16 @@ pub enum Container<'a> {
     /// An inline alert in a tone (neutral = raised with a subtle outline).
     Alert(Tone),
     /// A badge: subtle wash, or solid when `solid`.
-    Badge { tone: Tone, solid: bool },
+    Badge {
+        tone: Tone,
+        solid: bool,
+    },
     /// A keyboard key cap.
     Kbd,
     /// An icon tile (list row lead, card icon): `surface-hover` or the accent wash.
-    Tile { accent: bool },
+    Tile {
+        accent: bool,
+    },
     /// A round icon disc (empty state, dialog icon) in a tone.
     Disc(Tone),
     /// A header bar (app variant): `surface-base`; the line below is a divider.
@@ -395,7 +435,10 @@ pub enum Container<'a> {
     Track,
     /// A solid fill in one colour, no outline, rounded by `radius` (lines,
     /// bars, indicators, dots, swatches). Build with [`Container::fill`].
-    Fill { color: Rgba, radius: border::Radius },
+    Fill {
+        color: Rgba,
+        radius: border::Radius,
+    },
     Custom(Box<dyn Fn(&Theme) -> container::Style + 'a>),
 }
 
@@ -479,7 +522,8 @@ impl container::Catalog for Theme {
             Container::Header => surf(c.surface_base, None, 0.0, none),
             Container::Track => surf(c.surface_hover, None, s.full, none),
             Container::CardState { selected, disabled } => {
-                let (fill, line) = if *selected { (c.accent_subtle, c.accent_text) } else { (c.surface_raised, c.border_subtle) };
+                let (fill, line) =
+                    if *selected { (c.accent_subtle, c.accent_text) } else { (c.surface_raised, c.border_subtle) };
                 container::Style {
                     background: Some(bg(fill)),
                     border: outline(line, bw, s.rounded),
@@ -862,12 +906,12 @@ impl scrollable::Catalog for Theme {
         // `.ewe-scrollbar__thumb`: border-strong at 60 %; full strength while used.
         let (v_on, h_on) = match status {
             scrollable::Status::Active { .. } => (false, false),
-            scrollable::Status::Hovered {
-                is_vertical_scrollbar_hovered, is_horizontal_scrollbar_hovered, ..
-            } => (is_vertical_scrollbar_hovered, is_horizontal_scrollbar_hovered),
-            scrollable::Status::Dragged {
-                is_vertical_scrollbar_dragged, is_horizontal_scrollbar_dragged, ..
-            } => (is_vertical_scrollbar_dragged, is_horizontal_scrollbar_dragged),
+            scrollable::Status::Hovered { is_vertical_scrollbar_hovered, is_horizontal_scrollbar_hovered, .. } => {
+                (is_vertical_scrollbar_hovered, is_horizontal_scrollbar_hovered)
+            }
+            scrollable::Status::Dragged { is_vertical_scrollbar_dragged, is_horizontal_scrollbar_dragged, .. } => {
+                (is_vertical_scrollbar_dragged, is_horizontal_scrollbar_dragged)
+            }
         };
         let thumb = |on: bool| if on { c.border_strong } else { c.border_strong.with_alpha(c.border_strong.a * 0.6) };
         let rail = |on: bool| scrollable::Rail {

@@ -20,9 +20,9 @@ what is specific to this repo.
 
 ## The design system is the spec
 
-The source of truth for every look is ewe's design system v3. A current copy:
-`/home/scubba/Projects/ewe/.wt/ewe-libewe/design/system/` (an `origin/main`
-worktree of `prj786/ewe`; the main `ewe/` checkout may lag).
+The source of truth for every look is ewe's design system v3, in the ewe
+repository (`github.com/prj786/ewe`, `design/system/`). Check ewe out beside
+this repository (`../ewe`) and keep it on `origin/main`.
 
 - `components/<Name>/README.md` — anatomy, sizes, states, behaviour, "What a build provides".
 - `components/bundle.css` — the `ewe-*` rules: exact values, all in tokens.

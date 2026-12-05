@@ -2,7 +2,7 @@
 //! (`AppShell`, `SideNav`, `HeaderBar` cards) — the window layout ewe Settings,
 //! Komble and ewe Sync share.
 //!
-//! ```ignore
+//! ```text
 //! app_shell(
 //!     side_nav(&GROUPS, self.section)
 //!         .on_select(Message::Navigate)
@@ -30,8 +30,8 @@ use crate::icon::icon;
 use crate::theme::{self, Button as BtnClass, Container, Svg, Text as TextClass};
 use crate::typography::{Type, apply};
 use crate::widget::button::{ControlSize, icon_button};
-use crate::widget::tooltip::tooltip;
 use crate::widget::ellipsis::ellipsis;
+use crate::widget::tooltip::tooltip;
 use crate::{Element, font};
 
 /// Below this window width the rail collapses to icons (AppShell, SideNav).
@@ -182,15 +182,7 @@ pub struct SideNav<'a, Id, Message> {
 /// The side navigation for `groups`, with `value` selected. Without
 /// [`SideNav::on_select`] the items are disabled.
 pub fn side_nav<'a, Id, Message>(groups: &'a [NavGroup<Id>], value: Id) -> SideNav<'a, Id, Message> {
-    SideNav {
-        groups,
-        value,
-        on_select: None,
-        brand: None,
-        version: None,
-        footer: Vec::new(),
-        compact: false,
-    }
+    SideNav { groups, value, on_select: None, brand: None, version: None, footer: Vec::new(), compact: false }
 }
 
 impl<'a, Id: Clone + PartialEq + 'a, Message: Clone + 'a> SideNav<'a, Id, Message> {
@@ -296,7 +288,8 @@ impl<'a, Id: Clone + PartialEq + 'a, Message: Clone + 'a> From<SideNav<'a, Id, M
                     .class(BtnClass::Nav { selected })
                     .on_press_maybe(msg.clone());
                 let b = focusable(b).on_activate_maybe(msg).ring(Ring::Inside).radius(t.shape.secondary);
-                let item_el: Element<'a, Message> = if nav.compact { tooltip(b, item.label.clone()).into() } else { b.into() };
+                let item_el: Element<'a, Message> =
+                    if nav.compact { tooltip(b, item.label.clone()).into() } else { b.into() };
                 g = g.push(item_el);
             }
             groups = groups.push(g);
@@ -405,7 +398,8 @@ impl<'a, Message: Clone + 'a> From<HeaderBar<'a, Message>> for Element<'a, Messa
         }
         let mut line = row![].spacing(s.space_s).align_y(if page { Alignment::End } else { Alignment::Center });
         if let Some(m) = h.on_back {
-            line = line.push(icon_button("arrow-left", crate::i18n::tr("libewe-back")).size(ControlSize::Md).on_press(m));
+            line =
+                line.push(icon_button("arrow-left", crate::i18n::tr("libewe-back")).size(ControlSize::Md).on_press(m));
         }
         line = line.push(titles);
         if !h.actions.is_empty() {

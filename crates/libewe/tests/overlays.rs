@@ -6,7 +6,7 @@ use std::borrow::Cow;
 use std::sync::Once;
 
 use ewe::iced::{Event, Point, Settings, Size, keyboard, mouse};
-use ewe::widget::{button, column, menu, menu_button, menu_item, context_menu, container, text, Menu};
+use ewe::widget::{Menu, button, column, container, context_menu, menu, menu_button, menu_item, text};
 use ewe::{Element, Renderer, Theme};
 use iced_test::Simulator;
 
@@ -36,9 +36,11 @@ fn sim<'a>(el: impl Into<Element<'a, Msg>>) -> Simulator<'a, Msg, Theme, Rendere
 fn file_menu() -> Menu<'static, Msg> {
     menu()
         .item(menu_item("Open").icon("folder-open").shortcut(["Enter"]).on_press(Msg::Open))
-        .item(menu_item("Open with").icon("app-window").submenu(
-            menu().item(menu_item("Text editor").on_press(Msg::Editor)),
-        ))
+        .item(
+            menu_item("Open with")
+                .icon("app-window")
+                .submenu(menu().item(menu_item("Text editor").on_press(Msg::Editor))),
+        )
         .item(menu_item("Copy path").icon("copy").shortcut(["Ctrl", "C"]).on_press(Msg::Copy))
         .divider()
         .item(menu_item("Compress").icon("archive").disabled(true).on_press(Msg::Compress))
@@ -396,8 +398,8 @@ fn every_overlay_names_its_closing_the_same_way() {
 fn one_tooltip_takes_a_plain_label_or_a_rich_tip() {
     // iced draws a tooltip in an overlay that `find` cannot see: compare the
     // hovered frame with the same view without tooltips instead
-    use std::time::Duration;
     use ewe::widget::{tip, tooltip};
+    use std::time::Duration;
     let dir = std::env::temp_dir().join(format!("libewe-tooltip-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let theme = Theme::ewe_dark();

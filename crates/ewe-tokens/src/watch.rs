@@ -57,8 +57,7 @@ where
         if matches!(event.kind, notify::EventKind::Access(_)) {
             return;
         }
-        let ours = event.paths.is_empty()
-            || event.paths.iter().any(|p| p.file_name() == Some(file_name.as_os_str()));
+        let ours = event.paths.is_empty() || event.paths.iter().any(|p| p.file_name() == Some(file_name.as_os_str()));
         if ours {
             let _ = tx.send(());
         }
@@ -67,24 +66,26 @@ where
     watcher.watch(&dir, RecursiveMode::NonRecursive).ok()?;
     std::thread::Builder::new()
         .name("ewe-tokens-watch".into())
-        .spawn(move || loop {
-            if rx.recv().is_err() {
-                return;
-            }
+        .spawn(move || {
             loop {
+                if rx.recv().is_err() {
+                    return;
+                }
+                loop {
+                    if stop_rx.try_recv().is_ok() {
+                        return;
+                    }
+                    match rx.recv_timeout(SETTLE) {
+                        Ok(()) => continue,
+                        Err(mpsc::RecvTimeoutError::Timeout) => break,
+                        Err(mpsc::RecvTimeoutError::Disconnected) => return,
+                    }
+                }
                 if stop_rx.try_recv().is_ok() {
                     return;
                 }
-                match rx.recv_timeout(SETTLE) {
-                    Ok(()) => continue,
-                    Err(mpsc::RecvTimeoutError::Timeout) => break,
-                    Err(mpsc::RecvTimeoutError::Disconnected) => return,
-                }
+                on_change(Tokens::read(&path));
             }
-            if stop_rx.try_recv().is_ok() {
-                return;
-            }
-            on_change(Tokens::read(&path));
         })
         .ok()?;
     Some(Watch { _watcher: watcher, stop: stop_tx })

@@ -1,6 +1,6 @@
-//! Popover (`Popover` card). The Tooltip is [`crate::widget::tooltip`].
+//! Popover (`Popover` card). The Tooltip is [`tooltip`](fn@crate::widget::tooltip).
 //!
-//! ```ignore
+//! ```text
 //! use ewe::widget::{button, popover, with_popover, popover_button};
 //! // the app decides when it is open
 //! with_popover(

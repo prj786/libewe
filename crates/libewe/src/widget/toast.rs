@@ -37,11 +37,11 @@ use iced::widget::{button as iced_button, column, container, mouse_area, rich_te
 use iced::{Alignment, Length, Padding, Pixels, Point, Shadow, Size, Subscription};
 
 use crate::focus::{Ring, focusable};
+use crate::icon::IconSize;
 use crate::icon::icon;
 use crate::motion;
 use crate::theme::{self, Button as BtnClass, Container, Rgba, Text as TextClass, Theme, Tone};
 use crate::widget::ellipsis::ellipsis;
-use crate::icon::IconSize;
 use crate::widget::spinner::{SpinnerTone, spinner};
 use crate::{Element, font};
 
@@ -216,7 +216,9 @@ impl<Message: Clone> Toast<Message> {
             r = r.push(focusable(b).on_activate(m).ring(Ring::Inside).radius(sh.primary));
         }
         if let Some(m) = on_close.filter(|_| self.shows_close_button()) {
-            r = r.push(container(space().width(sh.border_1).height(s.icon_md)).class(Container::fill(fade(c.border_subtle))));
+            r = r.push(
+                container(space().width(sh.border_1).height(s.icon_md)).class(Container::fill(fade(c.border_subtle))),
+            );
             let x = iced_button(container(icon("x").px(s.icon_sm)).center(Length::Fill))
                 .padding(0)
                 .width(s.control_sm)
@@ -304,11 +306,7 @@ fn message<'a, Message: 'a>(m: &str, color: Rgba) -> Element<'a, Message> {
             span(part.to_string()).font(font::sans(weight)).color(theme::color(color))
         })
         .collect();
-    rich_text(spans)
-        .size(s.font_md)
-        .line_height(Pixels(s.line_md))
-        .wrapping(text::Wrapping::None)
-        .into()
+    rich_text(spans).size(s.font_md).line_height(Pixels(s.line_md)).wrapping(text::Wrapping::None).into()
 }
 
 impl<'a, Message: Clone + 'a> From<Toast<Message>> for Element<'a, Message> {
@@ -582,7 +580,9 @@ impl<Message: Clone> Toasts<Message> {
             let card = l.toast.card(alpha, line, action, close);
             let slot = container(card).padding(Padding { top: dy, bottom: offset - dy, left: 0.0, right: 0.0 });
             col = col.push(
-                mouse_area(slot).on_enter(on_event(ToastEvent::Hover(l.id, true))).on_exit(on_event(ToastEvent::Hover(l.id, false))),
+                mouse_area(slot)
+                    .on_enter(on_event(ToastEvent::Hover(l.id, true)))
+                    .on_exit(on_event(ToastEvent::Hover(l.id, false))),
             );
         }
         col.into()

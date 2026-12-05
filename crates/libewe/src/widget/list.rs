@@ -197,14 +197,12 @@ impl<'a, Message: Clone + 'a> From<ListRow<'a, Message>> for Element<'a, Message
             Lead::Icon(n) => {
                 icon(n).class(muted(if r.selected { TextClass::Accent } else { TextClass::Secondary })).into()
             }
-            Lead::Tile(n) => container(icon(n).class(muted(if r.selected {
-                TextClass::Accent
-            } else {
-                TextClass::Primary
-            })))
-            .center(s.control_lg)
-            .class(Container::Tile { accent: r.selected })
-            .into(),
+            Lead::Tile(n) => {
+                container(icon(n).class(muted(if r.selected { TextClass::Accent } else { TextClass::Primary })))
+                    .center(s.control_lg)
+                    .class(Container::Tile { accent: r.selected })
+                    .into()
+            }
             Lead::Element(e) => e,
         });
         let title_style = if r.active { Type::BodyStrong } else { Type::Body };

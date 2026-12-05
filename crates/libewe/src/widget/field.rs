@@ -62,7 +62,11 @@ impl FieldProps {
 
     /// `control` inside the field anatomy, `width` wide — or `control` as it
     /// is when there is nothing to draw around it.
-    pub fn wrap<'a, Message: 'a>(self, control: impl Into<Element<'a, Message>>, width: Length) -> Element<'a, Message> {
+    pub fn wrap<'a, Message: 'a>(
+        self,
+        control: impl Into<Element<'a, Message>>,
+        width: Length,
+    ) -> Element<'a, Message> {
         if self.is_empty() { control.into() } else { self.field(control).width(width).into() }
     }
 }
@@ -151,7 +155,10 @@ pub fn helper_line<'a, Message: 'a>(message: impl Into<String>, error: bool) -> 
     let class = if error { TextClass::Tone(Tone::Danger) } else { TextClass::Muted };
     let words = styled(Type::Caption, message.into()).class(class).width(Length::Fill);
     if error {
-        row![icon("circle-alert").px(s.line_xs).class(class), words].spacing(s.space_xs).align_y(Alignment::Start).into()
+        row![icon("circle-alert").px(s.line_xs).class(class), words]
+            .spacing(s.space_xs)
+            .align_y(Alignment::Start)
+            .into()
     } else {
         words.into()
     }

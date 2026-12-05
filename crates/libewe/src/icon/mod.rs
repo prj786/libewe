@@ -67,9 +67,7 @@ pub fn names() -> impl Iterator<Item = &'static str> {
 /// even where the bundled font still uses the old one (`circle-check` →
 /// `check-circle`).
 pub fn codepoint(name: &str) -> Option<char> {
-    let find = |name: &str| {
-        lucide::TABLE.binary_search_by(|(n, _)| (*n).cmp(name)).ok().map(|i| lucide::TABLE[i].1)
-    };
+    let find = |name: &str| lucide::TABLE.binary_search_by(|(n, _)| (*n).cmp(name)).ok().map(|i| lucide::TABLE[i].1);
     find(name).or_else(|| {
         let i = lucide::ALIASES.binary_search_by(|(n, _)| (*n).cmp(name)).ok()?;
         find(lucide::ALIASES[i].1)
@@ -184,11 +182,40 @@ mod tests {
     fn the_design_system_icons_exist() {
         // design/system/assets/Icons/*.svg — every one is in the font
         for n in [
-            "battery-charging", "battery-full", "bell", "bluetooth", "calendar", "check",
-            "chevron-down", "chevron-right", "circle-check", "circle-x", "download", "folder",
-            "info", "lock", "mic", "minus", "monitor", "moon", "package", "pause", "play", "plus",
-            "power", "search", "settings", "sun", "terminal", "triangle-alert", "user", "volume-2",
-            "volume-x", "wifi-off", "wifi", "x",
+            "battery-charging",
+            "battery-full",
+            "bell",
+            "bluetooth",
+            "calendar",
+            "check",
+            "chevron-down",
+            "chevron-right",
+            "circle-check",
+            "circle-x",
+            "download",
+            "folder",
+            "info",
+            "lock",
+            "mic",
+            "minus",
+            "monitor",
+            "moon",
+            "package",
+            "pause",
+            "play",
+            "plus",
+            "power",
+            "search",
+            "settings",
+            "sun",
+            "terminal",
+            "triangle-alert",
+            "user",
+            "volume-2",
+            "volume-x",
+            "wifi-off",
+            "wifi",
+            "x",
         ] {
             assert!(exists(n), "{n}");
         }

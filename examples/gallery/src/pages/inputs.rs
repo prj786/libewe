@@ -2,12 +2,10 @@
 //! checkbox, radio, switch, slider, progress, divider.
 
 use ewe::app::Core;
+use ewe::iced::widget::{checkbox, radio, slider};
 use ewe::prelude::*;
 use ewe::theme::{Container, Progress, TextField};
-use ewe::iced::widget::{checkbox, radio, slider};
-use ewe::widget::{
-    column, container, page, pick_list, progress_bar, row, rule, section_header, text_input, toggler,
-};
+use ewe::widget::{column, container, page, pick_list, progress_bar, row, rule, section_header, text_input, toggler};
 
 use crate::{Gallery, Message};
 
@@ -18,7 +16,13 @@ fn card<'a>(content: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
     container(content).padding(t.size.space_md).width(Length::Fill).class(Container::Card).into()
 }
 
-fn field<'a>(g: &'a Gallery, key: &'static str, placeholder: &'a str, class: TextField, enabled: bool) -> Element<'a, Message> {
+fn field<'a>(
+    g: &'a Gallery,
+    key: &'static str,
+    placeholder: &'a str,
+    class: TextField,
+    enabled: bool,
+) -> Element<'a, Message> {
     let t = ewe::theme::tokens();
     let s = &t.size;
     let mut input = text_input(placeholder, g.text(key))
@@ -56,17 +60,37 @@ pub fn view<'a>(g: &'a Gallery, _core: &'a Core) -> Element<'a, Message> {
         .width(s.control_2xl * 4.0);
 
     let choices = column![
-        checkbox(g.toggle("check-a")).label("Show hidden files").size(s.icon_md).text_size(s.font_md).on_toggle(|v| Message::Toggle("check-a", v)),
-        checkbox(g.toggle("check-b")).label("Sort folders first").size(s.icon_md).text_size(s.font_md).on_toggle(|v| Message::Toggle("check-b", v)),
+        checkbox(g.toggle("check-a"))
+            .label("Show hidden files")
+            .size(s.icon_md)
+            .text_size(s.font_md)
+            .on_toggle(|v| Message::Toggle("check-a", v)),
+        checkbox(g.toggle("check-b"))
+            .label("Sort folders first")
+            .size(s.icon_md)
+            .text_size(s.font_md)
+            .on_toggle(|v| Message::Toggle("check-b", v)),
         checkbox(false).label("Disabled option").size(s.icon_md).text_size(s.font_md),
         rule::horizontal(t.shape.border_1),
-        radio("Light", 0u8, Some(if g.toggle("radio") { 1 } else { 0 }), |v| Message::Toggle("radio", v == 1)).size(s.icon_md).text_size(s.font_md),
-        radio("Dark", 1u8, Some(if g.toggle("radio") { 1 } else { 0 }), |v| Message::Toggle("radio", v == 1)).size(s.icon_md).text_size(s.font_md),
+        radio("Light", 0u8, Some(if g.toggle("radio") { 1 } else { 0 }), |v| Message::Toggle("radio", v == 1))
+            .size(s.icon_md)
+            .text_size(s.font_md),
+        radio("Dark", 1u8, Some(if g.toggle("radio") { 1 } else { 0 }), |v| Message::Toggle("radio", v == 1))
+            .size(s.icon_md)
+            .text_size(s.font_md),
         rule::horizontal(t.shape.border_1),
-        row![toggler(g.toggle("switch-a")).size(s.line_md).on_toggle(|v| Message::Toggle("switch-a", v)), body("Switch on")]
-            .spacing(s.space_s).align_y(Alignment::Center),
-        row![toggler(g.toggle("switch-b")).size(s.line_md).on_toggle(|v| Message::Toggle("switch-b", v)), body("Switch off")]
-            .spacing(s.space_s).align_y(Alignment::Center),
+        row![
+            toggler(g.toggle("switch-a")).size(s.line_md).on_toggle(|v| Message::Toggle("switch-a", v)),
+            body("Switch on")
+        ]
+        .spacing(s.space_s)
+        .align_y(Alignment::Center),
+        row![
+            toggler(g.toggle("switch-b")).size(s.line_md).on_toggle(|v| Message::Toggle("switch-b", v)),
+            body("Switch off")
+        ]
+        .spacing(s.space_s)
+        .align_y(Alignment::Center),
         row![toggler(true).size(s.line_md), body("Disabled")].spacing(s.space_s).align_y(Alignment::Center),
     ]
     .spacing(s.space_s);

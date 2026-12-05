@@ -30,7 +30,9 @@ use super::button::ControlSize;
 use super::field::{FieldProps, field_props};
 use super::input::{Look, frame};
 use crate::icon::{codepoint, icon};
-use crate::theme::{self, Button as BtnClass, Container, Text as TextClass, TextField as InputClass, Theme, color, outline};
+use crate::theme::{
+    self, Button as BtnClass, Container, Text as TextClass, TextField as InputClass, Theme, color, outline,
+};
 use crate::typography::{Type, styled};
 use crate::{Element, font};
 
@@ -336,9 +338,12 @@ fn input_tag<'a, Message: Clone + 'a>(label: String, on_remove: Message) -> Elem
         .on_press(on_remove)
         .class(BtnClass::TagRemove { selected: false });
     container(
-        row![styled(Type::Caption, label).font(font::sans(iced::font::Weight::Medium)).wrapping(text::Wrapping::None), remove]
-            .spacing(s.space_xxs)
-            .align_y(Alignment::Center),
+        row![
+            styled(Type::Caption, label).font(font::sans(iced::font::Weight::Medium)).wrapping(text::Wrapping::None),
+            remove
+        ]
+        .spacing(s.space_xxs)
+        .align_y(Alignment::Center),
     )
     .padding(Padding { top: 0.0, bottom: 0.0, left: s.space_xs, right: s.space_xxs })
     .height(h)
@@ -413,10 +418,7 @@ where
                     r = r.push(input_tag(v, on_remove(i)));
                 }
                 r = r.push(
-                    inner
-                        .padding(Padding::from([0.0, s.space_xxs]))
-                        .input_class(InputClass::Bare)
-                        .width(Length::Fill),
+                    inner.padding(Padding::from([0.0, s.space_xxs])).input_class(InputClass::Bare).width(Length::Fill),
                 );
                 frame(r, cb.size)
                     .grow(true)

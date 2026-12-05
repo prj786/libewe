@@ -14,8 +14,8 @@ use iced::{Alignment, Padding, Pixels};
 
 use crate::focus::{Ring, focusable};
 use crate::icon::icon;
-use crate::widget::ellipsis::ellipsis;
 use crate::theme::{self, Button as BtnClass, Text as TextClass};
+use crate::widget::ellipsis::ellipsis;
 use crate::{Element, font};
 
 /// A breadcrumb. Build with [`breadcrumb`].
@@ -42,14 +42,15 @@ impl<'a, Message: Clone + 'a> From<Breadcrumb<Message>> for Element<'a, Message>
         let t = theme::tokens();
         let s = &t.size;
         // items truncate with "…" when the path runs out of room
-        let label = |l: String, weight| ellipsis(l).size(s.font_s).line_height(Pixels(s.line_s)).font(font::sans(weight));
+        let label =
+            |l: String, weight| ellipsis(l).size(s.font_s).line_height(Pixels(s.line_s)).font(font::sans(weight));
         let pad = Padding::from([s.space_xxs, s.space_xs]);
         let mut r = Row::new().spacing(s.space_xxs).align_y(Alignment::Center);
         for (l, m) in b.items {
             let item = iced_button(label(l, iced::font::Weight::Normal))
-                    .padding(pad)
-                    .on_press_maybe(m.clone())
-                    .class(BtnClass::Crumb);
+                .padding(pad)
+                .on_press_maybe(m.clone())
+                .class(BtnClass::Crumb);
             r = r.push(focusable(item).on_activate_maybe(m).ring(Ring::Outside).radius(t.shape.slight));
             r = r.push(icon("chevron-right").px(s.icon_sm).class(TextClass::Muted));
         }

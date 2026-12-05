@@ -1,7 +1,7 @@
 //! Anchored overlays: the machinery under Menu buttons, Context menus,
 //! Popovers and the Date picker (`Menu` and `Popover` cards, "Behavior").
 //!
-//! An [`Anchored`] widget draws its *target* in place (a button, a field, any
+//! An `Anchored` widget draws its *target* in place (a button, a field, any
 //! content) and, while open, an overlay next to it. Overlays are real iced
 //! overlays: they are drawn above everything, escape scrollables and are not
 //! clipped by them, and get events first.
@@ -461,7 +461,9 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Anchored<'a, 
         let t = &tree.children[0];
         match &self.target {
             Target::Toggle(e) => e.as_widget().mouse_interaction(t, layout, cursor, viewport, renderer),
-            Target::Plain(e) | Target::Context(e) => e.as_widget().mouse_interaction(t, layout, cursor, viewport, renderer),
+            Target::Plain(e) | Target::Context(e) => {
+                e.as_widget().mouse_interaction(t, layout, cursor, viewport, renderer)
+            }
         }
     }
 
@@ -479,7 +481,9 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Anchored<'a, 
         let t = &tree.children[0];
         match &self.target {
             Target::Toggle(e) => e.as_widget().draw(t, renderer, theme, style, layout, cursor, viewport),
-            Target::Plain(e) | Target::Context(e) => e.as_widget().draw(t, renderer, theme, style, layout, cursor, viewport),
+            Target::Plain(e) | Target::Context(e) => {
+                e.as_widget().draw(t, renderer, theme, style, layout, cursor, viewport)
+            }
         }
         if let Some(radius) = self.ring_when_open
             && self.is_open(tree.state.downcast_ref::<State>())
@@ -621,7 +625,14 @@ impl<Message: Clone> Overlay<Message, Theme, Renderer> for PlainOverlay<'_, '_, 
         node
     }
 
-    fn draw(&self, renderer: &mut Renderer, theme: &Theme, style: &renderer::Style, layout: Layout<'_>, cursor: mouse::Cursor) {
+    fn draw(
+        &self,
+        renderer: &mut Renderer,
+        theme: &Theme,
+        style: &renderer::Style,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+    ) {
         let bounds = layout.bounds();
         self.content.as_widget().draw(self.tree, renderer, theme, style, layout, cursor, &bounds);
     }
@@ -661,7 +672,9 @@ impl<Message: Clone> Overlay<Message, Theme, Renderer> for PlainOverlay<'_, '_, 
         let mut messages = Vec::new();
         let published = {
             let mut local = Shell::new(&mut messages);
-            self.content.as_widget_mut().update(self.tree, event, layout, cursor, renderer, clipboard, &mut local, &bounds);
+            self.content
+                .as_widget_mut()
+                .update(self.tree, event, layout, cursor, renderer, clipboard, &mut local, &bounds);
             forward(&local, shell);
             !local.is_empty()
         };
@@ -706,7 +719,14 @@ impl<Message> Overlay<Message, Theme, Renderer> for UnitOverlay<'_> {
         self.inner.as_overlay_mut().layout(renderer, bounds)
     }
 
-    fn draw(&self, renderer: &mut Renderer, theme: &Theme, style: &renderer::Style, layout: Layout<'_>, cursor: mouse::Cursor) {
+    fn draw(
+        &self,
+        renderer: &mut Renderer,
+        theme: &Theme,
+        style: &renderer::Style,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+    ) {
         self.inner.as_overlay().draw(renderer, theme, style, layout, cursor);
     }
 

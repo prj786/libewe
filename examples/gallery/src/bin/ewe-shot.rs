@@ -191,10 +191,8 @@ fn run() -> serde_json::Value {
             }
             match sim.snapshot(&ewe::theme::current()).and_then(|s| s.matches_image(&stem)) {
                 Ok(_) => {
-                    let found = ["tiny-skia", "wgpu"]
-                        .iter()
-                        .map(|r| out.join(format!("{name}-{r}.png")))
-                        .find(|p| p.exists());
+                    let found =
+                        ["tiny-skia", "wgpu"].iter().map(|r| out.join(format!("{name}-{r}.png"))).find(|p| p.exists());
                     if let Some(p) = found {
                         written.push(p.display().to_string());
                     }

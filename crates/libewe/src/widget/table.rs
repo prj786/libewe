@@ -34,9 +34,9 @@ use iced::{Alignment, Length, Padding, Pixels};
 
 use crate::focus::{Ring, focusable};
 use crate::icon::{self, icon};
-use crate::widget::ellipsis::ellipsis;
 use crate::theme::{self, Button as BtnClass, Container, Divider, Text as TextClass, Theme, color};
 use crate::typography::Type;
+use crate::widget::ellipsis::ellipsis;
 use crate::{Element, font};
 
 /// Sort order.
@@ -192,8 +192,20 @@ pub struct Table<'a, Message> {
 }
 
 /// A table of `rows` under `columns`.
-pub fn table<'a, Message>(columns: Vec<TableColumn>, rows: impl IntoIterator<Item = TableRow<'a, Message>>) -> Table<'a, Message> {
-    Table { columns, rows: rows.into_iter().collect(), sort: None, on_sort: None, on_select: None, on_select_all: None, dense: false, width: Length::Fill }
+pub fn table<'a, Message>(
+    columns: Vec<TableColumn>,
+    rows: impl IntoIterator<Item = TableRow<'a, Message>>,
+) -> Table<'a, Message> {
+    Table {
+        columns,
+        rows: rows.into_iter().collect(),
+        sort: None,
+        on_sort: None,
+        on_select: None,
+        on_select_all: None,
+        dense: false,
+        width: Length::Fill,
+    }
 }
 
 impl<'a, Message: Clone + 'a> Table<'a, Message> {
@@ -310,7 +322,8 @@ impl<'a, Message: Clone + 'a> From<Table<'a, Message>> for Element<'a, Message> 
                     shaping: text::Shaping::Basic,
                 });
             }
-            head = head.push(check_box(focusable(b).on_activate(activate).ring(Ring::Outside).radius(t.shape.slight).into()));
+            head = head
+                .push(check_box(focusable(b).on_activate(activate).ring(Ring::Outside).radius(t.shape.slight).into()));
         }
         for col in &tb.columns {
             let sorted = tb.sort.as_ref().filter(|(k, _)| *k == col.key).map(|(_, o)| *o);
@@ -324,21 +337,26 @@ impl<'a, Message: Clone + 'a> From<Table<'a, Message>> for Element<'a, Message> 
             .spacing(s.space_xxs)
             .align_y(Alignment::Center);
             if let Some(order) = sorted {
-                label = label.push(icon(if order == Sort::Ascending { "arrow-down" } else { "arrow-up" }).px(s.icon_sm));
+                label =
+                    label.push(icon(if order == Sort::Ascending { "arrow-down" } else { "arrow-up" }).px(s.icon_sm));
             }
             let class = if sorted.is_some() { TextClass::Primary } else { TextClass::Muted };
             let content: Element<'a, Message> = match (&tb.on_sort, col.sortable) {
                 (Some(f), true) => {
                     let m = f(col.key.clone());
                     let b = iced_button(label)
-                    .padding(0)
-                    .on_press(m.clone())
-                    .class(BtnClass::TableHeader { sorted: sorted.is_some() });
+                        .padding(0)
+                        .on_press(m.clone())
+                        .class(BtnClass::TableHeader { sorted: sorted.is_some() });
                     focusable(b).on_activate(m).ring(Ring::Outside).radius(t.shape.slight).into()
                 }
                 _ => container(label)
                     .class(Container::custom(move |th: &Theme| container::Style {
-                        text_color: Some(color(if class == TextClass::Primary { th.colors().text_primary } else { th.colors().text_muted })),
+                        text_color: Some(color(if class == TextClass::Primary {
+                            th.colors().text_primary
+                        } else {
+                            th.colors().text_muted
+                        })),
                         ..container::Style::default()
                     }))
                     .into(),
@@ -355,8 +373,11 @@ impl<'a, Message: Clone + 'a> From<Table<'a, Message>> for Element<'a, Message> 
             if let Some(one) = &tb.on_select {
                 let (on, off) = (one(i, true), one(i, false));
                 let activate = if r.selected { off.clone() } else { on.clone() };
-                let b = checkbox(r.selected).on_toggle(move |v| if v { on.clone() } else { off.clone() }).size(s.icon_md);
-                line = line.push(check_box(focusable(b).on_activate(activate).ring(Ring::Outside).radius(t.shape.slight).into()));
+                let b =
+                    checkbox(r.selected).on_toggle(move |v| if v { on.clone() } else { off.clone() }).size(s.icon_md);
+                line = line.push(check_box(
+                    focusable(b).on_activate(activate).ring(Ring::Outside).radius(t.shape.slight).into(),
+                ));
             }
             debug_assert_eq!(r.cells.len(), tb.columns.len(), "a table row has one cell per column");
             let mut cells = r.cells.into_iter();

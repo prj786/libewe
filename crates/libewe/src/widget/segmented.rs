@@ -118,7 +118,9 @@ fn metrics(size: ControlSize) -> (f32, f32, f32, f32, f32) {
     }
 }
 
-impl<'a, V: PartialEq + Clone + 'a, Message: Clone + 'a> From<SegmentedControl<'a, V, Message>> for Element<'a, Message> {
+impl<'a, V: PartialEq + Clone + 'a, Message: Clone + 'a> From<SegmentedControl<'a, V, Message>>
+    for Element<'a, Message>
+{
     fn from(sc: SegmentedControl<'a, V, Message>) -> Self {
         let t = theme::tokens();
         let s = &t.size;

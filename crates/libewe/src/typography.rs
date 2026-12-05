@@ -107,10 +107,28 @@ impl Type {
 
     /// Every style, largest first.
     pub const ALL: [Type; 22] = [
-        Type::DisplayXl, Type::DisplayLg, Type::Display, Type::H1, Type::H2, Type::H3, Type::H4,
-        Type::H4Italic, Type::BodyLg, Type::Body, Type::BodyStrong, Type::BodyItalic,
-        Type::BodyStrongItalic, Type::Label, Type::LabelItalic, Type::Caption, Type::CaptionItalic,
-        Type::Overline, Type::Mono, Type::MonoStrong, Type::MonoItalic, Type::MonoNumeric,
+        Type::DisplayXl,
+        Type::DisplayLg,
+        Type::Display,
+        Type::H1,
+        Type::H2,
+        Type::H3,
+        Type::H4,
+        Type::H4Italic,
+        Type::BodyLg,
+        Type::Body,
+        Type::BodyStrong,
+        Type::BodyItalic,
+        Type::BodyStrongItalic,
+        Type::Label,
+        Type::LabelItalic,
+        Type::Caption,
+        Type::CaptionItalic,
+        Type::Overline,
+        Type::Mono,
+        Type::MonoStrong,
+        Type::MonoItalic,
+        Type::MonoNumeric,
     ];
 }
 

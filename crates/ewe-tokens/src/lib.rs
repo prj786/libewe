@@ -45,10 +45,7 @@ pub fn tokens_path() -> PathBuf {
 fn config_home() -> PathBuf {
     match std::env::var_os("XDG_CONFIG_HOME") {
         Some(dir) if Path::new(&dir).is_absolute() => PathBuf::from(dir),
-        _ => std::env::var_os("HOME")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from("/"))
-            .join(".config"),
+        _ => std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/")).join(".config"),
     }
 }
 
@@ -247,14 +244,8 @@ pub struct TypeStyle {
 }
 
 impl TypeStyle {
-    const ZERO: TypeStyle = TypeStyle {
-        family: Family::Sans,
-        size: 0.0,
-        line_height: 0.0,
-        weight: 400,
-        tracking: 0.0,
-        italic: false,
-    };
+    const ZERO: TypeStyle =
+        TypeStyle { family: Family::Sans, size: 0.0, line_height: 0.0, weight: 400, tracking: 0.0, italic: false };
 
     fn read(v: Option<&Value>, fb: TypeStyle) -> TypeStyle {
         let Some(v) = v else { return fb };
@@ -500,8 +491,7 @@ impl Tokens {
         DARK.get_or_init(|| {
             let v: Value = serde_json::from_str(include_str!("../defaults/ewe-dark.json"))
                 .expect("defaults/ewe-dark.json is valid JSON");
-            Tokens::from_value_onto(&v, &Tokens::zero())
-                .expect("defaults/ewe-dark.json is a v3 token file")
+            Tokens::from_value_onto(&v, &Tokens::zero()).expect("defaults/ewe-dark.json is a v3 token file")
         })
     }
 
@@ -510,8 +500,7 @@ impl Tokens {
         LIGHT.get_or_init(|| {
             let v: Value = serde_json::from_str(include_str!("../defaults/ewe-light.json"))
                 .expect("defaults/ewe-light.json is valid JSON");
-            Tokens::from_value_onto(&v, Tokens::ewe_dark())
-                .expect("defaults/ewe-light.json is a v3 token file")
+            Tokens::from_value_onto(&v, Tokens::ewe_dark()).expect("defaults/ewe-light.json is a v3 token file")
         })
     }
 
@@ -595,24 +584,16 @@ impl Tokens {
         let motion = v.get("motion");
         let easing = motion.and_then(|m| m.get("easing"));
         let ease = |k: &str, d: Easing| {
-            easing
-                .and_then(|e| e.get(k))
-                .and_then(Value::as_str)
-                .and_then(Easing::parse)
-                .unwrap_or(d)
+            easing.and_then(|e| e.get(k)).and_then(Value::as_str).and_then(Easing::parse).unwrap_or(d)
         };
         let f = |v: Option<&Value>, k: &str, d: f32| {
             v.and_then(|s| s.get(k)).and_then(Value::as_f64).map_or(d, |n| n as f32)
         };
-        let b = |v: Option<&Value>, k: &str, d: bool| {
-            v.and_then(|s| s.get(k)).and_then(Value::as_bool).unwrap_or(d)
-        };
+        let b = |v: Option<&Value>, k: &str, d: bool| v.and_then(|s| s.get(k)).and_then(Value::as_bool).unwrap_or(d);
         let surface = v.get("surface");
         let acc = v.get("accessibility");
         let scheme = v.get("scheme");
-        let sstr = |k: &str, d: &str| {
-            scheme.and_then(|s| s.get(k)).and_then(Value::as_str).unwrap_or(d).to_string()
-        };
+        let sstr = |k: &str, d: &str| scheme.and_then(|s| s.get(k)).and_then(Value::as_str).unwrap_or(d).to_string();
         let stack = |k: &str, d: &[String]| {
             typ.and_then(|t| t.get(k))
                 .and_then(Value::as_array)

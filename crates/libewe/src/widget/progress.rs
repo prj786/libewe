@@ -17,7 +17,7 @@
 
 use iced::widget::canvas::{Fill, Path};
 use iced::widget::{Column, progress_bar, row, space, text};
-use iced::{Alignment, Length, Point, Pixels, Size};
+use iced::{Alignment, Length, Pixels, Point, Size};
 
 use crate::motion::{self, Easing, WhenReduced};
 use crate::theme::{self, Progress as ProgressClass, Text as TextClass, Theme, color};
@@ -120,25 +120,31 @@ pub fn sweep(phase: f32, easing: Easing) -> (f32, f32) {
 fn track<'a, Message: 'a>(value: Option<f32>, tone: ProgressTone, girth: f32) -> Element<'a, Message> {
     match value {
         Some(v) => progress_bar(0.0..=100.0, v).length(Length::Fill).girth(girth).class(tone.class()).into(),
-        None => motion::looping(motion::loop_period(motion::INDETERMINATE, WhenReduced::Slower), move |frame, th: &Theme, phase| {
-            let c = th.colors();
-            let (w, h) = (frame.width(), frame.height());
-            let full = Path::rounded_rectangle(Point::ORIGIN, Size::new(w, h), (h / 2.0).into());
-            frame.fill(&full, Fill::from(color(c.surface_hover)));
-            // the CSS animates with ease-in-out; InOutCubic is the motion table's
-            let (l, r) = sweep(phase, Easing::InOutCubic);
-            let (x0, x1) = ((l * w).max(0.0), (r * w).min(w));
-            if x1 - x0 >= 0.5 {
-                let fill = match tone {
-                    ProgressTone::Accent => c.accent,
-                    ProgressTone::Success => c.success,
-                    ProgressTone::Danger => c.danger,
-                    ProgressTone::Neutral => c.text_secondary,
-                };
-                let r = (h / 2.0).min((x1 - x0) / 2.0);
-                frame.fill(&Path::rounded_rectangle(Point::new(x0, 0.0), Size::new(x1 - x0, h), r.into()), Fill::from(color(fill)));
-            }
-        })
+        None => motion::looping(
+            motion::loop_period(motion::INDETERMINATE, WhenReduced::Slower),
+            move |frame, th: &Theme, phase| {
+                let c = th.colors();
+                let (w, h) = (frame.width(), frame.height());
+                let full = Path::rounded_rectangle(Point::ORIGIN, Size::new(w, h), (h / 2.0).into());
+                frame.fill(&full, Fill::from(color(c.surface_hover)));
+                // the CSS animates with ease-in-out; InOutCubic is the motion table's
+                let (l, r) = sweep(phase, Easing::InOutCubic);
+                let (x0, x1) = ((l * w).max(0.0), (r * w).min(w));
+                if x1 - x0 >= 0.5 {
+                    let fill = match tone {
+                        ProgressTone::Accent => c.accent,
+                        ProgressTone::Success => c.success,
+                        ProgressTone::Danger => c.danger,
+                        ProgressTone::Neutral => c.text_secondary,
+                    };
+                    let r = (h / 2.0).min((x1 - x0) / 2.0);
+                    frame.fill(
+                        &Path::rounded_rectangle(Point::new(x0, 0.0), Size::new(x1 - x0, h), r.into()),
+                        Fill::from(color(fill)),
+                    );
+                }
+            },
+        )
         // the first frame (and a headless shot) shows the fill mid-track
         .start_phase(0.5)
         .width(Length::Fill)

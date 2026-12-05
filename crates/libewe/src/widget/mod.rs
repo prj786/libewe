@@ -47,11 +47,11 @@ pub mod toast;
 pub mod tooltip;
 
 // Form controls (feat/controls)
-mod input;
 pub mod accent_picker;
-mod marks;
 pub mod choice;
 pub mod field;
+mod input;
+mod marks;
 pub mod segmented;
 pub mod select;
 pub mod shortcut;
@@ -66,29 +66,29 @@ pub use alert::{InlineAlert, inline_alert};
 pub use avatar::{Avatar, AvatarSize, Presence, avatar, avatar_stack, initials};
 pub use badge::{Badge, badge, badge_count, badge_dot, format_count, with_badge};
 pub use breadcrumb::{Breadcrumb, breadcrumb};
+pub use button::{ButtonMetrics, Variant, button, icon_button};
 pub use card::{Card, card};
 pub use divider::{Divider, LabelAlign, divider, vertical_divider};
+pub use ellipsis::{Ellipsis, ellipsis};
 pub use empty_state::{EmptyState, empty_state};
 pub use kbd::{Kbd, kbd};
 pub use key_value::{KeyValueItem, key_value, kv, shorten_middle};
 pub use link::{Link, link, link_span, quiet_link_span};
-pub use button::{ButtonMetrics, Variant, button, icon_button};
-pub use ellipsis::{Ellipsis, ellipsis};
 pub use list::{Density, Lead, ListRow, SectionHeader, Well, list, list_in, list_row, section_header};
 pub use meter::{Level, Meter, Thresholds, meter};
 pub use progress::{ProgressBar, ProgressTone, indeterminate, progress};
 pub use progress_ring::{ProgressRing, progress_ring};
+pub use shell::{
+    HeaderBar, HeaderVariant, NavGroup, NavItem, Page, RAIL_COMPACT_BELOW, SideNav, app_shell, header_bar, mark,
+    nav_order, nav_shortcut, nav_shortcuts, page, side_nav, window,
+};
+pub use size::{ControlSize, IconSize};
 pub use skeleton::{Skeleton, SkeletonShape, skeleton, skeleton_lines};
 pub use spinner::{Spinner, SpinnerTone, spinner};
 pub use steps::{Step, StepIndicator, StepState, step, step_indicator};
 pub use table::{Cell, Mixed, Sort, Table, TableColumn, TableRow, cell, mixed, table, table_column, table_row};
 pub use tabs::{Tab, Tabs, tab, tabs};
 pub use tag::{Tag, tag};
-pub use size::{ControlSize, IconSize};
-pub use shell::{
-    HeaderBar, HeaderVariant, NavGroup, NavItem, Page, RAIL_COMPACT_BELOW, SideNav, app_shell, header_bar, mark,
-    nav_order, nav_shortcut, nav_shortcuts, page, side_nav, window,
-};
 
 pub use accent_picker::{AccentPicker, accent_picker};
 pub use button_group::{ButtonGroup, GroupItem, SplitButton, button_group, split_button};
@@ -106,18 +106,18 @@ pub use textarea::{Textarea, textarea};
 
 pub use anchor::{Placement, Trigger};
 pub use calendar::{Calendar, Date, DateText, Time, Weekday, calendar};
+pub use datetime::{DatePicker, HourCycle, TimeField, TimeSegment, date_picker, time_field};
+pub use dialog::{Dialog, DialogSize, Sheet, SheetSide, alert_dialog, dialog, modal, sheet, with_sheet};
 pub use drop_zone::{
     DropState, FileDrop, FileDropEvent, FileDropZone, FileRow, file_drop_events, file_drop_zone, file_row,
 };
-pub use datetime::{DatePicker, HourCycle, TimeSegment, TimeField, date_picker, time_field};
-pub use dialog::{Dialog, DialogSize, Sheet, SheetSide, alert_dialog, dialog, modal, sheet, with_sheet};
 pub use menu::{ContextMenu, Menu, MenuButton, MenuItem, context_menu, menu, menu_button, menu_item};
-pub use toast::{Toast, ToastEvent, ToastId, Toasts, toast, toaster};
 pub use popover::{Popover, popover, popover_button, with_popover};
+pub use toast::{Toast, ToastEvent, ToastId, Toasts, toast, toaster};
 pub use tooltip::{Tip, Tooltip, TooltipPosition, tip, tooltip};
 
 pub use iced::widget::{
-    Column, Row, Space, Stack, column, combo_box, container, keyed_column, lazy, mouse_area, opaque,
-    pick_list, progress_bar, responsive, rich_text, row, rule, scrollable, space, span, stack, text,
-    text_editor, text_input, toggler,
+    Column, Row, Space, Stack, column, combo_box, container, keyed_column, lazy, mouse_area, opaque, pick_list,
+    progress_bar, responsive, rich_text, row, rule, scrollable, space, span, stack, text, text_editor, text_input,
+    toggler,
 };

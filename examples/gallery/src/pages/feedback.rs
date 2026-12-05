@@ -4,12 +4,12 @@
 use ewe::app::Core;
 use ewe::prelude::*;
 use ewe::theme::{Container, Text as TextClass};
-use ewe::widget::{
-    ControlSize, IconSize, ProgressTone, SkeletonShape, SpinnerTone, StepState, Thresholds, button,
-    column, container, empty_state, indeterminate, inline_alert, link, meter, page, progress, progress_ring,
-    row, section_header, skeleton, skeleton_lines, spinner, step, step_indicator,
-};
 use ewe::widget::list::{Well, list_in};
+use ewe::widget::{
+    ControlSize, IconSize, ProgressTone, SkeletonShape, SpinnerTone, StepState, Thresholds, button, column, container,
+    empty_state, indeterminate, inline_alert, link, meter, page, progress, progress_ring, row, section_header,
+    skeleton, skeleton_lines, spinner, step, step_indicator,
+};
 
 use crate::{Gallery, Message};
 
@@ -31,9 +31,7 @@ fn alerts<'a>(g: &'a Gallery) -> Element<'a, Message> {
     let t = ewe::theme::tokens();
     let s = &t.size;
     let mut col = column![].spacing(s.space_s + s.space_xs).max_width(460);
-    col = col.push(
-        inline_alert(Tone::Info, "Sync is paused").description("This machine is on a metered connection."),
-    );
+    col = col.push(inline_alert(Tone::Info, "Sync is paused").description("This machine is on a metered connection."));
     if !g.toggle("alert-backup-dismissed") {
         col = col.push(
             inline_alert(Tone::Success, "Backup complete")
@@ -293,7 +291,8 @@ fn skeletons<'a>() -> Element<'a, Message> {
     };
     let person = row![
         skeleton(SkeletonShape::Circle).width(s.control_2xl),
-        column![skeleton(SkeletonShape::Title).fraction(0.6), skeleton(SkeletonShape::Text).fraction(0.4)].width(Length::Fill),
+        column![skeleton(SkeletonShape::Title).fraction(0.6), skeleton(SkeletonShape::Text).fraction(0.4)]
+            .width(Length::Fill),
     ]
     .spacing(s.space_s + s.space_xs)
     .align_y(Alignment::Center)
@@ -343,9 +342,9 @@ fn steps<'a>(g: &'a Gallery) -> Element<'a, Message> {
             ]
             .spacing(s.space_lg),
             row![
-                button("Back").size(ControlSize::Sm).on_press_maybe(
-                    (current > 0).then(|| Message::Pick("installer-step", (current - 1).to_string()))
-                ),
+                button("Back")
+                    .size(ControlSize::Sm)
+                    .on_press_maybe((current > 0).then(|| Message::Pick("installer-step", (current - 1).to_string()))),
                 button("Next").primary().size(ControlSize::Sm).on_press_maybe(
                     (current < names.len() - 1).then(|| Message::Pick("installer-step", (current + 1).to_string()))
                 ),

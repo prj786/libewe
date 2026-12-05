@@ -177,7 +177,8 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Track<'a, Mes
         let state = tree.state.downcast_mut::<State>();
         match event {
             Event::Mouse(mouse::Event::ButtonPressed(_)) | Event::Touch(touch::Event::FingerPressed { .. }) => {
-                let left = matches!(event, Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) | Event::Touch(_));
+                let left =
+                    matches!(event, Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) | Event::Touch(_));
                 let was_visible = state.focus.visible;
                 if enabled && let Some(p) = cursor.position_over(band) {
                     state.focus.focused = true;
@@ -254,7 +255,11 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Track<'a, Mes
         let (track_h, thumb, _) = metrics(self.size);
         let enabled = self.on_change.is_some();
         let cy = b.y + self.band() / 2.0;
-        let quad = |bounds: Rectangle, radius: f32| renderer::Quad { bounds, border: rounded(radius), ..renderer::Quad::default() };
+        let quad = |bounds: Rectangle, radius: f32| renderer::Quad {
+            bounds,
+            border: rounded(radius),
+            ..renderer::Quad::default()
+        };
 
         let track = Rectangle::new(Point::new(b.x, cy - track_h / 2.0), Size::new(b.width, track_h));
         renderer.fill_quad(quad(track, t.shape.full), bg(c.surface_hover));
@@ -262,7 +267,8 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Track<'a, Mes
         let x = b.x + k * b.width;
         let fill = if enabled { c.accent } else { c.text_disabled };
         if k > 0.0 {
-            renderer.fill_quad(quad(Rectangle::new(track.position(), Size::new(x - b.x, track_h)), t.shape.full), bg(fill));
+            renderer
+                .fill_quad(quad(Rectangle::new(track.position(), Size::new(x - b.x, track_h)), t.shape.full), bg(fill));
         }
 
         // ticks and their labels
@@ -448,7 +454,10 @@ impl<'a, Message: Clone + 'a> From<Slider<'a, Message>> for Element<'a, Message>
                 e
             }
         };
-        let mut r = row![].spacing(s.space_s).align_y(if stepped { Alignment::Start } else { Alignment::Center }).width(sl.width);
+        let mut r = row![]
+            .spacing(s.space_s)
+            .align_y(if stepped { Alignment::Start } else { Alignment::Center })
+            .width(sl.width);
         if let Some(name) = sl.start_icon {
             r = r.push(side(icon(name).px(icon_px).class(tone).into()));
         }

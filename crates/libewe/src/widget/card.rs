@@ -20,12 +20,12 @@
 use iced::widget::{Column, Row, button as iced_button, column, container, image, row, space, text};
 use iced::{Alignment, ContentFit, Length, Padding, border};
 
+use crate::Element;
 use crate::focus::{Ring, focusable};
 use crate::icon::icon;
 use crate::theme::{self, Button as BtnClass, Container, Text as TextClass};
 use crate::typography::{Type, apply};
 use crate::widget::ellipsis::ellipsis;
-use crate::Element;
 
 enum Lead<'a> {
     Tile { name: &'a str, accent: bool },
@@ -164,12 +164,17 @@ impl<'a, Message: Clone + 'a> From<Card<'a, Message>> for Element<'a, Message> {
         let t = theme::tokens();
         let s = &t.size;
         let bw = t.shape.border_1;
-        let (pad, gap) = if cd.compact { (s.space_s + s.space_xs, s.space_s) } else { (s.space_md, s.space_s + s.space_xs) };
+        let (pad, gap) =
+            if cd.compact { (s.space_s + s.space_xs, s.space_s) } else { (s.space_md, s.space_s + s.space_xs) };
         let disabled = cd.disabled;
         let dim = move |c: TextClass| if disabled { TextClass::Disabled } else { c };
 
         let mut parts = Column::new().spacing(gap).width(Length::Fill);
-        let has_head = cd.lead.is_some() || cd.title.is_some() || cd.description.is_some() || cd.meta.is_some() || cd.trailing.is_some();
+        let has_head = cd.lead.is_some()
+            || cd.title.is_some()
+            || cd.description.is_some()
+            || cd.meta.is_some()
+            || cd.trailing.is_some();
         if has_head {
             let mut head = Row::new().spacing(s.space_s + s.space_xs).align_y(Alignment::Start);
             if let Some(Lead::Tile { name, accent }) = cd.lead {
@@ -181,7 +186,8 @@ impl<'a, Message: Clone + 'a> From<Card<'a, Message>> for Element<'a, Message> {
             }
             let mut titles = Column::new().spacing(s.space_xxs).width(Length::Fill);
             if let Some(title) = cd.title {
-                titles = titles.push(ellipsis(title).style(Type::H4).class(dim(TextClass::Inherit)).width(Length::Fill));
+                titles =
+                    titles.push(ellipsis(title).style(Type::H4).class(dim(TextClass::Inherit)).width(Length::Fill));
             }
             if let Some(d) = cd.description {
                 titles = titles.push(apply(text(d), Type::Body).class(dim(TextClass::Secondary)));
@@ -200,8 +206,11 @@ impl<'a, Message: Clone + 'a> From<Card<'a, Message>> for Element<'a, Message> {
         }
         if !cd.actions.is_empty() {
             parts = parts.push(
-                row![space().width(Length::Fill), Row::with_children(cd.actions).spacing(s.space_s).align_y(Alignment::Center)]
-                    .align_y(Alignment::Center),
+                row![
+                    space().width(Length::Fill),
+                    Row::with_children(cd.actions).spacing(s.space_s).align_y(Alignment::Center)
+                ]
+                .align_y(Alignment::Center),
             );
         }
 
@@ -222,10 +231,10 @@ impl<'a, Message: Clone + 'a> From<Card<'a, Message>> for Element<'a, Message> {
             Some(m) => {
                 let on_press = (!disabled).then_some(m);
                 let b = iced_button(content)
-                .padding(0)
-                .width(cd.width)
-                .on_press_maybe(on_press.clone())
-                .class(BtnClass::Card { selected });
+                    .padding(0)
+                    .width(cd.width)
+                    .on_press_maybe(on_press.clone())
+                    .class(BtnClass::Card { selected });
                 // one control, named by its title
                 focusable(b).on_activate_maybe(on_press).ring(Ring::Outside).radius(t.shape.rounded).into()
             }

@@ -10,9 +10,9 @@ use ewe::app::Core;
 use ewe::prelude::*;
 use ewe::theme::{Container, Text as TextClass};
 use ewe::widget::{
-    Dialog, Menu, Sheet, alert_dialog, button, column, container, context_menu, dialog, icon_button,
-    menu, menu_button, menu_item, page, popover, popover_button, row, section_header, sheet, text, text_input,
-    tip, toast, tooltip, with_popover,
+    Dialog, Menu, Sheet, alert_dialog, button, column, container, context_menu, dialog, icon_button, menu, menu_button,
+    menu_item, page, popover, popover_button, row, section_header, sheet, text, text_input, tip, toast, tooltip,
+    with_popover,
 };
 
 use crate::{Gallery, Message};
@@ -57,7 +57,7 @@ fn file_menu<'a>() -> Menu<'a, Message> {
 
 fn user_menu<'a>() -> Menu<'a, Message> {
     menu()
-        .group("Scubba")
+        .group("Nino")
         .item(menu_item("Settings").icon("settings").on_press(Message::Press("Settings")))
         .item(menu_item("Lock").icon("lock").shortcut(["Super", "L"]).on_press(Message::Press("Lock")))
         .divider()
@@ -162,7 +162,10 @@ fn import_sheet(g: &Gallery) -> Sheet<'_, Message> {
             ]
             .spacing(s.space_xs),
         )
-        .push(body("Colors that fall below 4.5:1 are adjusted, and the scheme card says which.").class(TextClass::Secondary))
+        .push(
+            body("Colors that fall below 4.5:1 are adjusted, and the scheme card says which.")
+                .class(TextClass::Secondary),
+        )
         .footer(button("Cancel").ghost().on_press(Message::Toggle("sheet", false)))
         .footer(button("Import").primary().on_press(Message::Toggle("sheet", false)))
 }
@@ -170,9 +173,9 @@ fn import_sheet(g: &Gallery) -> Sheet<'_, Message> {
 /// What `PushToast` keys show.
 pub fn push_toast(g: &mut Gallery, key: &str) {
     let t = match key {
-        "trash" => toast("Moved **report-final.pdf** to Trash")
-            .icon("trash-2")
-            .action("Undo", Message::PushToast("restored")),
+        "trash" => {
+            toast("Moved **report-final.pdf** to Trash").icon("trash-2").action("Undo", Message::PushToast("restored"))
+        }
         "restored" => toast("Restored").icon("rotate-ccw"),
         "copy" => toast("Copied to clipboard").icon("clipboard-check"),
         "saved" => toast("Wallpaper saved to Pictures").success().action("Show", Message::Press("show")),
@@ -284,32 +287,24 @@ pub fn view<'a>(g: &'a Gallery, _core: &'a Core) -> Element<'a, Message> {
         .action(button("Cancel").ghost().on_press(Message::Press("cancel rename")))
         .action(button("Rename").primary().on_press(Message::Press("rename")));
     let explain = || {
-        popover()
-            .width(260.0)
-            .push(
-                row![
-                    icon("info").class(TextClass::Accent),
-                    text("Semantic colors take success, warning and danger from the scheme’s palette instead of Ewe’s.")
-                        .size(s.font_md)
-                        .line_height(ewe::iced::Pixels(s.line_md))
-                        .width(Length::Fill),
-                ]
-                .spacing(s.space_s),
-            )
+        popover().width(260.0).push(
+            row![
+                icon("info").class(TextClass::Accent),
+                text("Semantic colors take success, warning and danger from the scheme’s palette instead of Ewe’s.")
+                    .size(s.font_md)
+                    .line_height(ewe::iced::Pixels(s.line_md))
+                    .width(Length::Fill),
+            ]
+            .spacing(s.space_s),
+        )
     };
-    let popovers = row![
-        shown(details(), "Details"),
-        shown(rename, "With a small form"),
-        shown(explain(), "Explanation"),
-    ]
-    .spacing(s.space_md)
-    .align_y(Alignment::Start);
+    let popovers =
+        row![shown(details(), "Details"), shown(rename, "With a small form"), shown(explain(), "Explanation"),]
+            .spacing(s.space_md)
+            .align_y(Alignment::Start);
     let open = g.toggle("popover");
     let popover_openers = row![
-        with_popover(
-            button("Network").icon("wifi").on_press(Message::Toggle("popover", !open)),
-            open.then(details),
-        ),
+        with_popover(button("Network").icon("wifi").on_press(Message::Toggle("popover", !open)), open.then(details),),
         popover_button(icon_button("info", "About semantic colors"), explain()),
         caption("The app opens the first, the second opens itself").class(TextClass::Muted),
     ]
@@ -317,17 +312,22 @@ pub fn view<'a>(g: &'a Gallery, _core: &'a Core) -> Element<'a, Message> {
     .align_y(Alignment::Center);
 
     // Dialogs
-    let scrim = container(dialog("Log out?").description("Open apps will be closed.").secondary_action("Cancel", Message::Press("cancel")).primary_action("Log out", Message::Press("log out")))
-        .padding(s.space_lg)
-        .center_x(Length::Fill)
-        .class(Container::custom(|theme: &ewe::Theme| {
-            let tk = theme.tokens();
-            ewe::iced::widget::container::Style {
-                background: Some(ewe::theme::bg(tk.color.scrim)),
-                border: ewe::theme::rounded(tk.shape.rounded),
-                ..Default::default()
-            }
-        }));
+    let scrim = container(
+        dialog("Log out?")
+            .description("Open apps will be closed.")
+            .secondary_action("Cancel", Message::Press("cancel"))
+            .primary_action("Log out", Message::Press("log out")),
+    )
+    .padding(s.space_lg)
+    .center_x(Length::Fill)
+    .class(Container::custom(|theme: &ewe::Theme| {
+        let tk = theme.tokens();
+        ewe::iced::widget::container::Style {
+            background: Some(ewe::theme::bg(tk.color.scrim)),
+            border: ewe::theme::rounded(tk.shape.rounded),
+            ..Default::default()
+        }
+    }));
     let dialogs = column![
         row![shown(restart(), "Confirm"), shown(delete_files(), "Destructive · alert dialog")]
             .spacing(s.space_md)
@@ -378,13 +378,15 @@ pub fn view<'a>(g: &'a Gallery, _core: &'a Core) -> Element<'a, Message> {
         toast("Moving 3 files…").busy().action("Cancel", Message::Press("cancel move")),
     ];
     let toasts = column(variants.into_iter().map(Element::from))
-        .push(row![
-            button("Trash a file").icon("trash-2").on_press(Message::PushToast("trash")),
-            button("Copy").icon("copy").on_press(Message::PushToast("copy")),
-            button("Save wallpaper").on_press(Message::PushToast("saved")),
-            button("Move files").on_press(Message::PushToast("busy")),
-        ]
-        .spacing(s.space_s))
+        .push(
+            row![
+                button("Trash a file").icon("trash-2").on_press(Message::PushToast("trash")),
+                button("Copy").icon("copy").on_press(Message::PushToast("copy")),
+                button("Save wallpaper").on_press(Message::PushToast("saved")),
+                button("Move files").on_press(Message::PushToast("busy")),
+            ]
+            .spacing(s.space_s),
+        )
         .spacing(s.space_s + s.space_xs)
         .align_x(Alignment::Start);
 

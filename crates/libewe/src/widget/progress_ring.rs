@@ -163,7 +163,10 @@ impl<'a, Message: 'a> From<ProgressRing<'a>> for Element<'a, Message> {
                 let c = th.colors();
                 let center = frame.center();
                 let radius = (side - stroke) / 2.0;
-                frame.stroke(&Path::circle(center, radius), Stroke::default().with_width(stroke).with_color(color(c.surface_hover)));
+                frame.stroke(
+                    &Path::circle(center, radius),
+                    Stroke::default().with_width(stroke).with_color(color(c.surface_hover)),
+                );
                 if value > 0.0 {
                     let fill = color(tone_color(c, tone));
                     let path = if value >= 1.0 {
@@ -178,7 +181,10 @@ impl<'a, Message: 'a> From<ProgressRing<'a>> for Element<'a, Message> {
                             })
                         })
                     };
-                    frame.stroke(&path, Stroke { line_cap: LineCap::Round, ..Stroke::default().with_width(stroke).with_color(fill) });
+                    frame.stroke(
+                        &path,
+                        Stroke { line_cap: LineCap::Round, ..Stroke::default().with_width(stroke).with_color(fill) },
+                    );
                 }
             })
             .square(side)

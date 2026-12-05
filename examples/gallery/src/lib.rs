@@ -20,11 +20,11 @@ use ewe::widget::{
     nav_order, nav_shortcuts, row, side_nav, toaster, with_sheet,
 };
 
+#[cfg(test)]
+mod controls_tests;
 pub mod pages;
 #[cfg(test)]
 mod tests;
-#[cfg(test)]
-mod controls_tests;
 #[cfg(test)]
 mod tests_display;
 

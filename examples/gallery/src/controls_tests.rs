@@ -249,7 +249,10 @@ fn every_field_control_shows_label_optional_helper_and_error_the_same_way() {
         ("stepper", Box::new(|err| props!(number_stepper(4).on_change(Msg::Number), err))),
         ("date picker", Box::new(|err| props!(date_picker(None).on_change(|_| Msg::Clear), err))),
         ("time field", Box::new(|err| props!(time_field(ewe::widget::calendar::time(7, 30)), err))),
-        ("radio group", Box::new(|err| props!(radio_group([RadioOption::new("a", "A")], Some("a")).on_change(Msg::Pick), err))),
+        (
+            "radio group",
+            Box::new(|err| props!(radio_group([RadioOption::new("a", "A")], Some("a")).on_change(Msg::Pick), err)),
+        ),
         ("shortcut", Box::new(|err| props!(shortcut_recorder(None), err))),
     ];
     for (name, build) in &controls {

@@ -223,13 +223,10 @@ impl<'a, Message: Clone + 'a> Dialog<'a, Message> {
         let tone = if self.danger { Tone::Danger } else { Tone::Accent };
         let mut head = row![].spacing(s.space_s + s.space_xs).align_y(Alignment::Start);
         if let Some(name) = self.icon {
-            head = head.push(
-                container(icon(name).px(s.icon_md)).center(s.icon_2xl).class(Container::Disc(tone)),
-            );
+            head = head.push(container(icon(name).px(s.icon_md)).center(s.icon_2xl).class(Container::Disc(tone)));
         }
-        let mut titles = column![styled(Type::H3, self.title).class(TextClass::Primary)]
-            .spacing(s.space_xs)
-            .width(Length::Fill);
+        let mut titles =
+            column![styled(Type::H3, self.title).class(TextClass::Primary)].spacing(s.space_xs).width(Length::Fill);
         if let Some(d) = self.description {
             titles = titles.push(styled(Type::Body, d).class(TextClass::Secondary));
         }
@@ -294,16 +291,7 @@ pub fn modal<'a, Message: Clone + 'a>(
         }
         None => (None, None, None, None, None),
     };
-    Element::new(Layer {
-        base: base.into(),
-        top,
-        modal: true,
-        slide: None,
-        on_escape,
-        on_enter,
-        on_outside,
-        focus_in,
-    })
+    Element::new(Layer { base: base.into(), top, modal: true, slide: None, on_escape, on_enter, on_outside, focus_in })
 }
 
 // ---------------------------------------------------------------------------
@@ -447,10 +435,8 @@ pub fn with_sheet<'a, Message: Clone + 'a>(
             let close = sh.on_close.clone();
             let outside = close.clone().filter(|_| sh.close_on_outside_click);
             let side = sh.side;
-            let card = container(focus::scope(sh.card()))
-                .width(Length::Fill)
-                .height(Length::Fill)
-                .padding(t.size.window_gap);
+            let card =
+                container(focus::scope(sh.card())).width(Length::Fill).height(Length::Fill).padding(t.size.window_gap);
             let card = match side {
                 SheetSide::Right => card.align_right(Length::Fill),
                 SheetSide::Left => card.align_left(Length::Fill),
@@ -596,7 +582,8 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Layer<'_, Message> {
         let Some(top) = &mut self.top else {
             return layout::Node::with_children(size, vec![base]);
         };
-        let top_node = top.as_widget_mut().layout(&mut tree.children[1], renderer, &layout::Limits::new(Size::ZERO, size));
+        let top_node =
+            top.as_widget_mut().layout(&mut tree.children[1], renderer, &layout::Limits::new(Size::ZERO, size));
         let state = tree.state.downcast_mut::<LayerState>();
         if state.fresh {
             state.fresh = false;
@@ -666,7 +653,16 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Layer<'_, Message> {
             }
         }
 
-        top.as_widget_mut().update(&mut tree.children[1], event, top_layout, cursor, renderer, clipboard, shell, viewport);
+        top.as_widget_mut().update(
+            &mut tree.children[1],
+            event,
+            top_layout,
+            cursor,
+            renderer,
+            clipboard,
+            shell,
+            viewport,
+        );
 
         if !shell.is_event_captured()
             && let Some(keyboard::Key::Named(key::Named::Enter)) = anchor::key_pressed(event)
@@ -715,8 +711,18 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Layer<'_, Message> {
                 shell.capture_event();
             }
         } else if !shell.is_event_captured() {
-            let c = if cursor.position().is_some_and(|p| card.contains(p)) { mouse::Cursor::Unavailable } else { cursor };
-            self.base.as_widget_mut().update(&mut tree.children[0], event, base_layout, c, renderer, clipboard, shell, viewport);
+            let c =
+                if cursor.position().is_some_and(|p| card.contains(p)) { mouse::Cursor::Unavailable } else { cursor };
+            self.base.as_widget_mut().update(
+                &mut tree.children[0],
+                event,
+                base_layout,
+                c,
+                renderer,
+                clipboard,
+                shell,
+                viewport,
+            );
         }
     }
 

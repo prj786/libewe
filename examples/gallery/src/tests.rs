@@ -5,10 +5,10 @@
 
 use std::sync::Once;
 
+use ewe::Element;
 use ewe::app::Core;
 use ewe::iced::keyboard::key::Named;
 use ewe::iced::keyboard::{self, Key, Modifiers};
-use ewe::Element;
 use ewe::iced::{Event, Settings, Size};
 use ewe::widget::{column, ellipsis};
 use iced_test::Simulator;

@@ -10,8 +10,8 @@ use ewe::prelude::*;
 use ewe::theme::{IconVariant, Text as TextClass};
 use ewe::widget::list::Density;
 use ewe::widget::{
-    ControlSize, button, check, column, container, ellipsis, header_bar, icon_button, list, list_row, page,
-    radio, row, section_header, switch, text_input,
+    ControlSize, button, check, column, container, ellipsis, header_bar, icon_button, list, list_row, page, radio, row,
+    section_header, switch, text_input,
 };
 
 use crate::{Gallery, Message};
@@ -30,7 +30,9 @@ pub fn view<'a>(g: &'a Gallery, _core: &'a Core) -> Element<'a, Message> {
     page()
         .title("Keyboard focus")
         .description("Tab moves focus, Enter or Space activates, arrows move inside a group, Esc clears")
-        .push(section_header("Buttons").description("A 1px focus-ring 1px outside the control, for keyboard focus only"))
+        .push(
+            section_header("Buttons").description("A 1px focus-ring 1px outside the control, for keyboard focus only"),
+        )
         .push(
             row![
                 button("Install").primary().autofocus(true).on_press(Message::Press("install")),
@@ -44,11 +46,16 @@ pub fn view<'a>(g: &'a Gallery, _core: &'a Core) -> Element<'a, Message> {
             .spacing(s.space_s)
             .align_y(Alignment::Center),
         )
-        .push(section_header("Switch, checkbox and radio").description("Space toggles; the ring frames the control, not the label"))
+        .push(
+            section_header("Switch, checkbox and radio")
+                .description("Space toggles; the ring frames the control, not the label"),
+        )
         .push(
             row![
                 switch(g.toggle("switch-a")).label("Night light").on_toggle(|v| Message::Toggle("switch-a", v)),
-                check(g.toggle("check-a")).label("Also remove its settings").on_toggle(|v| Message::Toggle("check-a", v)),
+                check(g.toggle("check-a"))
+                    .label("Also remove its settings")
+                    .on_toggle(|v| Message::Toggle("check-a", v)),
             ]
             .spacing(s.space_lg)
             .align_y(Alignment::Center),
@@ -56,18 +63,33 @@ pub fn view<'a>(g: &'a Gallery, _core: &'a Core) -> Element<'a, Message> {
         .push(
             focus::group(
                 column(DENSITIES.iter().map(|d| {
-                    radio(*d, *d, Some(density)).on_change(|v: &'static str| Message::Pick("density", v.to_string())).into()
+                    radio(*d, *d, Some(density))
+                        .on_change(|v: &'static str| Message::Pick("density", v.to_string()))
+                        .into()
                 }))
                 .spacing(s.space_s),
             )
             .axis(Axis::Vertical)
             .on_move(|i| Message::Pick("density", DENSITIES[i].to_string())),
         )
-        .push(section_header("Rows and fields").description("Rows draw the ring on their edge; Up and Down move between rows"))
+        .push(
+            section_header("Rows and fields")
+                .description("Rows draw the ring on their edge; Up and Down move between rows"),
+        )
         .push(text_input("Search settings", g.text("search")).on_input(|v| Message::Text("search", v)).width(narrow))
         .push(list([
-            list_row("Wi-Fi").description("786 · connected").icon("wifi").chevron().on_press(Message::Press("wifi")).into(),
-            list_row("Bluetooth").description("Off").icon("bluetooth").chevron().on_press(Message::Press("bluetooth")).into(),
+            list_row("Wi-Fi")
+                .description("Home 5G · connected")
+                .icon("wifi")
+                .chevron()
+                .on_press(Message::Press("wifi"))
+                .into(),
+            list_row("Bluetooth")
+                .description("Off")
+                .icon("bluetooth")
+                .chevron()
+                .on_press(Message::Press("bluetooth"))
+                .into(),
             list_row(
                 "A very long row title that keeps going well past the width of the well, and then keeps going some \
                  more, until the only honest thing left to do is to truncate it with an ellipsis",
@@ -77,11 +99,11 @@ pub fn view<'a>(g: &'a Gallery, _core: &'a Core) -> Element<'a, Message> {
                  日本語のテキストも同じように省略されます、そしてさらに長く続きます",
             )
             .icon("letter-text")
-                .density(Density::Tall)
-                .trailing_value("Value")
-                .chevron()
-                .on_press(Message::Press("long"))
-                .into(),
+            .density(Density::Tall)
+            .trailing_value("Value")
+            .chevron()
+            .on_press(Message::Press("long"))
+            .into(),
         ]))
         .push(section_header("Truncation").description("One line, cut on a grapheme boundary, in any script"))
         .push(

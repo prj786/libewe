@@ -22,12 +22,12 @@ use iced::widget::{button as iced_button, column, mouse_area, row, text};
 use iced::{Alignment, Event, Length, Point, Rectangle, Size, touch, window};
 
 use super::marks::{Mark, draw_mark};
+use crate::Element;
 use crate::focus::{Ring, focusable};
 use crate::icon::icon;
 use crate::motion::Tween;
 use crate::theme::{self, Button as BtnClass, Text as TextClass, Theme, bg, color, outline, rounded};
 use crate::typography::{Type, styled};
-use crate::Element;
 use crate::widget::size::ControlSize;
 
 type Renderer = iced::Renderer;
@@ -162,7 +162,8 @@ impl<'a, Message> Widget<Message, Theme, Renderer> for Track<'a, Message> {
     ) {
         let over = cursor.is_over(layout.bounds());
         match event {
-            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) | Event::Touch(touch::Event::FingerPressed { .. })
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
+            | Event::Touch(touch::Event::FingerPressed { .. })
                 if over =>
             {
                 if let Some(f) = &self.on_toggle {
@@ -202,11 +203,21 @@ impl<'a, Message> Widget<Message, Theme, Renderer> for Track<'a, Message> {
         let hovered = cursor.is_over(b) && !disabled;
         let [track, line, knob, mark] = paint(&t.color, self.on, hovered, disabled);
         renderer.fill_quad(
-            renderer::Quad { bounds: b, border: outline(line, t.shape.border_1, t.shape.full), ..renderer::Quad::default() },
+            renderer::Quad {
+                bounds: b,
+                border: outline(line, t.shape.border_1, t.shape.full),
+                ..renderer::Quad::default()
+            },
             bg(track),
         );
         let inset = t.shape.border_1 + t.size.space_xxs;
-        let pos = if state.target.is_some() { state.pos } else if self.on { 1.0 } else { 0.0 };
+        let pos = if state.target.is_some() {
+            state.pos
+        } else if self.on {
+            1.0
+        } else {
+            0.0
+        };
         let x = b.x + inset + pos * (b.width - 2.0 * inset - thumb);
         let knob_bounds = Rectangle::new(Point::new(x, b.center_y() - thumb / 2.0), Size::new(thumb, thumb));
         renderer.fill_quad(
@@ -246,7 +257,11 @@ impl<'a, Message: Clone + 'a> From<Switch<'a, Message>> for Element<'a, Message>
         match s.label {
             None => control.into(),
             Some(l) => {
-                let words = styled(Type::Body, l).class(if flipped.is_some() { TextClass::Primary } else { TextClass::Disabled });
+                let words = styled(Type::Body, l).class(if flipped.is_some() {
+                    TextClass::Primary
+                } else {
+                    TextClass::Disabled
+                });
                 let words: Element<'a, Message> = match flipped {
                     Some(m) => mouse_area(words).on_press(m).into(),
                     None => words.into(),
@@ -368,7 +383,10 @@ mod tests {
     #[test]
     fn paint_follows_the_state_table() {
         let c = ewe_tokens::Tokens::ewe_light().color;
-        assert_eq!(paint(&c, false, false, false), [c.surface_sunken, c.border_strong, c.text_secondary, c.surface_sunken]);
+        assert_eq!(
+            paint(&c, false, false, false),
+            [c.surface_sunken, c.border_strong, c.text_secondary, c.surface_sunken]
+        );
         assert_eq!(paint(&c, false, true, false)[1], c.text_secondary);
         assert_eq!(paint(&c, true, false, false), [c.accent, c.accent, c.on_accent, c.accent]);
         assert_eq!(paint(&c, true, true, false)[0], c.accent_hover);

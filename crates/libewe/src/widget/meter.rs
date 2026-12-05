@@ -188,8 +188,17 @@ fn segment_color(c: &ewe_tokens::Colors, i: usize) -> ewe_tokens::Rgba {
     [c.accent, c.info, c.success, c.warning][i % 4]
 }
 
-fn fill_box<'a, Message: 'a>(width: Length, h: f32, radius: border::Radius, color: ewe_tokens::Rgba) -> Element<'a, Message> {
-    container(space().width(Length::Fill).height(h)).width(width).height(h).class(Container::fill_rounded(color, radius)).into()
+fn fill_box<'a, Message: 'a>(
+    width: Length,
+    h: f32,
+    radius: border::Radius,
+    color: ewe_tokens::Rgba,
+) -> Element<'a, Message> {
+    container(space().width(Length::Fill).height(h))
+        .width(width)
+        .height(h)
+        .class(Container::fill_rounded(color, radius))
+        .into()
 }
 
 impl<'a, Message: 'a> From<Meter<'a>> for Element<'a, Message> {
@@ -212,9 +221,19 @@ impl<'a, Message: 'a> From<Meter<'a>> for Element<'a, Message> {
         if let Some(name) = m.icon {
             head = head.push(icon(name).px(s.icon_sm).class(TextClass::Secondary));
         }
-        head = head.push(apply(text(m.label), Type::Caption).size(s.font_s).line_height(Pixels(s.line_s)).class(TextClass::Secondary).width(Length::Fill));
+        head = head.push(
+            apply(text(m.label), Type::Caption)
+                .size(s.font_s)
+                .line_height(Pixels(s.line_s))
+                .class(TextClass::Secondary)
+                .width(Length::Fill),
+        );
         let value_text = m.value_text.unwrap_or_else(|| format!("{}%", (f * 100.0).round() as i32));
-        let value_class = if level == Level::Critical && !breakdown { TextClass::Tone(theme::Tone::Danger) } else { TextClass::Primary };
+        let value_class = if level == Level::Critical && !breakdown {
+            TextClass::Tone(theme::Tone::Danger)
+        } else {
+            TextClass::Primary
+        };
         head = head.push(
             text(value_text)
                 .size(s.font_s)

@@ -12,10 +12,10 @@ use ewe::widget::{NavGroup, NavItem};
 use crate::{Gallery, Message};
 
 mod buttons;
+mod calendar;
 pub mod controls;
 mod display;
 mod feedback;
-mod calendar;
 pub mod focus;
 mod foundations;
 mod inputs;

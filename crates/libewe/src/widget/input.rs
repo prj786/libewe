@@ -15,9 +15,9 @@ use iced::advanced::widget::{Operation, Tree, Widget, tree};
 use iced::advanced::{Clipboard, Shell, mouse, overlay, renderer};
 use iced::{Background, Color, Event, Length, Padding, Point, Rectangle, Size, Vector, keyboard, window};
 
+use crate::Element;
 use crate::theme::{self, Theme, bg, outline};
 use crate::widget::button::ControlSize;
-use crate::Element;
 
 type Renderer = iced::Renderer;
 
@@ -44,7 +44,12 @@ impl ControlSize {
         let t = theme::tokens();
         let s = &t.size;
         let m = |height, padding_x, font_size, line_height, icon, gap| FieldMetrics {
-            height, padding_x, font_size, line_height, icon, gap,
+            height,
+            padding_x,
+            font_size,
+            line_height,
+            icon,
+            gap,
         };
         match self {
             ControlSize::Sm => m(s.control_sm, s.space_xs, s.font_s, s.line_s, s.icon_sm, s.space_xs),
@@ -77,7 +82,12 @@ pub(crate) struct Look {
 
 /// The fill and outline of the box, in the order the CSS cascade applies them
 /// (`.ewe-input`: hover, focus, error, disabled, read-only — later wins).
-pub(crate) fn paint(c: &ewe_tokens::Colors, look: Look, hovered: bool, focused: bool) -> (Option<ewe_tokens::Rgba>, ewe_tokens::Rgba) {
+pub(crate) fn paint(
+    c: &ewe_tokens::Colors,
+    look: Look,
+    hovered: bool,
+    focused: bool,
+) -> (Option<ewe_tokens::Rgba>, ewe_tokens::Rgba) {
     let mut fill = Some(c.surface_sunken);
     let mut line = c.border_strong;
     if hovered {
@@ -421,11 +431,7 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Frame<'a, Mes
                 return it;
             }
         }
-        if cursor.is_over(layout.bounds()) && !self.look.disabled {
-            self.interaction
-        } else {
-            mouse::Interaction::None
-        }
+        if cursor.is_over(layout.bounds()) && !self.look.disabled { self.interaction } else { mouse::Interaction::None }
     }
 
     fn operate(&mut self, tree: &mut Tree, layout: Layout<'_>, renderer: &Renderer, operation: &mut dyn Operation) {
@@ -575,7 +581,10 @@ mod tests {
         assert_eq!(paint(&c, l, true, true).1, c.focus_ring);
         // error beats focus, disabled beats error, read-only beats everything
         assert_eq!(paint(&c, Look { error: true, ..l }, false, true).1, c.danger);
-        assert_eq!(paint(&c, Look { error: true, disabled: true, ..l }, true, false), (Some(c.surface_raised), c.border_subtle));
+        assert_eq!(
+            paint(&c, Look { error: true, disabled: true, ..l }, true, false),
+            (Some(c.surface_raised), c.border_subtle)
+        );
         assert_eq!(paint(&c, Look { read_only: true, ..l }, true, true), (None, c.border_subtle));
         // the recording shortcut: focus ring on the accent wash
         assert_eq!(

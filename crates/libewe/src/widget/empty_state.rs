@@ -16,10 +16,10 @@
 use iced::widget::{Column, Row, container, text};
 use iced::{Alignment, Length, Padding};
 
+use crate::Element;
 use crate::icon::icon;
 use crate::theme::{self, Container, Text as TextClass, Tone};
 use crate::typography::{Type, apply};
-use crate::Element;
 
 /// An empty state. Build with [`empty_state`].
 pub struct EmptyState<'a, Message> {
@@ -65,10 +65,9 @@ impl<'a, Message: 'a> From<EmptyState<'a, Message>> for Element<'a, Message> {
         let mut col = Column::new().spacing(gap).align_x(Alignment::Center).width(Length::Fill);
         let disc = container(icon(e.icon).px(glyph)).center(disc).class(Container::Disc(Tone::Neutral));
         // the page form keeps 4px more under the disc
-        col = col.push(container(disc).padding(Padding {
-            bottom: if e.compact { 0.0 } else { s.space_xs },
-            ..Padding::ZERO
-        }));
+        col = col.push(
+            container(disc).padding(Padding { bottom: if e.compact { 0.0 } else { s.space_xs }, ..Padding::ZERO }),
+        );
         let title_style = if e.compact { Type::BodyStrong } else { Type::H4 };
         let mut title = apply(text(e.title), title_style).class(TextClass::Primary).align_x(Alignment::Center);
         if e.compact {
@@ -78,8 +77,13 @@ impl<'a, Message: 'a> From<EmptyState<'a, Message>> for Element<'a, Message> {
         col = col.push(title);
         if let Some(d) = e.description {
             col = col.push(
-                container(apply(text(d), Type::Body).class(TextClass::Secondary).align_x(Alignment::Center).width(Length::Fill))
-                    .max_width(9.0 * s.control_md),
+                container(
+                    apply(text(d), Type::Body)
+                        .class(TextClass::Secondary)
+                        .align_x(Alignment::Center)
+                        .width(Length::Fill),
+                )
+                .max_width(9.0 * s.control_md),
             );
         }
         if !e.actions.is_empty() {

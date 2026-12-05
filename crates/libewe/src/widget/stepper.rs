@@ -19,19 +19,19 @@
 
 use std::ops::RangeInclusive;
 
-use iced::keyboard::{Key, key::Named};
-use iced::widget::{row, text, text_input};
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::operation::{Focusable, Operation};
 use iced::advanced::widget::{Id, Tree, tree};
 use iced::advanced::{Clipboard, Shell, Widget, mouse, renderer};
+use iced::keyboard::{Key, key::Named};
+use iced::widget::{row, text, text_input};
 use iced::{Alignment, Event, Length, Padding, Pixels, Rectangle, Size};
 
 use super::button::{ControlSize, icon_button};
 use super::field::{FieldProps, field_props};
 use super::input::{Look, frame};
-use crate::theme::{self, Text as TextClass, TextField as InputClass};
 use crate::theme::Theme;
+use crate::theme::{self, Text as TextClass, TextField as InputClass};
 use crate::widget::anchor::forward;
 use crate::{Element, Renderer, font};
 
@@ -125,7 +125,9 @@ impl<'a, Message: Clone + 'a> From<NumberStepper<'a, Message>> for Element<'a, M
         let dec = (enabled && moved(-1) != value).then(|| n.on_change.as_ref().map(|f| f(moved(-1)))).flatten();
         let inc = (enabled && moved(1) != value).then(|| n.on_change.as_ref().map(|f| f(moved(1)))).flatten();
         let (decrease, increase) = match n.name.as_deref() {
-            Some(name) => (crate::tr!("libewe-decrease-named", name = name), crate::tr!("libewe-increase-named", name = name)),
+            Some(name) => {
+                (crate::tr!("libewe-decrease-named", name = name), crate::tr!("libewe-increase-named", name = name))
+            }
             None => (crate::tr!("libewe-decrease"), crate::tr!("libewe-increase")),
         };
 
@@ -162,9 +164,10 @@ impl<'a, Message: Clone + 'a> From<NumberStepper<'a, Message>> for Element<'a, M
                 .class(TextClass::Disabled)
                 .into(),
         };
-        let mut content = row![icon_button("minus", decrease).size(ControlSize::Sm).on_press_maybe(dec.clone()), number]
-            .spacing(s.space_xxs)
-            .align_y(Alignment::Center);
+        let mut content =
+            row![icon_button("minus", decrease).size(ControlSize::Sm).on_press_maybe(dec.clone()), number]
+                .spacing(s.space_xxs)
+                .align_y(Alignment::Center);
         if let Some(unit) = n.unit {
             content = content.push(
                 text(unit)
@@ -333,7 +336,16 @@ impl<'a, Message: 'a> Widget<Message, Theme, Renderer> for Draft<'a, Message> {
         let mut typed = Vec::new();
         {
             let mut local = Shell::new(&mut typed);
-            child.as_widget_mut().update(&mut tree.children[0], event, layout, cursor, renderer, clipboard, &mut local, viewport);
+            child.as_widget_mut().update(
+                &mut tree.children[0],
+                event,
+                layout,
+                cursor,
+                renderer,
+                clipboard,
+                &mut local,
+                viewport,
+            );
             forward(&local, shell);
         }
         let mut within = FocusWithin(false);

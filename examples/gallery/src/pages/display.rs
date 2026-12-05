@@ -4,9 +4,9 @@ use ewe::app::Core;
 use ewe::prelude::*;
 use ewe::theme::{Container, Text as TextClass};
 use ewe::widget::{
-    AvatarSize, ControlSize, Presence, avatar, avatar_stack, badge, badge_count, badge_dot,
-    breadcrumb, column, container, divider, icon_button, kbd, link, link_span, page, quiet_link_span, rich_text,
-    row, section_header, span, tag, vertical_divider, with_badge,
+    AvatarSize, ControlSize, Presence, avatar, avatar_stack, badge, badge_count, badge_dot, breadcrumb, column,
+    container, divider, icon_button, kbd, link, link_span, page, quiet_link_span, rich_text, row, section_header, span,
+    tag, vertical_divider, with_badge,
 };
 
 use crate::{Gallery, Message};
@@ -100,9 +100,9 @@ fn tags<'a>(g: &'a Gallery) -> Element<'a, Message> {
     };
     let filter = g.pick("tag-filter").map(String::as_str).unwrap_or("All");
     let filters = ["All", "Development", "Graphics", "Internet", "Multimedia"];
-    let filter_row = row(filters.iter().map(|f| {
-        tag(*f).selected(filter == *f).on_press(Message::Pick("tag-filter", f.to_string())).into()
-    }))
+    let filter_row = row(filters
+        .iter()
+        .map(|f| tag(*f).selected(filter == *f).on_press(Message::Pick("tag-filter", f.to_string())).into()))
     .spacing(s.space_s);
     card(
         column![
@@ -129,11 +129,8 @@ fn keys<'a>() -> Element<'a, Message> {
     let s = &t.size;
     let single = ["Super", "Ctrl", "Alt", "Shift", "Tab", "Esc", "Enter", "Space", "A", "1", "←", "→"];
     let shortcut_row = container(
-        row![
-            body("Take screenshot").class(TextClass::Primary).width(Length::Fill),
-            kbd(["Super", "Shift", "S"]),
-        ]
-        .align_y(Alignment::Center),
+        row![body("Take screenshot").class(TextClass::Primary).width(Length::Fill), kbd(["Super", "Shift", "S"]),]
+            .align_y(Alignment::Center),
     )
     .padding([s.space_xs, s.space_s])
     .width(320)
@@ -283,10 +280,12 @@ fn breadcrumbs<'a>() -> Element<'a, Message> {
         column![
             line(
                 "Path",
-                vec![breadcrumb("DP-1 · Dell U2723QE")
-                    .item("Settings", Message::Press("settings"))
-                    .item("Displays", Message::Press("displays"))
-                    .into()]
+                vec![
+                    breadcrumb("DP-1 · Dell U2723QE")
+                        .item("Settings", Message::Press("settings"))
+                        .item("Displays", Message::Press("displays"))
+                        .into()
+                ]
             ),
             line("Short", vec![breadcrumb("Development").item("Discover", Message::Press("discover")).into()]),
         ]

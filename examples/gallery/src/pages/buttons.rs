@@ -48,23 +48,28 @@ pub fn view<'a>(g: &'a Gallery, _core: &'a Core) -> Element<'a, Message> {
     .spacing(s.space_s)
     .align_y(Alignment::Center)
     .wrap();
-    let icon_rows = [
-        (IconVariant::Ghost, "Ghost"),
-        (IconVariant::Secondary, "Secondary"),
-        (IconVariant::Primary, "Primary"),
-    ]
-    .iter()
-    .map(|(v, name)| {
-        let mut r = row![caption(*name).class(TextClass::Muted).width(s.control_2xl * 2.0)]
-            .spacing(s.space_s)
-            .align_y(Alignment::Center);
-        for (size, _) in SIZES {
-            r = r.push(icon_button("settings", "Settings").variant(*v).size(size).on_press(Message::Press("icon")));
-        }
-        r = r.push(icon_button("play", "Play").variant(*v).round(true).size(ControlSize::Xl).on_press(Message::Press("play")));
-        r = r.push(icon_button("trash-2", "Delete").variant(*v));
-        r.into()
-    });
+    let icon_rows =
+        [(IconVariant::Ghost, "Ghost"), (IconVariant::Secondary, "Secondary"), (IconVariant::Primary, "Primary")]
+            .iter()
+            .map(|(v, name)| {
+                let mut r = row![caption(*name).class(TextClass::Muted).width(s.control_2xl * 2.0)]
+                    .spacing(s.space_s)
+                    .align_y(Alignment::Center);
+                for (size, _) in SIZES {
+                    r = r.push(
+                        icon_button("settings", "Settings").variant(*v).size(size).on_press(Message::Press("icon")),
+                    );
+                }
+                r = r.push(
+                    icon_button("play", "Play")
+                        .variant(*v)
+                        .round(true)
+                        .size(ControlSize::Xl)
+                        .on_press(Message::Press("play")),
+                );
+                r = r.push(icon_button("trash-2", "Delete").variant(*v));
+                r.into()
+            });
     let toggles = row![
         caption("Toggles").class(TextClass::Muted).width(s.control_2xl * 2.0),
         icon_button("wifi", "Wi-Fi").selected(g.toggle("wifi")).on_press(Message::Toggle("wifi", !g.toggle("wifi"))),

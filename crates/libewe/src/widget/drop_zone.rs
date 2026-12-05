@@ -231,9 +231,10 @@ impl<'a, Message: Clone + 'a> From<FileDropZone<'a, Message>> for Element<'a, Me
         }
         let pad = s.space_md;
         // at least 3 × control-2xl tall: a strut beside the content
-        let content = container(row![space().width(0).height(3.0 * s.control_2xl - 2.0 * pad), col].align_y(Alignment::Center))
-            .padding(pad)
-            .width(z.width);
+        let content =
+            container(row![space().width(0).height(3.0 * s.control_2xl - 2.0 * pad), col].align_y(Alignment::Center))
+                .padding(pad)
+                .width(z.width);
         let frame = canvas::Canvas::new(ZoneFrame { state: z.state }).width(Length::Fill).height(Length::Fill);
         stack![content].push_under(frame).into()
     }
@@ -364,9 +365,8 @@ impl<'a, Message: Clone + 'a> From<FileRow<'a, Message>> for Element<'a, Message
         if let Some(p) = f.progress {
             body = body.push(progress_bar(0.0..=1.0, p).girth(s.space_xs).class(Progress::Accent));
         } else if let Some(m) = f.meta {
-            body = body.push(
-                text(m).size(s.font_xs).line_height(Pixels(s.line_xs)).font(font::SANS).class(TextClass::Muted),
-            );
+            body = body
+                .push(text(m).size(s.font_xs).line_height(Pixels(s.line_xs)).font(font::SANS).class(TextClass::Muted));
         }
         let label = if f.remove_icon == "x" { crate::tr!("libewe-cancel") } else { crate::tr!("libewe-remove") };
         let r = row![

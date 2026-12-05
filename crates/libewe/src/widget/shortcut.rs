@@ -30,13 +30,13 @@ use iced::widget::{container, row};
 use iced::{Alignment, Event, Length, Padding, Rectangle, Size, Vector};
 
 use super::button::{ControlSize, icon_button};
+use super::ellipsis::ellipsis;
 use super::field::{FieldProps, field_props};
 use super::input::{Look, frame};
-use super::ellipsis::ellipsis;
+use crate::Element;
 use crate::focus::{Ring, focusable};
 use crate::theme::{self, Container, Text as TextClass, Theme};
 use crate::typography::Type;
-use crate::Element;
 
 type Renderer = iced::Renderer;
 
@@ -69,11 +69,12 @@ impl Shortcut {
 
     /// The key names in display order: `["Super", "Shift", "S"]`.
     pub fn keys(&self) -> Vec<String> {
-        let mut keys: Vec<String> = [(self.logo, "Super"), (self.ctrl, "Ctrl"), (self.alt, "Alt"), (self.shift, "Shift")]
-            .iter()
-            .filter(|(on, _)| *on)
-            .map(|(_, n)| (*n).to_string())
-            .collect();
+        let mut keys: Vec<String> =
+            [(self.logo, "Super"), (self.ctrl, "Ctrl"), (self.alt, "Alt"), (self.shift, "Shift")]
+                .iter()
+                .filter(|(on, _)| *on)
+                .map(|(_, n)| (*n).to_string())
+                .collect();
         keys.extend(self.key.clone());
         keys
     }
@@ -179,8 +180,17 @@ fn key_name(key: &Key) -> Option<String> {
     Some(match key {
         Key::Character(c) => c.to_uppercase(),
         Key::Named(n) => match n {
-            Named::Shift | Named::Control | Named::Alt | Named::Super | Named::Meta | Named::Hyper
-            | Named::AltGraph | Named::Fn | Named::FnLock | Named::CapsLock | Named::NumLock => return None,
+            Named::Shift
+            | Named::Control
+            | Named::Alt
+            | Named::Super
+            | Named::Meta
+            | Named::Hyper
+            | Named::AltGraph
+            | Named::Fn
+            | Named::FnLock
+            | Named::CapsLock
+            | Named::NumLock => return None,
             Named::Space => "Space".into(),
             Named::Escape => "Esc".into(),
             Named::Enter => "Enter".into(),
@@ -351,7 +361,11 @@ impl<'a, Message: Clone + 'a> From<ShortcutRecorder<'a, Message>> for Element<'a
         if !r.disabled {
             match (&r.value, r.recording, &r.on_clear, &r.on_reset) {
                 (Some(_), false, Some(clear), _) => {
-                    content = content.push(icon_button("x", crate::tr!("libewe-shortcut-clear")).size(ControlSize::Sm).on_press(clear.clone()))
+                    content = content.push(
+                        icon_button("x", crate::tr!("libewe-shortcut-clear"))
+                            .size(ControlSize::Sm)
+                            .on_press(clear.clone()),
+                    )
                 }
                 (_, _, _, Some(reset)) if r.value.is_none() || r.recording => {
                     let differs = r.default.is_some() && r.default != r.value;
@@ -588,10 +602,7 @@ mod tests {
             interpret(&Key::Named(Named::Escape), Modifiers::CTRL),
             Recorded::Record(Shortcut::parse("Ctrl+Esc").unwrap())
         );
-        assert_eq!(
-            interpret(&Key::Named(Named::Delete), Modifiers::CTRL | Modifiers::ALT),
-            Recorded::Ignore
-        );
+        assert_eq!(interpret(&Key::Named(Named::Delete), Modifiers::CTRL | Modifiers::ALT), Recorded::Ignore);
         assert_eq!(interpret(&Key::Named(Named::F5), none), Recorded::Record(Shortcut::key("F5")));
     }
 }

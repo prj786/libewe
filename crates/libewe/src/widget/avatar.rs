@@ -1,7 +1,7 @@
 //! Avatar (`design/system/components/Avatar`): a person, an account or a
 //! machine — a photo, initials or an icon — and [`avatar_stack`] for groups.
 //!
-//! ```ignore
+//! ```text
 //! use ewe::widget::{avatar, avatar_stack, AvatarSize, Presence};
 //! avatar("Sam Carter")                                  // "SC" on accent-subtle
 //! avatar("Sam Carter").image(handle).size(AvatarSize::Lg)
@@ -171,12 +171,9 @@ impl<'a, Message: 'a> From<Avatar<'a>> for Element<'a, Message> {
         let letters = a.label.clone().unwrap_or_else(|| initials(&a.name));
         let neutral = a.neutral || (a.image.is_none() && (a.icon.is_some() || letters.is_empty()));
         let face: Element<'a, Message> = match a.image {
-            Some(handle) => image(handle)
-                .content_fit(ContentFit::Cover)
-                .width(side)
-                .height(side)
-                .border_radius(radius)
-                .into(),
+            Some(handle) => {
+                image(handle).content_fit(ContentFit::Cover).width(side).height(side).border_radius(radius).into()
+            }
             None => {
                 let inner: Element<'a, Message> = if a.icon.is_some() || letters.is_empty() {
                     // 55 % of the avatar
@@ -193,7 +190,11 @@ impl<'a, Message: 'a> From<Avatar<'a>> for Element<'a, Message> {
                     .center(side)
                     .class(Container::custom(move |th: &Theme| {
                         let c = th.colors();
-                        let (fill, fg) = if neutral { (c.surface_hover, c.text_secondary) } else { (c.accent_subtle, c.accent_text) };
+                        let (fill, fg) = if neutral {
+                            (c.surface_hover, c.text_secondary)
+                        } else {
+                            (c.accent_subtle, c.accent_text)
+                        };
                         container::Style {
                             background: Some(bg(fill)),
                             text_color: Some(theme::color(fg)),
@@ -209,21 +210,23 @@ impl<'a, Message: 'a> From<Avatar<'a>> for Element<'a, Message> {
             Some(p) => {
                 let ring = sh.border_2;
                 let dot = (side / 4.0).max(s.space_s);
-                let dot = container(space().width(dot).height(dot)).padding(ring).class(Container::custom(move |th: &Theme| {
-                    let c = th.colors();
-                    let fill = match p {
-                        Presence::Online => c.success,
-                        Presence::Away => c.warning,
-                        Presence::Busy => c.danger,
-                        Presence::Offline => c.text_disabled,
-                    };
-                    // the ring is a 2px border in the surface colour around the dot
-                    container::Style {
-                        background: Some(bg(fill)),
-                        border: theme::outline(c.surface_base, ring, th.tokens().shape.full),
-                        ..container::Style::default()
-                    }
-                }));
+                let dot = container(space().width(dot).height(dot)).padding(ring).class(Container::custom(
+                    move |th: &Theme| {
+                        let c = th.colors();
+                        let fill = match p {
+                            Presence::Online => c.success,
+                            Presence::Away => c.warning,
+                            Presence::Busy => c.danger,
+                            Presence::Offline => c.text_disabled,
+                        };
+                        // the ring is a 2px border in the surface colour around the dot
+                        container::Style {
+                            background: Some(bg(fill)),
+                            border: theme::outline(c.surface_base, ring, th.tokens().shape.full),
+                            ..container::Style::default()
+                        }
+                    },
+                ));
                 // the dot's box sits in the corner; its ring overflows by 2px
                 anchored(face, dot, Corner::BottomRight, Vector::new(ring, ring)).into()
             }

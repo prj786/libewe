@@ -325,16 +325,12 @@ pub fn run<A: App>() -> iced::Result {
         ..Default::default()
     };
 
-    let mut application = iced::application(
-        move || boot::<A>(args.clone(), settings.size),
-        update::<A>,
-        view::<A>,
-    )
-    .title(|r: &Runtime<A>| r.app.title())
-    .theme(|_: &Runtime<A>| theme::current())
-    .subscription(subscription::<A>)
-    .window(window)
-    .default_font(font::SANS);
+    let mut application = iced::application(move || boot::<A>(args.clone(), settings.size), update::<A>, view::<A>)
+        .title(|r: &Runtime<A>| r.app.title())
+        .theme(|_: &Runtime<A>| theme::current())
+        .subscription(subscription::<A>)
+        .window(window)
+        .default_font(font::SANS);
     for face in font::FILES {
         application = application.font(*face);
     }
@@ -342,14 +338,7 @@ pub fn run<A: App>() -> iced::Result {
 }
 
 fn boot<A: App>(args: Args, size: Size) -> (Runtime<A>, Task<Message<A::Message>>) {
-    let core = Core {
-        id: A::ID,
-        name: A::NAME,
-        version: A::VERSION,
-        args,
-        window_size: size,
-        window: None,
-    };
+    let core = Core { id: A::ID, name: A::NAME, version: A::VERSION, args, window_size: size, window: None };
     let (app, task) = A::init(&core);
     let opened = window::oldest().and_then(|id| Task::done(Message::Opened(id)));
     (Runtime { app, core }, Task::batch([task.map(Message::App), opened]))
@@ -440,7 +429,14 @@ mod tests {
     #[test]
     fn args_split_and_resolve() {
         let a = Args::parse(
-            vec!["--page=displays".into(), "a.txt".into(), "file:///tmp/b%20c.png".into(), "https://x.y".into(), "--".into(), "-weird".into()],
+            vec![
+                "--page=displays".into(),
+                "a.txt".into(),
+                "file:///tmp/b%20c.png".into(),
+                "https://x.y".into(),
+                "--".into(),
+                "-weird".into(),
+            ],
             PathBuf::from("/home/me"),
         );
         assert_eq!(a.flags, vec!["--page=displays"]);

@@ -18,12 +18,12 @@ use iced::widget::canvas::{Canvas, Frame, Geometry, Path, Program};
 use iced::widget::{button as iced_button, container, row};
 use iced::{Border, Length, Point, Rectangle, Shadow, mouse};
 
-use super::tooltip::tooltip;
 use super::marks::dashed_circle;
+use super::tooltip::tooltip;
+use crate::Element;
 use crate::focus::{self, Axis, Ring, focusable};
 use crate::icon::icon;
 use crate::theme::{self, Button as BtnClass, Container, Text as TextClass, Theme, bg, color, outline};
-use crate::Element;
 use crate::widget::size::ControlSize;
 use ewe_tokens::{AccentPreset, Rgba};
 
@@ -96,7 +96,14 @@ struct Custom;
 
 impl<Message> Program<Message, Theme, Renderer> for Custom {
     type State = ();
-    fn draw(&self, _state: &(), renderer: &Renderer, theme: &Theme, bounds: Rectangle, _cursor: mouse::Cursor) -> Vec<Geometry> {
+    fn draw(
+        &self,
+        _state: &(),
+        renderer: &Renderer,
+        theme: &Theme,
+        bounds: Rectangle,
+        _cursor: mouse::Cursor,
+    ) -> Vec<Geometry> {
         let t = theme.tokens();
         let c = &t.color;
         let mut frame = Frame::new(renderer, bounds.size());
@@ -177,10 +184,7 @@ impl<'a, Message: Clone + 'a> From<AccentPicker<'a, Message>> for Element<'a, Me
             let f = focusable(b).on_activate(custom).ring(Ring::Outside).radius(t.shape.full);
             items = items.push(tooltip(f, if selected { p.value.to_hex() } else { crate::tr!("libewe-custom-color") }));
         }
-        focus::group(items.wrap())
-            .axis(Axis::Horizontal)
-            .on_move_maybe(move |i| stops.get(i).cloned().flatten())
-            .into()
+        focus::group(items.wrap()).axis(Axis::Horizontal).on_move_maybe(move |i| stops.get(i).cloned().flatten()).into()
     }
 }
 
