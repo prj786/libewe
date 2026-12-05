@@ -10,23 +10,35 @@
 //!   classes every iced widget is drawn with.
 //! - [`typography`], [`icon`], [`font`]: the type scale, Lucide, Geist.
 //! - [`widget`]: the design system's components.
+//! - [`motion`]: the motion table, tweens, loops and self-animating canvases.
 //! - [`focus`]: keyboard focus for every control — Tab order, the focus ring,
 //!   Enter/Space, arrow-key groups.
 //! - [`app`]: the runtime — window, app id, single instance, `--version`, live
 //!   theme, the app shell (rail, header, pane).
+//! - [`desktop`]: `ewe.conf` (read, follow, write through `ewe-conf`), app
+//!   state, XDG, desktop entries, icons, default apps, open, recent files.
+//! - [`dialog`]: open / save through the portal — the shell's own picker.
+//! - [`notify`]: notifications with actions.
+//! - [`i18n`]: Fluent catalogues in the machine's language, [`tr!`].
 //!
 //! ```ignore
 //! use ewe::prelude::*;
 //! ```
 
 pub mod app;
+pub mod desktop;
+pub mod dialog;
 pub mod focus;
 pub mod font;
+pub mod i18n;
 pub mod icon;
+pub mod motion;
+pub mod notify;
 pub mod theme;
 pub mod typography;
 pub mod widget;
 
+pub use ewe_desktop;
 pub use ewe_tokens as tokens;
 pub use iced;
 pub use theme::Theme;

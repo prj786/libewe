@@ -20,6 +20,8 @@ pub mod pages;
 mod tests;
 #[cfg(test)]
 mod controls_tests;
+#[cfg(test)]
+mod tests_display;
 
 pub use pages::Page;
 

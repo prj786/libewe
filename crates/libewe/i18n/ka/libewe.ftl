@@ -1,0 +1,42 @@
+# libewe — ქართული. A first draft by the toolkit's author: a native speaker
+# should review it before it ships. Georgian is never uppercased, and a noun
+# after a number stays singular ("3 ელემენტი").
+
+## Buttons and actions
+libewe-back = უკან
+libewe-cancel = გაუქმება
+libewe-close = დახურვა
+libewe-ok = კარგი
+libewe-done = მზადაა
+libewe-open = გახსნა
+libewe-save = შენახვა
+libewe-delete = წაშლა
+libewe-clear = გასუფთავება
+libewe-retry = ხელახლა ცდა
+libewe-more = მეტი
+
+## Editing
+libewe-copy = კოპირება
+libewe-cut = ამოჭრა
+libewe-paste = ჩასმა
+libewe-select-all = ყველაფრის მონიშვნა
+libewe-undo = დაბრუნება
+libewe-redo = გამეორება
+
+## Fields
+libewe-search = ძიება
+libewe-show-password = პაროლის ჩვენება
+libewe-hide-password = პაროლის დამალვა
+
+## File dialogs
+libewe-open-file = ფაილის გახსნა
+libewe-open-files = ფაილების გახსნა
+libewe-open-folder = საქაღალდის გახსნა
+libewe-save-file = ფაილის შენახვა
+
+## States
+libewe-loading = იტვირთება…
+libewe-items = { $count ->
+    [one] { $count } ელემენტი
+   *[other] { $count } ელემენტი
+}

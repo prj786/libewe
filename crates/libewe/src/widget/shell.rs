@@ -217,16 +217,9 @@ impl<'a, Id: Clone + PartialEq + 'a, Message: Clone + 'a> SideNav<'a, Id, Messag
     }
 }
 
+/// The rail's count badge: the Badge component, neutral.
 fn count_badge<'a, Message: 'a>(label: String) -> Element<'a, Message> {
-    let t = theme::tokens();
-    let s = &t.size;
-    let h = s.line_xs + 2.0 * t.shape.border_1;
-    container(text(label).size(s.font_xs).line_height(Pixels(s.line_xs)).font(font::sans(iced::font::Weight::Medium)))
-        .padding(Padding::from([0.0, s.space_xs]))
-        .height(h)
-        .center_y(h)
-        .class(Container::Badge { tone: theme::Tone::Neutral, solid: false })
-        .into()
+    crate::widget::badge::badge(label).into()
 }
 
 impl<'a, Id: Clone + PartialEq + 'a, Message: Clone + 'a> From<SideNav<'a, Id, Message>> for Element<'a, Message> {
@@ -407,7 +400,7 @@ impl<'a, Message: Clone + 'a> From<HeaderBar<'a, Message>> for Element<'a, Messa
         }
         let mut line = row![].spacing(s.space_s).align_y(if page { Alignment::End } else { Alignment::Center });
         if let Some(m) = h.back {
-            line = line.push(icon_button("arrow-left", "Back").size(ControlSize::Md).on_press(m));
+            line = line.push(icon_button("arrow-left", crate::i18n::tr("libewe-back")).size(ControlSize::Md).on_press(m));
         }
         line = line.push(titles);
         if !h.actions.is_empty() {

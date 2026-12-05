@@ -210,28 +210,45 @@ impl<'a, Message: Clone + 'a> Button<'a, Message> {
 
 impl<'a, Message: Clone + 'a> From<Button<'a, Message>> for Element<'a, Message> {
     fn from(b: Button<'a, Message>) -> Self {
+        use crate::widget::spinner::{SpinnerSize, SpinnerTone, spinner};
         let m = b.size.button();
-        // TODO(spinner): an animated Spinner once the component lands; until then
-        // Lucide's loader glyph keeps the width stable.
-        let lead = if b.loading { Some("loader-circle") } else { b.icon };
         let label = text(b.label)
             .size(m.font_size)
             .line_height(Pixels(m.line_height))
             .font(font::sans(iced::font::Weight::Medium))
             .wrapping(text::Wrapping::None);
         let mut content = row![].spacing(m.gap).align_y(Alignment::Center);
-        if let Some(name) = lead {
+        if b.loading {
+            // Loading: a Spinner replaces the leading icon (Button card).
+            let size = match b.size {
+                ControlSize::Sm => SpinnerSize::Sm,
+                ControlSize::Md | ControlSize::Lg => SpinnerSize::Md,
+                ControlSize::Xl | ControlSize::Xxl => SpinnerSize::Lg,
+            };
+            let tone = if b.variant == Variant::Primary { SpinnerTone::OnAccent } else { SpinnerTone::Neutral };
+            content = content.push(spinner().size(size).tone(tone));
+        } else if let Some(name) = b.icon {
             content = content.push(icon(name).px(m.icon));
         }
         content = content.push(label);
         if let Some(name) = b.trailing {
             content = content.push(icon(name).px(m.icon));
         }
-        let class = match b.variant {
+        let variant = b.variant;
+        let paint = move |v: Variant| match v {
             Variant::Primary => Class::Primary,
             Variant::Secondary => Class::Secondary,
             Variant::Ghost => Class::Ghost,
             Variant::Danger => Class::Danger,
+        };
+        // A loading button ignores clicks but keeps its variant's look (it is
+        // busy, not disabled): no on_press, painted as the variant at rest.
+        let class = if b.loading {
+            Class::custom(move |theme, _status| {
+                <crate::Theme as iced::widget::button::Catalog>::style(theme, &paint(variant), iced::widget::button::Status::Active)
+            })
+        } else {
+            paint(variant)
         };
         let on_press = if b.loading { None } else { b.on_press };
         let btn = iced_button(container(content).center_y(Length::Fill).center_x(b.width))

@@ -12,6 +12,7 @@ what is specific to this repo.
 | path | what |
 |---|---|
 | `crates/ewe-tokens/` | the v3 design tokens, typed; reads + watches `~/.config/quickshell/theme-tokens.json`; no UI toolkit |
+| `crates/ewe-desktop/` | desktop integration, no UI toolkit: `ewe.conf` (read by dotted key, watched, written only through `ewe-conf set`), app state (`$XDG_STATE_HOME/<app-id>/`), XDG, desktop entries, icon theme, default apps (`mimeapps.list`, read only), open, `recently-used.xbel`, portals, notifications, Fluent i18n, panic → journal; libewe wraps it as `ewe::{desktop,dialog,notify,i18n}` |
 | `crates/libewe/` (lib `ewe`) | the toolkit: `theme` (Theme + every iced Catalog), `font`, `icon`, `typography`, `widget/*` (components), `app` (runtime) |
 | `examples/gallery/` | `ewe-gallery` (every component, a real app) and `ewe-shot` (headless PNGs) |
 | `assets/fonts/` | Geist/Geist Mono static instances + Lucide.ttf (generated, see `tools/`) |
@@ -57,6 +58,8 @@ so in your report and pick the closest documented pattern.
 cargo build --workspace
 cargo test --workspace
 cargo clippy --workspace
+# portals + notifications against a fake server on a PRIVATE bus (never your session):
+EWE_DESKTOP_PRIVATE_BUS=1 dbus-run-session -- cargo test -p ewe-desktop --test bus -- --ignored
 ICED_TEST_BACKEND=tiny-skia cargo run -q -p libewe-gallery --bin ewe-shot -- --out target/shots <page-slug>…
 ```
 
@@ -84,6 +87,19 @@ layout logic with `iced_test::Simulator` (`click`, `point_at`) instead.
   borders): apps draw their own header (`widget::shell::header_bar`).
 - The bundled Lucide font mixes old and new names; `icon::codepoint` resolves
   both through `ALIASES`. A missing name draws `circle-help` and logs in debug.
+- Animate with `crate::motion`. Loops and small tweens are self-driven
+  canvases (`motion::looping`, `motion::tweened`): they ask for frames only
+  while visible and moving, with no subscription and no message per frame.
+  Layout that changes over time keeps a `motion::Tween` in app state and
+  subscribes to `motion::frames(animating)`. Reduce motion: tweens cut; working
+  loops (spinner) run 3× slower; decorative ones (shimmer) stop.
+- iced draws a layer's quads before its text, so a fill that must cover text
+  (a badge on an icon) is drawn in `renderer.with_layer` — use
+  `widget::paint::anchored`, which also lets it overflow like CSS `absolute`.
+- A `Column`/`Row` takes on a `Fill` child's width when it is pushed; set
+  `.width(Length::Shrink)` *after* the pushes for a max-content column (see
+  `widget::key_value`). No negative margins: `Row::spacing` may be negative
+  (avatar stacks).
 - zbus's default `RequestName` flags are `AllowReplacement | ReplaceExisting |
   DoNotQueue`: a `connection::Builder::name()` that does not clear the first
   two lets every new process steal the name (`app/single.rs` clears them).

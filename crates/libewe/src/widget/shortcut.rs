@@ -26,17 +26,17 @@ use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{Operation, Tree, Widget, tree};
 use iced::advanced::{Clipboard, Shell, mouse, overlay, renderer};
 use iced::keyboard::{self, Key, Modifiers, key::Named};
-use iced::widget::{container, row, text};
-use iced::{Alignment, Event, Length, Padding, Pixels, Rectangle, Shadow, Size, Vector};
+use iced::widget::{container, row};
+use iced::{Alignment, Event, Length, Padding, Rectangle, Size, Vector};
 
 use super::button::{ControlSize, icon_button};
 use super::field::field;
 use super::input::{Look, frame};
 use super::ellipsis::ellipsis;
 use crate::focus::{Ring, focusable};
-use crate::theme::{self, Container, Text as TextClass, Theme, bg, color, outline};
+use crate::theme::{self, Container, Text as TextClass, Theme, bg};
 use crate::typography::Type;
-use crate::{Element, font};
+use crate::Element;
 
 type Renderer = iced::Renderer;
 
@@ -204,63 +204,9 @@ fn key_name(key: &Key) -> Option<String> {
     })
 }
 
-// ---------------------------------------------------------------------------
-// Key caps (a private Kbd until the display branch's lands)
-// ---------------------------------------------------------------------------
-
-/// One key cap: `.ewe-kbd` — Geist Mono 11/16 weight 500, `surface-raised`,
-/// 1px `border-strong` with a 2px bottom edge, `slight` radius.
-pub(crate) fn keycap<'a, Message: 'a>(name: &str) -> Element<'a, Message> {
-    let t = theme::tokens();
-    let s = &t.size;
-    let bw = t.shape.border_1;
-    let label = text(name.to_string())
-        .size(s.font_xs)
-        .line_height(Pixels(s.line_s))
-        .font(font::mono(iced::font::Weight::Medium))
-        .wrapping(text::Wrapping::None);
-    let cap = container(label)
-        .padding(Padding::from([0.0, s.space_xs]))
-        .height(s.line_s + 2.0 * bw)
-        .center_y(s.line_s + 2.0 * bw)
-        .class(Container::custom(|th: &Theme| {
-            let t = th.tokens();
-            let c = &t.color;
-            container::Style {
-                text_color: Some(color(c.text_secondary)),
-                background: Some(bg(c.surface_raised)),
-                border: outline(c.border_strong, t.shape.border_1, t.shape.slight),
-                // the 2px bottom edge: the outline colour peeking out below
-                shadow: Shadow {
-                    color: color(c.border_strong),
-                    offset: Vector::new(0.0, t.shape.border_2 - t.shape.border_1),
-                    blur_radius: 0.0,
-                },
-                snap: true,
-            }
-        }));
-    if name.chars().count() == 1 {
-        // min-width: line-height-s + 3 × border
-        cap.center_x(s.line_s + 3.0 * bw).into()
-    } else {
-        cap.into()
-    }
-}
-
-/// Key caps joined by "+" in `text-muted` (`.ewe-kbd-combo`).
+/// Key caps joined by "+" — the Kbd component.
 pub(crate) fn keycaps<'a, Message: 'a>(keys: &[String]) -> Element<'a, Message> {
-    let t = theme::tokens();
-    let s = &t.size;
-    let mut r = row![].spacing(s.space_xs).align_y(Alignment::Center);
-    for (i, k) in keys.iter().enumerate() {
-        if i > 0 {
-            r = r.push(
-                text("+").size(s.font_xs).line_height(Pixels(s.line_xs)).font(font::SANS).class(TextClass::Muted),
-            );
-        }
-        r = r.push(keycap(k));
-    }
-    r.into()
+    super::kbd::kbd(keys.iter().cloned()).into()
 }
 
 // ---------------------------------------------------------------------------
