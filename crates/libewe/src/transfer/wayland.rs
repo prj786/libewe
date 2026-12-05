@@ -4,10 +4,12 @@
 //! drags out and the files clipboard, and never blocks on another client: every
 //! pipe is read or written non-blocking from the loop, reads time out.
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::io::{ErrorKind, Read, Write};
 use std::os::fd::{AsRawFd, BorrowedFd};
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::time::Duration;
 
 use iced::futures::channel::oneshot;
@@ -18,6 +20,7 @@ use sctk::data_device_manager::data_offer::{DataOfferHandler, DragOffer, Selecti
 use sctk::data_device_manager::data_source::{CopyPasteSource, DataSourceHandler, DragSource};
 use sctk::data_device_manager::{DataDeviceManagerState, ReadPipe, WritePipe};
 use sctk::output::{OutputHandler, OutputState};
+use sctk::reexports::calloop;
 use sctk::reexports::calloop::channel::{self, Channel};
 use sctk::reexports::calloop::timer::{TimeoutAction, Timer};
 use sctk::reexports::calloop::{EventLoop, LoopHandle, PostAction, RegistrationToken};
@@ -51,8 +54,13 @@ use super::{
     clear_hover, publish, scale_of, set_dropped, set_hover,
 };
 
-/// How long a source gets to deliver a drop or a paste before we give up.
+/// How long a source gets to deliver a drop or a paste before we give up, and
+/// how long a destination gets to take what we send.
 const READ_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// The most a drop or a paste may carry: a list of paths, not the files.
+/// A source that sends more is misbehaving; the read fails.
+const MAX_READ: usize = 16 * 1024 * 1024;
 
 /// What the app asks the worker to do.
 pub(crate) enum Command {
@@ -172,14 +180,7 @@ struct Hover {
     applied: Option<Response>,
 }
 
-/// A pipe being read on the loop, and what to do with the bytes.
-struct ReadSlot {
-    pipe: RegistrationToken,
-    timer: RegistrationToken,
-    mime: String,
-    kind: ReadKind,
-}
-
+/// What to do with the bytes of a read, once it ends.
 enum ReadKind {
     Drop {
         window: window::Id,
@@ -234,8 +235,6 @@ struct State {
     latest_seat: Option<ObjectId>,
     windows: Vec<Attached>,
     hover: Option<Hover>,
-    reads: HashMap<u32, ReadSlot>,
-    next_read: u32,
     out: Option<OutDrag>,
     clip: Option<Clip>,
     exit: bool,
@@ -323,6 +322,145 @@ fn set_nonblocking(fd: &impl AsRawFd) -> bool {
         .is_ok()
 }
 
+// ---------------------------------------------------------------------------
+// Pipes on the loop
+// ---------------------------------------------------------------------------
+
+/// A pipe on the loop with its deadline: whichever ends first takes `done`
+/// and removes the other, so a stalled peer never keeps a source (and its
+/// descriptor) on the loop.
+struct OnLoop<D> {
+    done: Option<D>,
+    pipe: Option<RegistrationToken>,
+    timer: Option<RegistrationToken>,
+}
+
+/// Put `pipe` on the loop with a deadline. `on_ready` runs on each readiness
+/// and returns `Some(result)` when the transfer ended; the deadline ends it
+/// with `expired`. `done` gets the result once, after which both sources are
+/// gone (removing the pipe's source drops it: the descriptor closes). When
+/// the pipe cannot go on the loop, `done` comes back unrun.
+fn on_loop<S, P, R, D>(
+    handle: &LoopHandle<'static, S>,
+    pipe: P,
+    timeout: Duration,
+    expired: R,
+    mut on_ready: impl FnMut(&mut std::fs::File) -> Option<R> + 'static,
+    done: D,
+) -> Result<(), D>
+where
+    S: 'static,
+    P: calloop::EventSource<Event = (), Metadata = calloop::generic::NoIoDrop<std::fs::File>, Ret = PostAction>
+        + AsRawFd
+        + 'static,
+    R: 'static,
+    D: FnOnce(&mut S, R) + 'static,
+{
+    if !set_nonblocking(&pipe) {
+        return Err(done);
+    }
+    let slot = Rc::new(RefCell::new(OnLoop { done: Some(done), pipe: None, timer: None }));
+    let (s, h) = (slot.clone(), handle.clone());
+    let token = handle.insert_source(pipe, move |_, file, state: &mut S| {
+        // SAFETY: calloop hands the file back for the duration of the callback.
+        let Some(result) = on_ready(unsafe { file.get_mut() }) else { return PostAction::Continue };
+        let (done, timer) = {
+            let mut p = s.borrow_mut();
+            (p.done.take(), p.timer.take())
+        };
+        if let Some(t) = timer {
+            h.remove(t);
+        }
+        if let Some(done) = done {
+            done(state, result);
+        }
+        PostAction::Remove
+    });
+    let Ok(token) = token else {
+        return slot.borrow_mut().done.take().map_or(Ok(()), Err);
+    };
+    let (s, h) = (slot.clone(), handle.clone());
+    let mut expired = Some(expired);
+    let timer = handle.insert_source(Timer::from_duration(timeout), move |_, _, state: &mut S| {
+        let (done, pipe) = {
+            let mut p = s.borrow_mut();
+            (p.done.take(), p.pipe.take())
+        };
+        if let Some(p) = pipe {
+            h.remove(p);
+        }
+        if let (Some(done), Some(r)) = (done, expired.take()) {
+            done(state, r);
+        }
+        TimeoutAction::Drop
+    });
+    match timer {
+        Ok(timer) => {
+            let mut p = slot.borrow_mut();
+            p.pipe = Some(token);
+            p.timer = Some(timer);
+            Ok(())
+        }
+        Err(_) => {
+            handle.remove(token);
+            slot.borrow_mut().done.take().map_or(Ok(()), Err)
+        }
+    }
+}
+
+/// Read `pipe` to its end on the loop: at most `cap` bytes, within
+/// `timeout`. `done` gets the bytes, or `None` when the read failed, ran over
+/// `cap` (a source that never stops is not sending a list of files) or took
+/// too long. When the pipe cannot go on the loop, `done` comes back unrun.
+fn read_on_loop<S: 'static, D: FnOnce(&mut S, Option<Vec<u8>>) + 'static>(
+    handle: &LoopHandle<'static, S>,
+    pipe: ReadPipe,
+    cap: usize,
+    timeout: Duration,
+    done: D,
+) -> Result<(), D> {
+    let mut buf = Vec::new();
+    let mut chunk = [0u8; 8192];
+    let read = move |file: &mut std::fs::File| loop {
+        match file.read(&mut chunk) {
+            Ok(0) => return Some(Some(std::mem::take(&mut buf))),
+            Ok(n) if buf.len() + n > cap => return Some(None),
+            Ok(n) => buf.extend_from_slice(&chunk[..n]),
+            Err(e) if e.kind() == ErrorKind::Interrupted => {}
+            Err(e) if e.kind() == ErrorKind::WouldBlock => return None,
+            Err(_) => return Some(None),
+        }
+    };
+    on_loop(handle, pipe, timeout, None, read, done)
+}
+
+/// Write `bytes` to `pipe` on the loop. A destination that stops reading gets
+/// `timeout`; then the pipe is closed and the rest dropped. `done` hears
+/// whether everything went. When the pipe cannot go on the loop, `done`
+/// comes back unrun (and the pipe is closed).
+fn write_on_loop<S: 'static, D: FnOnce(&mut S, bool) + 'static>(
+    handle: &LoopHandle<'static, S>,
+    pipe: WritePipe,
+    bytes: Vec<u8>,
+    timeout: Duration,
+    done: D,
+) -> Result<(), D> {
+    let mut written = 0;
+    let write = move |file: &mut std::fs::File| loop {
+        if written >= bytes.len() {
+            return Some(true);
+        }
+        match file.write(&bytes[written..]) {
+            Ok(0) => return Some(false),
+            Ok(n) => written += n,
+            Err(e) if e.kind() == ErrorKind::Interrupted => {}
+            Err(e) if e.kind() == ErrorKind::WouldBlock => return None,
+            Err(_) => return Some(false),
+        }
+    };
+    on_loop(handle, pipe, timeout, false, write, done)
+}
+
 impl State {
     fn new(globals: &GlobalList, qh: &QueueHandle<State>, handle: LoopHandle<'static, State>) -> Option<State> {
         let ddm = DataDeviceManagerState::bind(globals, qh).ok()?;
@@ -344,8 +482,6 @@ impl State {
             latest_seat: None,
             windows: Vec::new(),
             hover: None,
-            reads: HashMap::new(),
-            next_read: 0,
             out: None,
             clip: None,
             exit: false,
@@ -424,58 +560,13 @@ impl State {
 
     // -- reading pipes ----------------------------------------------------
 
-    /// Read `pipe` on the loop (with a timeout) and finish `kind` with the
-    /// bytes. On failure `kind` comes back so the caller can answer.
-    #[allow(clippy::result_large_err)] // the kind comes back whole so the caller can answer
-    fn start_read(&mut self, pipe: ReadPipe, mime: String, kind: ReadKind) -> Result<(), ReadKind> {
-        if !set_nonblocking(&pipe) {
-            return Err(kind);
+    /// Read `pipe` on the loop and finish `kind` with the bytes (with `None`
+    /// at once when the read cannot even start).
+    fn start_read(&mut self, pipe: ReadPipe, mime: String, kind: ReadKind) {
+        let done = move |state: &mut State, bytes| state.finish_read(mime, kind, bytes);
+        if let Err(done) = read_on_loop(&self.handle, pipe, MAX_READ, READ_TIMEOUT, done) {
+            done(self, None);
         }
-        let id = self.next_read;
-        self.next_read = self.next_read.wrapping_add(1);
-        let mut buf = Vec::new();
-        let mut chunk = [0u8; 8192];
-        let pipe = self.handle.insert_source(pipe, move |_, file, state: &mut State| {
-            // SAFETY: calloop hands the file back for the duration of the callback.
-            let file = unsafe { file.get_mut() };
-            loop {
-                match file.read(&mut chunk) {
-                    Ok(0) => {
-                        state.read_done(id, Some(std::mem::take(&mut buf)));
-                        break PostAction::Remove;
-                    }
-                    Ok(n) => buf.extend_from_slice(&chunk[..n]),
-                    Err(e) if e.kind() == ErrorKind::WouldBlock => break PostAction::Continue,
-                    Err(_) => {
-                        state.read_done(id, None);
-                        break PostAction::Remove;
-                    }
-                }
-            }
-        });
-        let Ok(pipe) = pipe else { return Err(kind) };
-        let timer = self.handle.insert_source(Timer::from_duration(READ_TIMEOUT), move |_, _, state: &mut State| {
-            state.read_timed_out(id);
-            TimeoutAction::Drop
-        });
-        let Ok(timer) = timer else {
-            self.handle.remove(pipe);
-            return Err(kind);
-        };
-        self.reads.insert(id, ReadSlot { pipe, timer, mime, kind });
-        Ok(())
-    }
-
-    fn read_done(&mut self, id: u32, bytes: Option<Vec<u8>>) {
-        let Some(slot) = self.reads.remove(&id) else { return };
-        self.handle.remove(slot.timer);
-        self.finish_read(slot.mime, slot.kind, bytes);
-    }
-
-    fn read_timed_out(&mut self, id: u32) {
-        let Some(slot) = self.reads.remove(&id) else { return };
-        self.handle.remove(slot.pipe);
-        self.finish_read(slot.mime, slot.kind, None);
     }
 
     fn finish_read(&mut self, mime: String, kind: ReadKind, bytes: Option<Vec<u8>>) {
@@ -506,19 +597,13 @@ impl State {
                     return;
                 }
                 if kde_cut && mime == formats::URI_LIST {
-                    // Dolphin: the cut flag travels separately
-                    let paths = parsed.paths.clone();
-                    let kind = ReadKind::PasteKde { reply, paths };
-                    let kind = match offer.receive(formats::KDE_CUT_SELECTION.to_string()) {
-                        Ok(pipe) => match self.start_read(pipe, formats::KDE_CUT_SELECTION.into(), kind) {
-                            Ok(()) => return,
-                            Err(kind) => kind,
-                        },
-                        Err(_) => kind,
-                    };
-                    // the flag could not be read: a copy is the safe answer
-                    if let ReadKind::PasteKde { reply, paths } = kind {
-                        let _ = reply.send(Some(FilesClip { paths, cut: false }));
+                    // Dolphin: the cut flag travels separately (a flag that
+                    // cannot be read leaves a copy, the safe answer)
+                    let kind = ReadKind::PasteKde { reply, paths: parsed.paths };
+                    let mime = formats::KDE_CUT_SELECTION.to_string();
+                    match offer.receive(mime.clone()) {
+                        Ok(pipe) => self.start_read(pipe, mime, kind),
+                        Err(_) => self.finish_read(mime, kind, None),
                     }
                     return;
                 }
@@ -529,27 +614,6 @@ impl State {
                 let _ = reply.send(Some(FilesClip { paths, cut }));
             }
         }
-    }
-
-    // -- writing pipes ----------------------------------------------------
-
-    fn write_pipe(&mut self, pipe: WritePipe, bytes: Vec<u8>) {
-        if !set_nonblocking(&pipe) {
-            return;
-        }
-        let mut written = 0;
-        let _ = self.handle.insert_source(pipe, move |_, file, _: &mut State| {
-            // SAFETY: calloop hands the file back for the duration of the callback.
-            let file = unsafe { file.get_mut() };
-            loop {
-                match file.write(&bytes[written..]) {
-                    Ok(n) if written + n >= bytes.len() => break PostAction::Remove,
-                    Ok(n) => written += n,
-                    Err(e) if e.kind() == ErrorKind::WouldBlock => break PostAction::Continue,
-                    Err(_) => break PostAction::Remove,
-                }
-            }
-        });
     }
 
     // -- drags out --------------------------------------------------------
@@ -662,13 +726,7 @@ impl State {
         };
         let kde_cut = mimes.iter().any(|m| m == formats::KDE_CUT_SELECTION);
         match offer.receive(mime.clone()) {
-            Ok(pipe) => {
-                if let Err(ReadKind::Paste { reply, .. }) =
-                    self.start_read(pipe, mime, ReadKind::Paste { reply, offer, kde_cut })
-                {
-                    let _ = reply.send(None);
-                }
-            }
+            Ok(pipe) => self.start_read(pipe, mime, ReadKind::Paste { reply, offer, kde_cut }),
             Err(_) => {
                 let _ = reply.send(None);
             }
@@ -860,13 +918,9 @@ impl DataDeviceHandler for State {
         };
         let action = settled(offer.selected_action, h.response.preferred);
         match offer.receive(mime.clone()) {
-            Ok(pipe) => {
-                let kind = ReadKind::Drop { window, position, action, offer: offer.clone() };
-                if self.start_read(pipe, mime, kind).is_err() {
-                    offer.destroy();
-                    self.end_hover(window);
-                }
-            }
+            // a read that cannot start ends like a failed one: the offer is
+            // destroyed and the drag leaves
+            Ok(pipe) => self.start_read(pipe, mime, ReadKind::Drop { window, position, action, offer }),
             Err(_) => {
                 offer.destroy();
                 self.end_hover(window);
@@ -901,7 +955,9 @@ impl DataSourceHandler for State {
             None
         };
         if let Some(bytes) = content {
-            self.write_pipe(pipe, bytes);
+            // a destination that stops reading gets the read timeout, then
+            // the pipe is closed and the rest dropped
+            let _ = write_on_loop(&self.handle, pipe, bytes, READ_TIMEOUT, |_: &mut State, _| {});
         }
     }
 
@@ -1007,5 +1063,87 @@ mod tests {
         assert_eq!(icon_geometry(&icon(40, 20, 1, 799), None), None);
         assert_eq!(icon_geometry(&icon(u32::MAX, u32::MAX, 1, 16), None), None);
         assert_eq!(icon_geometry(&icon(65536, 65536, 1, 16), None), None, "4 GiB: over the cap, not a wrap");
+    }
+
+    /// The pipe helpers on a real loop, no compositor.
+    struct Loop {
+        reads: Vec<Option<Vec<u8>>>,
+        writes: Vec<bool>,
+    }
+
+    fn run_until(lp: &mut calloop::EventLoop<'static, Loop>, l: &mut Loop, until: impl Fn(&Loop) -> bool) {
+        let end = std::time::Instant::now() + Duration::from_secs(5);
+        while !until(l) && std::time::Instant::now() < end {
+            lp.dispatch(Some(Duration::from_millis(10)), l).expect("dispatch");
+        }
+        assert!(until(l), "the loop got there");
+    }
+
+    #[test]
+    fn a_read_ends_with_its_bytes_and_never_runs_over_its_cap_or_its_time() {
+        let mut lp = calloop::EventLoop::<Loop>::try_new().expect("a loop");
+        let h = lp.handle();
+        let mut l = Loop { reads: Vec::new(), writes: Vec::new() };
+        let push = |l: &mut Loop, b| l.reads.push(b);
+        // a list of files, then the end
+        let (r, mut w) = std::io::pipe().expect("a pipe");
+        w.write_all(b"file:///a\r\n").expect("write");
+        drop(w);
+        assert!(read_on_loop(&h, ReadPipe::from(std::os::fd::OwnedFd::from(r)), 64, READ_TIMEOUT, push).is_ok());
+        run_until(&mut lp, &mut l, |l| l.reads.len() == 1);
+        assert_eq!(l.reads[0].as_deref(), Some(&b"file:///a\r\n"[..]));
+        // a source that sends more than the cap (and has not stopped): failed
+        let (r, mut w) = std::io::pipe().expect("a pipe");
+        w.write_all(&[b'x'; 4096]).expect("write");
+        assert!(read_on_loop(&h, ReadPipe::from(std::os::fd::OwnedFd::from(r)), 1024, READ_TIMEOUT, push).is_ok());
+        run_until(&mut lp, &mut l, |l| l.reads.len() == 2);
+        assert_eq!(l.reads[1], None);
+        // a source that never sends: timed out
+        let (r, _w) = std::io::pipe().expect("a pipe");
+        let t = Duration::from_millis(50);
+        assert!(read_on_loop(&h, ReadPipe::from(std::os::fd::OwnedFd::from(r)), 1024, t, push).is_ok());
+        run_until(&mut lp, &mut l, |l| l.reads.len() == 3);
+        assert_eq!(l.reads[2], None);
+        // nothing is called twice once both sources are gone
+        lp.dispatch(Some(Duration::from_millis(100)), &mut l).expect("dispatch");
+        assert_eq!(l.reads.len(), 3);
+    }
+
+    #[test]
+    fn a_write_a_destination_stops_reading_is_closed_after_its_time() {
+        let mut lp = calloop::EventLoop::<Loop>::try_new().expect("a loop");
+        let h = lp.handle();
+        let mut l = Loop { reads: Vec::new(), writes: Vec::new() };
+        let push = |l: &mut Loop, all| l.writes.push(all);
+        // a destination that reads: everything goes, then the end
+        let (mut r, w) = std::io::pipe().expect("a pipe");
+        let pipe = WritePipe::from(std::os::fd::OwnedFd::from(w));
+        assert!(write_on_loop(&h, pipe, b"copy\nfile:///a".to_vec(), READ_TIMEOUT, push).is_ok());
+        run_until(&mut lp, &mut l, |l| l.writes.len() == 1);
+        assert!(l.writes[0]);
+        let mut got = Vec::new();
+        r.read_to_end(&mut got).expect("read to the end");
+        assert_eq!(got, b"copy\nfile:///a");
+        // one that never reads: more than a pipe holds, and then the time is up
+        let (r, w) = std::io::pipe().expect("a pipe");
+        let pipe = WritePipe::from(std::os::fd::OwnedFd::from(w));
+        let t = Duration::from_millis(50);
+        assert!(write_on_loop(&h, pipe, vec![b'x'; 4 << 20], t, push).is_ok());
+        run_until(&mut lp, &mut l, |l| l.writes.len() == 2);
+        assert!(!l.writes[1], "not everything went");
+        // the write end is closed: the destination drains what fit and sees
+        // the end (a pipe still open would block, so read without blocking)
+        assert!(set_nonblocking(&r));
+        let mut r = r;
+        let mut buf = vec![0u8; 1 << 16];
+        let mut total = 0;
+        loop {
+            match r.read(&mut buf) {
+                Ok(0) => break,
+                Ok(n) => total += n,
+                Err(e) => panic!("the write end is still open: {e}"),
+            }
+        }
+        assert!(total > 0 && total < 4 << 20, "{total} bytes fit before the time ran out");
     }
 }
