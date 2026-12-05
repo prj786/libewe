@@ -56,8 +56,16 @@ libewe-open-files = Open files
 libewe-open-folder = Open folder
 libewe-save-file = Save file
 
+## About
+# The title of an About dialog: "About ewe Files".
+libewe-about = About { $app }
+libewe-about-license = License
+libewe-copy-debug-info = Copy debug info
+
 ## States
 libewe-loading = Loading…
+libewe-offline = Offline
+libewe-offline-description = Check your connection, then try again.
 libewe-items = { $count ->
     [one] One item
    *[other] { $count } items
