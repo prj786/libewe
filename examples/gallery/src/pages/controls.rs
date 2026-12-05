@@ -419,21 +419,21 @@ fn checks(g: &Gallery) -> Element<'_, Message> {
         row![
             caption("Unchecked").class(TextClass::Muted).width(s.control_2xl * 1.5),
             checkbox("Default", g.toggle("check-un")).on_toggle(tog("check-un")),
-            checkbox("Error", false).error(true).on_toggle(tog("check-x")),
+            checkbox("Error", false).invalid(true).on_toggle(tog("check-x")),
             checkbox::<Message>("Disabled", false),
         ]
         .spacing(s.space_md),
         row![
             caption("Checked").class(TextClass::Muted).width(s.control_2xl * 1.5),
             checkbox("Default", g.toggle("check-checked")).on_toggle(tog("check-checked")),
-            checkbox("Error", true).error(true).on_toggle(tog("check-x")),
+            checkbox("Error", true).invalid(true).on_toggle(tog("check-x")),
             checkbox::<Message>("Disabled", true),
         ]
         .spacing(s.space_md),
         row![
             caption("Mixed").class(TextClass::Muted).width(s.control_2xl * 1.5),
             checkbox("Default", false).indeterminate(true).on_toggle(tog("check-x")),
-            checkbox("Error", false).indeterminate(true).error(true).on_toggle(tog("check-x")),
+            checkbox("Error", false).indeterminate(true).invalid(true).on_toggle(tog("check-x")),
             checkbox::<Message>("Disabled", false).indeterminate(true),
         ]
         .spacing(s.space_md),
@@ -474,14 +474,14 @@ fn radios(g: &Gallery) -> Element<'_, Message> {
         row![
             caption("Unselected").class(TextClass::Muted).width(s.control_2xl * 1.5),
             radio("Default", "a", None).on_change(pick("r")),
-            radio("Error", "a", None).on_change(pick("r")).error(true),
+            radio("Error", "a", None).on_change(pick("r")).invalid(true),
             radio("Disabled", "a", None).on_change(pick("r")).disabled(true),
         ]
         .spacing(s.space_md),
         row![
             caption("Selected").class(TextClass::Muted).width(s.control_2xl * 1.5),
             radio("Default", "a", Some("a")).on_change(pick("r")),
-            radio("Error", "a", Some("a")).on_change(pick("r")).error(true),
+            radio("Error", "a", Some("a")).on_change(pick("r")).invalid(true),
             radio("Disabled", "a", Some("a")).on_change(pick("r")).disabled(true),
         ]
         .spacing(s.space_md),

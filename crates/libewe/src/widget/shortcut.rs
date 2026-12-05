@@ -30,7 +30,7 @@ use iced::widget::{container, row};
 use iced::{Alignment, Event, Length, Padding, Rectangle, Size, Vector};
 
 use super::button::{ControlSize, icon_button};
-use super::field::field;
+use super::field::{FieldProps, field_props};
 use super::input::{Look, frame};
 use super::ellipsis::ellipsis;
 use crate::focus::{Ring, focusable};
@@ -230,7 +230,7 @@ pub struct ShortcutRecorder<'a, Message> {
     on_clear: Option<Message>,
     on_reset: Option<Message>,
     width: Option<Length>,
-    label: Option<String>,
+    props: FieldProps,
 }
 
 /// A recorder showing `value` ("Not set" when `None`).
@@ -249,7 +249,7 @@ pub fn shortcut_recorder<'a, Message>(value: Option<&Shortcut>) -> ShortcutRecor
         on_clear: None,
         on_reset: None,
         width: None,
-        label: None,
+        props: FieldProps::default(),
     }
 }
 
@@ -318,10 +318,7 @@ impl<'a, Message: Clone + 'a> ShortcutRecorder<'a, Message> {
         self.width = Some(width.into());
         self
     }
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = Some(label.into());
-        self
-    }
+    field_props!(props, invalid);
 }
 
 impl<'a, Message: Clone + 'a> From<ShortcutRecorder<'a, Message>> for Element<'a, Message> {
@@ -378,7 +375,7 @@ impl<'a, Message: Clone + 'a> From<ShortcutRecorder<'a, Message>> for Element<'a
             .gap(s.space_s)
             .interaction(mouse::Interaction::Pointer)
             .look(Look {
-                error: r.conflict.is_some(),
+                error: r.conflict.is_some() || r.props.shows_error(),
                 disabled: r.disabled,
                 active: r.recording && !r.disabled,
                 accent_fill: true,
@@ -402,18 +399,12 @@ impl<'a, Message: Clone + 'a> From<ShortcutRecorder<'a, Message>> for Element<'a
         .radius(t.shape.primary)
         .into();
         let width = r.width.unwrap_or(Length::Shrink);
-        match (r.label, r.conflict) {
-            (None, None) => capture,
-            (label, conflict) => {
-                let mut f = field(capture).width(width).error_maybe(
-                    conflict.map(|a| format!("Already used by “{a}”. Press another shortcut.")),
-                );
-                if let Some(l) = label {
-                    f = f.label(l);
-                }
-                f.into()
-            }
+        let mut props = r.props;
+        if let Some(a) = r.conflict {
+            // a conflict is the field's error
+            props.error = Some(format!("Already used by “{a}”. Press another shortcut."));
         }
+        props.wrap(capture, width)
     }
 }
 

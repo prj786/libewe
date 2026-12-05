@@ -8,7 +8,7 @@
 //!     .unit("px")
 //!     .name("gaps")                    // "Decrease gaps", "Increase gaps"
 //!     .label("Gaps between windows")
-//!     .helper("0 to 32 px")
+//!     .helper("0 to 32 px")                // state the allowed range here
 //! ```
 //!
 //! The value can be typed: what is typed stays in the field while it is being
@@ -28,7 +28,7 @@ use iced::advanced::{Clipboard, Shell, Widget, mouse, renderer};
 use iced::{Alignment, Event, Length, Padding, Pixels, Rectangle, Size};
 
 use super::button::{ControlSize, icon_button};
-use super::field::field;
+use super::field::{FieldProps, field_props};
 use super::input::{Look, frame};
 use crate::theme::{self, Text as TextClass, TextField as InputClass};
 use crate::theme::Theme;
@@ -56,11 +56,8 @@ pub struct NumberStepper<'a, Message> {
     name: Option<String>,
     on_change: Option<Box<dyn Fn(i64) -> Message + 'a>>,
     disabled: bool,
-    invalid: bool,
     width: Length,
-    label: Option<String>,
-    helper: Option<String>,
-    error: Option<String>,
+    props: FieldProps,
 }
 
 /// A stepper showing `value`. Without a range it goes from 0 to `i64::MAX`;
@@ -76,16 +73,14 @@ pub fn number_stepper<'a, Message>(value: i64) -> NumberStepper<'a, Message> {
         name: None,
         on_change: None,
         disabled: false,
-        invalid: false,
         // "usually 112 to 136px": four control heights
         width: Length::Fixed(4.0 * t.size.control_md),
-        label: None,
-        helper: None,
-        error: None,
+        props: FieldProps::default(),
     }
 }
 
 impl<'a, Message: Clone + 'a> NumberStepper<'a, Message> {
+    field_props!(props, invalid);
     /// The new value: a button, Up/Down, or a typed number in range.
     pub fn on_change(mut self, f: impl Fn(i64) -> Message + 'a) -> Self {
         self.on_change = Some(Box::new(f));
@@ -114,30 +109,8 @@ impl<'a, Message: Clone + 'a> NumberStepper<'a, Message> {
         self.disabled = disabled;
         self
     }
-    /// The `danger` outline without a message.
-    pub fn invalid(mut self, invalid: bool) -> Self {
-        self.invalid = invalid;
-        self
-    }
     pub fn width(mut self, width: impl Into<Length>) -> Self {
         self.width = width.into();
-        self
-    }
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = Some(label.into());
-        self
-    }
-    /// State the allowed range here ("0 to 32 px").
-    pub fn helper(mut self, helper: impl Into<String>) -> Self {
-        self.helper = Some(helper.into());
-        self
-    }
-    pub fn error(mut self, error: impl Into<String>) -> Self {
-        self.error = Some(error.into());
-        self
-    }
-    pub fn error_maybe(mut self, error: Option<String>) -> Self {
-        self.error = error;
         self
     }
 }
@@ -201,7 +174,7 @@ impl<'a, Message: Clone + 'a> From<NumberStepper<'a, Message>> for Element<'a, M
         }
         content = content.push(icon_button("plus", format!("Increase{what}")).size(ControlSize::Sm).on_press_maybe(inc.clone()));
 
-        let invalid = n.invalid || n.error.is_some();
+        let invalid = n.props.shows_error();
         let boxed = frame(content, ControlSize::Md)
             .width(n.width)
             .padding(Padding::from([0.0, s.space_xxs]))
@@ -212,14 +185,7 @@ impl<'a, Message: Clone + 'a> From<NumberStepper<'a, Message>> for Element<'a, M
                 Key::Named(Named::ArrowDown) if mods.is_empty() => dec.clone(),
                 _ => None,
             });
-        if n.label.is_none() && n.helper.is_none() && n.error.is_none() {
-            return boxed.into();
-        }
-        let mut f = field(boxed).width(Length::Shrink).helper_maybe(n.helper).error_maybe(n.error);
-        if let Some(l) = n.label {
-            f = f.label(l);
-        }
-        f.into()
+        n.props.wrap(boxed, Length::Shrink)
     }
 }
 

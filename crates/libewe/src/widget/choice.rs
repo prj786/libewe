@@ -30,7 +30,7 @@ use iced::keyboard::{self, Key, key::Named};
 use iced::widget::{column, text};
 use iced::{Event, Length, Point, Rectangle, Size, touch, window};
 
-use super::field::field;
+use super::field::{FieldProps, field_props};
 use super::marks::{Mark, draw_mark};
 use crate::focus::{self, Axis, Ring};
 use crate::theme::{self, Text as TextClass, Theme, bg, color, outline, rounded};
@@ -275,7 +275,7 @@ pub struct Checkbox<'a, Message> {
     description: Option<String>,
     checked: bool,
     mixed: bool,
-    error: bool,
+    invalid: bool,
     disabled: bool,
     on_toggle: Option<Box<dyn Fn(bool) -> Message + 'a>>,
 }
@@ -288,7 +288,7 @@ pub fn checkbox<'a, Message>(label: impl Into<String>, checked: bool) -> Checkbo
         description: None,
         checked,
         mixed: false,
-        error: false,
+        invalid: false,
         disabled: false,
         on_toggle: None,
     }
@@ -316,8 +316,8 @@ impl<'a, Message: Clone + 'a> Checkbox<'a, Message> {
         self
     }
     /// A `danger` box; put the message below the group.
-    pub fn error(mut self, error: bool) -> Self {
-        self.error = error;
+    pub fn invalid(mut self, invalid: bool) -> Self {
+        self.invalid = invalid;
         self
     }
     pub fn disabled(mut self, disabled: bool) -> Self {
@@ -342,7 +342,7 @@ impl<'a, Message: Clone + 'a> From<Checkbox<'a, Message>> for Element<'a, Messag
         Element::new(Choice {
             kind: Kind::Check { mixed: c.mixed },
             on: c.checked || c.mixed,
-            error: c.error,
+            error: c.invalid,
             on_press,
             content: texts(c.label, c.description, disabled),
             last: None,
@@ -360,7 +360,7 @@ pub struct Radio<V, Message> {
     description: Option<String>,
     value: V,
     selected: bool,
-    error: bool,
+    invalid: bool,
     disabled: bool,
     on_change: Option<Message>,
 }
@@ -370,7 +370,7 @@ pub struct Radio<V, Message> {
 /// several in a `focus::group`, or use [`radio_group`], which does).
 pub fn radio<V: PartialEq, Message>(label: impl Into<String>, value: V, selected: Option<V>) -> Radio<V, Message> {
     let is = selected.as_ref() == Some(&value);
-    Radio { label: label.into(), description: None, value, selected: is, error: false, disabled: false, on_change: None }
+    Radio { label: label.into(), description: None, value, selected: is, invalid: false, disabled: false, on_change: None }
 }
 
 impl<V: Clone, Message: Clone> Radio<V, Message> {
@@ -383,8 +383,9 @@ impl<V: Clone, Message: Clone> Radio<V, Message> {
         self.description = Some(d.into());
         self
     }
-    pub fn error(mut self, error: bool) -> Self {
-        self.error = error;
+    /// A `danger` circle; the message goes below the group.
+    pub fn invalid(mut self, invalid: bool) -> Self {
+        self.invalid = invalid;
         self
     }
     pub fn disabled(mut self, disabled: bool) -> Self {
@@ -400,7 +401,7 @@ impl<'a, V, Message: Clone + 'a> From<Radio<V, Message>> for Element<'a, Message
         Element::new(Choice {
             kind: Kind::Radio,
             on: r.selected,
-            error: r.error,
+            error: r.invalid,
             on_press,
             content: texts(r.label, r.description, disabled),
             last: None,
@@ -436,8 +437,7 @@ pub struct RadioGroup<'a, V, Message> {
     options: Vec<RadioOption<V>>,
     selected: Option<V>,
     on_change: Option<Box<dyn Fn(V) -> Message + 'a>>,
-    label: Option<String>,
-    error: Option<String>,
+    props: FieldProps,
 }
 
 /// Two to six options, stacked 8px apart; always have one selected. Without
@@ -450,29 +450,17 @@ pub fn radio_group<'a, V, Message>(
         options: options.into_iter().collect(),
         selected,
         on_change: None,
-        label: None,
-        error: None,
+        props: FieldProps::default(),
     }
 }
 
 impl<'a, V: PartialEq + Clone, Message: Clone + 'a> RadioGroup<'a, V, Message> {
+    // the label is the group label above the options; an error or `invalid`
+    // turns every circle `danger`
+    field_props!(props, invalid);
     /// The value of the option chosen (a click, or the arrow keys).
     pub fn on_change(mut self, f: impl Fn(V) -> Message + 'a) -> Self {
         self.on_change = Some(Box::new(f));
-        self
-    }
-    /// The group label above the options (12px weight 500).
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = Some(label.into());
-        self
-    }
-    /// Every circle in `danger`, and the message below the group.
-    pub fn error(mut self, error: impl Into<String>) -> Self {
-        self.error = Some(error.into());
-        self
-    }
-    pub fn error_maybe(mut self, error: Option<String>) -> Self {
-        self.error = error;
         self
     }
 }
@@ -480,7 +468,7 @@ impl<'a, V: PartialEq + Clone, Message: Clone + 'a> RadioGroup<'a, V, Message> {
 impl<'a, V: PartialEq + Clone, Message: Clone + 'a> From<RadioGroup<'a, V, Message>> for Element<'a, Message> {
     fn from(g: RadioGroup<'a, V, Message>) -> Self {
         let t = theme::tokens();
-        let invalid = g.error.is_some();
+        let invalid = g.props.shows_error();
         let mut col = column![].spacing(t.size.space_s);
         // arrows move the selection: the n-th Tab stop is the n-th enabled option
         let stops: Vec<Message> = match &g.on_change {
@@ -488,7 +476,7 @@ impl<'a, V: PartialEq + Clone, Message: Clone + 'a> From<RadioGroup<'a, V, Messa
             None => Vec::new(),
         };
         for o in g.options {
-            let mut r = radio(o.label, o.value, g.selected.clone()).error(invalid).disabled(o.disabled);
+            let mut r = radio(o.label, o.value, g.selected.clone()).invalid(invalid).disabled(o.disabled);
             if let Some(f) = &g.on_change {
                 r = r.on_change(f);
             }
@@ -499,11 +487,7 @@ impl<'a, V: PartialEq + Clone, Message: Clone + 'a> From<RadioGroup<'a, V, Messa
         }
         let grouped =
             focus::group(col).axis(Axis::Both).on_move_maybe(move |i| stops.get(i.min(stops.len().saturating_sub(1))).cloned());
-        let mut f = field(grouped).width(Length::Shrink).error_maybe(g.error);
-        if let Some(l) = g.label {
-            f = f.label(l);
-        }
-        f.into()
+        g.props.field(grouped).width(Length::Shrink).into()
     }
 }
 

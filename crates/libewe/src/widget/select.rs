@@ -27,7 +27,7 @@ use iced::widget::{button as iced_button, combo_box, container, pick_list, row, 
 use iced::{Alignment, Length, Padding, Pixels};
 
 use super::button::ControlSize;
-use super::field::field;
+use super::field::{FieldProps, field_props};
 use super::input::{Look, frame};
 use crate::icon::{codepoint, icon};
 use crate::theme::{self, Button as BtnClass, Container, Text as TextClass, TextField as InputClass, Theme, color, outline, rounded};
@@ -72,10 +72,7 @@ where
     icon: Option<&'a str>,
     width: Length,
     disabled: bool,
-    invalid: bool,
-    label: Option<String>,
-    helper: Option<String>,
-    error: Option<String>,
+    props: FieldProps,
     on_open: Option<Message>,
     on_close: Option<Message>,
 }
@@ -97,10 +94,7 @@ where
         icon: None,
         width: Length::Fill,
         disabled: false,
-        invalid: false,
-        label: None,
-        helper: None,
-        error: None,
+        props: FieldProps::default(),
         on_open: None,
         on_close: None,
     }
@@ -113,6 +107,7 @@ where
     V: Borrow<T> + 'a,
     Message: Clone + 'a,
 {
+    field_props!(props, invalid);
     /// The option chosen in the menu.
     pub fn on_change(mut self, f: impl Fn(T) -> Message + 'a) -> Self {
         self.on_change = Some(Box::new(f));
@@ -141,27 +136,6 @@ where
         self.disabled = disabled;
         self
     }
-    /// The `danger` outline without a message.
-    pub fn invalid(mut self, invalid: bool) -> Self {
-        self.invalid = invalid;
-        self
-    }
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = Some(label.into());
-        self
-    }
-    pub fn helper(mut self, helper: impl Into<String>) -> Self {
-        self.helper = Some(helper.into());
-        self
-    }
-    pub fn error(mut self, error: impl Into<String>) -> Self {
-        self.error = Some(error.into());
-        self
-    }
-    pub fn error_maybe(mut self, error: Option<String>) -> Self {
-        self.error = error;
-        self
-    }
     pub fn on_open(mut self, message: Message) -> Self {
         self.on_open = Some(message);
         self
@@ -181,7 +155,7 @@ where
 {
     fn from(sel: Select<'a, T, L, V, Message>) -> Self {
         let m = sel.size.field();
-        let invalid = sel.invalid || sel.error.is_some();
+        let invalid = sel.props.shows_error();
         let lead = sel.icon.map(|_| m.icon + m.gap).unwrap_or(0.0);
         let on_change = if sel.disabled { None } else { sel.on_change };
         let trigger: Element<'a, Message> = if let Some(on_change) = on_change {
@@ -237,14 +211,7 @@ where
             r = r.push(icon("chevron-down").px(m.icon).class(TextClass::Disabled));
             frame(r, sel.size).width(sel.width).look(Look { disabled: true, ..Look::default() }).into()
         };
-        if sel.label.is_none() && sel.helper.is_none() && sel.error.is_none() {
-            return trigger;
-        }
-        let mut f = field(trigger).width(sel.width).helper_maybe(sel.helper).error_maybe(sel.error);
-        if let Some(l) = sel.label {
-            f = f.label(l);
-        }
-        f.into()
+        sel.props.wrap(trigger, sel.width)
     }
 }
 
@@ -271,10 +238,7 @@ where
     icon: Option<&'a str>,
     width: Length,
     disabled: bool,
-    invalid: bool,
-    label: Option<String>,
-    helper: Option<String>,
-    error: Option<String>,
+    props: FieldProps,
     chosen: Option<(Vec<String>, RemoveFn<'a, Message>)>,
 }
 
@@ -298,10 +262,7 @@ where
         icon: None,
         width: Length::Fill,
         disabled: false,
-        invalid: false,
-        label: None,
-        helper: None,
-        error: None,
+        props: FieldProps::default(),
         chosen: None,
     }
 }
@@ -311,6 +272,7 @@ where
     T: std::fmt::Display + Clone + 'static,
     Message: Clone + 'static,
 {
+    field_props!(props, invalid);
     /// The suggestion chosen (click, or Enter on the highlighted one).
     pub fn on_change(mut self, f: impl Fn(T) -> Message + 'static) -> Self {
         self.on_change = Some(Box::new(f));
@@ -348,22 +310,6 @@ where
     }
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
-        self
-    }
-    pub fn invalid(mut self, invalid: bool) -> Self {
-        self.invalid = invalid;
-        self
-    }
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = Some(label.into());
-        self
-    }
-    pub fn helper(mut self, helper: impl Into<String>) -> Self {
-        self.helper = Some(helper.into());
-        self
-    }
-    pub fn error(mut self, error: impl Into<String>) -> Self {
-        self.error = Some(error.into());
         self
     }
     /// Multiple values: the chosen ones as removable tags inside the field;
@@ -426,7 +372,7 @@ where
         let t = theme::tokens();
         let s = &t.size;
         let m = cb.size.field();
-        let invalid = cb.invalid || cb.error.is_some();
+        let invalid = cb.props.shows_error();
         let on_change = if cb.disabled { None } else { cb.on_change };
         let Some(on_change) = on_change else {
             // nothing to choose with: the selection (or placeholder) as plain text
@@ -444,14 +390,7 @@ where
                     .class(TextClass::Disabled),
             );
             let boxed = frame(r, cb.size).width(cb.width).look(Look { disabled: true, ..Look::default() });
-            if cb.label.is_none() && cb.helper.is_none() && cb.error.is_none() {
-                return boxed.into();
-            }
-            let mut f = field(boxed).width(cb.width).helper_maybe(cb.helper).error_maybe(cb.error);
-            if let Some(l) = cb.label {
-                f = f.label(l);
-            }
-            return f.into();
+            return cb.props.wrap(boxed, cb.width);
         };
         let mut inner = combo_box(cb.state, &cb.placeholder, cb.selection.as_ref(), on_change)
             .size(m.font_size)
@@ -504,13 +443,6 @@ where
                     .into()
             }
         };
-        if cb.label.is_none() && cb.helper.is_none() && cb.error.is_none() {
-            return boxed;
-        }
-        let mut f = field(boxed).width(cb.width).helper_maybe(cb.helper).error_maybe(cb.error);
-        if let Some(l) = cb.label {
-            f = f.label(l);
-        }
-        f.into()
+        cb.props.wrap(boxed, cb.width)
     }
 }
