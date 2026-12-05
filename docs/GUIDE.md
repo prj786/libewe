@@ -1,0 +1,555 @@
+# Building ewe apps with libewe
+
+libewe is ewe's toolkit: [iced](https://iced.rs) 0.14 with ewe's design system,
+app shell and desktop integration. An app built on it looks like the rest of
+ewe, follows the person's scheme, accent, text size and Reduce motion while it
+runs, and keeps the house rules without extra work.
+
+This guide goes from nothing to a packaged, tested app. It is plain on
+purpose; the API reference is `cargo doc --open` (start at the `ewe` crate).
+
+1. [Getting started](#1-getting-started)
+2. [The App trait and Core](#2-the-app-trait-and-core)
+3. [Theming and tokens](#3-theming-and-tokens)
+4. [The components](#4-the-components)
+5. [Layout](#5-layout)
+6. [Focus and keyboard](#6-focus-and-keyboard)
+7. [Motion](#7-motion)
+8. [Words (i18n)](#8-words-i18n)
+9. [The desktop around the app](#9-the-desktop-around-the-app)
+10. [Testing](#10-testing)
+11. [Packaging for Arch and ewe-repo](#11-packaging-for-arch-and-ewe-repo)
+12. [Porting a Tauri ewe app](#12-porting-a-tauri-ewe-app)
+
+---
+
+## 1. Getting started
+
+You need Arch with `rust` (cargo, clippy and rustfmt come with it). Install
+the tool once:
+
+```sh
+cargo install --git https://github.com/prj786/libewe cargo-ewe
+```
+
+Make an app:
+
+```sh
+cargo ewe new ewe-notes                 # an app shell: a rail and two pages
+cargo ewe new ewe-viewer --single       # one window: a header bar and content
+cargo ewe new ewe-notes --name "ewe Notes" --path ~/src/libewe   # a local libewe checkout
+```
+
+The id (`ewe-notes`) is the binary name, the Wayland app id and the desktop
+file name all at once. The name is what people see. Without `--path`, libewe
+comes from git (`github.com/prj786/libewe`; `--branch`, `--tag` or `--rev`
+pin it). `--path` is for working on libewe and the app together; switch back
+to git before you push the app.
+
+What you get:
+
+```text
+ewe-notes/
+├── Cargo.toml              libewe from git; libewe + test-utils for tests
+├── src/main.rs             starts it: ewe::app::run
+├── src/lib.rs              the catalogues; the app is a library so tests can build its views
+├── src/app.rs              the App: state, Message, update, view
+├── src/prefs.rs            what is saved where (app state, ewe.conf)
+├── i18n/en/ewe-notes.ftl   English words
+├── i18n/ka/ewe-notes.ftl   Georgian words
+├── tests/ui.rs             the views under ewe::test
+├── examples/shots.rs       the view states cargo ewe shot draws
+├── data/                   desktop entry, icon, font licences
+├── packaging/PKGBUILD      the Arch package
+└── .github/workflows/ci.yml
+```
+
+Then:
+
+```sh
+cd ewe-notes
+cargo run                  # the app; ewe-notes --version prints JSON
+cargo ewe check            # fmt, clippy -D warnings, tests, the token lint — in one
+cargo ewe shot             # every view state, Ewe Dark and Ewe Light → target/shots/*.png
+```
+
+Like every ewe tool, `cargo ewe` prints one JSON object and exits 0; `ok`
+says whether it went well, and a failed step carries its output. CI reads it
+with `jq -e .ok`.
+
+Two small examples live in this repository: `examples/hello` (about thirty
+lines) and `examples/notes` (a rail, a list, an editor, a dialog, toasts,
+search and settings). The gallery (`cargo run -p libewe-gallery --bin
+ewe-gallery`) shows every component.
+
+## 2. The App trait and Core
+
+An app is one type that implements `ewe::app::App`:
+
+```rust
+impl App for Notes {
+    type Message = Message;                       // everything that can happen
+    const ID: &'static str = "ewe-notes";         // binary = app id = StartupWMClass
+    const NAME: &'static str = "ewe Notes";       // what people see
+    const VERSION: &'static str = env!("CARGO_PKG_VERSION");
+
+    fn init(core: &Core) -> (Self, Task<Message>) { … }          // read saved things, build the state
+    fn update(&mut self, core: &Core, m: Message) -> Task<Message> { … }
+    fn view<'a>(&'a self, core: &'a Core) -> Element<'a, Message> { … }
+    fn subscription(&self) -> Subscription<Message> { … }        // optional: timers, files, keys
+}
+
+fn main() -> ewe::iced::Result {
+    my_app::i18n();
+    ewe::app::run::<Notes>()
+}
+```
+
+`ewe::app::run` does the rest:
+
+- `--version` prints `{"ok":true,"name","product","version","toolkit"}` and exits.
+- **One instance**: a second launch hands its arguments to the first
+  (`App::activate`) and exits.
+- **The window**: the app id, no client decorations (Hyprland draws borders;
+  the app draws its header), Geist and Lucide loaded.
+- **The live theme**: when the person changes scheme, accent or text size in
+  ewe Settings, every window repaints.
+- **Tab, Shift+Tab and Escape** work in every view.
+
+`Core` is what the runtime knows: `core.args` (the launch arguments;
+`args.paths()` gives files as absolute paths), `core.window_size`,
+`core.compact()` (true below 720px, when the rail folds to icons).
+`App::settings()` changes the window's first size or turns single instance
+off.
+
+**The Elm way.** `view` only reads the state; `update` only changes it.
+Anything that touches the world — a file, `ewe-conf`, the network — runs in a
+`Task` that `update` returns, and its answer comes back as a message. That is
+what makes the app testable: tests and screenshots never run tasks.
+
+```rust
+Message::Save => ewe::desktop::blocking(move || book.save_to(&path)).map(Message::Saved),
+Message::Saved(Err(e)) => { self.toasts.push(toast(tr!("notes-not-saved", reason = e.to_string())).danger()); Task::none() }
+```
+
+`ewe::desktop::blocking` runs blocking work on its own thread when the task
+runs. Don't call `ewe::desktop::unblock` in `update`: it starts the work the
+moment it is called, even in a test that never runs the task. The `Task`s
+libewe hands out (`set_conf`, `open`, the dialogs, notifications) all wait to
+be run.
+
+## 3. Theming and tokens
+
+Every colour, size, radius, type style and duration comes from the person's
+tokens (`~/.config/quickshell/theme-tokens.json`, written by `ewe-theme`).
+**Never write a raw value.** A raw number won't grow with Text size or
+Density; a raw colour won't follow the scheme or Increase contrast.
+
+| you want | write |
+|---|---|
+| spacing, padding | `let s = ewe::theme::tokens().size;` then `s.space_xs`, `s.space_s`, `s.space_md`, `s.space_lg` … |
+| a control's size | the component's `.size(ControlSize::Lg)`; an icon's `.size(IconSize::Md)` |
+| a pane's width | `s.panel_sm`, `s.panel_md`, `s.panel_lg` |
+| a radius, a border | `t.shape.primary`, `t.shape.rounded`, `t.shape.border_1` |
+| text | the type helpers: `heading`, `body`, `body_strong`, `label`, `caption`, `overline`, `mono`, or `styled(Type::H3, …)` |
+| a colour | a theme class: `.class(theme::Text::Secondary)`, `Container::Pane` … (the components already use the right ones) |
+| a duration | `t.motion.fast()`, `base()`, `slow()` (zero under Reduce motion) |
+
+Arithmetic on tokens is fine (`s.space_s + s.space_xs`); zero is fine. A
+component never branches on dark or light: it reads roles. For a fixed scheme
+(a fullscreen player, a lock screen) use `Theme::ewe_dark()`.
+
+`cargo ewe check` runs the **token lint** over `src/`. It finds a raw
+`"#rrggbb"`, `Color::from_rgb(…)`, `color!(…)`, a number as the whole argument
+of `.padding(` `.spacing(` `.size(` `.text_size(` `.line_height(`
+`.radius(`, and `Duration::from_millis(<n>)`. `cargo ewe lint` runs it alone.
+A deliberate exception (a fixed layout constant a card states in pixels)
+gets `// ewe-lint: allow` on its line, or on a comment line above it.
+
+## 4. The components
+
+Each component follows one card of ewe's design system
+(`github.com/prj786/ewe`, `design/system/components/<Name>/README.md`; the
+picture is `view/<Name>.html`). Builders read the same everywhere
+(`crates/libewe/API.md`): **data in the constructor, callbacks as builders,
+no callback means disabled**.
+
+```rust
+switch(self.night).on_toggle(Message::Night)
+slider(0.0..=100.0, self.volume).on_change(Message::Volume)
+button(tr!("install")).primary().on_press(Message::Install)
+text_field(tr!("name-placeholder"), &self.name).label(tr!("name")).on_input(Message::Name)
+```
+
+Run the gallery to see them all: `cargo run -p libewe-gallery --bin
+ewe-gallery` (`--page=controls` opens a page).
+
+| module (`ewe::widget::…`) | card | gallery page |
+|---|---|---|
+| `button` — `button`, `icon_button` | Button, Icon button | Buttons |
+| `button_group` — `button_group`, `split_button` | Button group | Form controls |
+| `link` | Link | Display, Feedback |
+| `text_field` — `text_field`, `search_field` | Text field, Search field | Form controls, Inputs |
+| `textarea` | Textarea | Form controls |
+| `field` — `field`, `FieldProps` | Field (label, helper, error) | Form controls, Inputs |
+| `select` — `select`, `combobox` | Select, Combobox | Form controls |
+| `switch` — `switch`, `switch_row` | Switch | Form controls, Lists |
+| `choice` — `checkbox`, `radio`, `radio_group` | Checkbox, Radio | Form controls, Inputs |
+| `slider` | Slider | Form controls, Inputs |
+| `segmented` | Segmented control | Form controls, Feedback |
+| `stepper` — `number_stepper` | Number stepper | Form controls |
+| `shortcut` — `shortcut_recorder` | Shortcut recorder | Form controls |
+| `accent_picker` | Accent picker | Form controls |
+| `calendar`, `datetime` — `date_picker`, `time_field` | Calendar, Date and time picker | Calendar and pickers |
+| `drop_zone` — `file_drop_zone`, `file_row` | File drop zone | Calendar and pickers |
+| `list` — `list`, `list_row`, `section_header` | List row, Section header | Lists and settings |
+| `table` | Table | Layout |
+| `tabs` | Tabs | Layout |
+| `accordion` | Accordion | Layout |
+| `card` | Card | every page |
+| `key_value` | Key–value list | Layout |
+| `divider` | Divider | Display |
+| `badge`, `tag`, `avatar`, `kbd`, `breadcrumb` | Badge, Tag, Avatar, Kbd, Breadcrumb | Display |
+| `alert` — `inline_alert` | Inline alert | Feedback |
+| `empty_state` | Empty state | Feedback |
+| `progress`, `progress_ring`, `spinner`, `skeleton`, `meter`, `steps` | Progress bar, Progress ring, Spinner, Skeleton, Meter, Step indicator | Feedback |
+| `menu` — `menu_button`, `context_menu` | Menu | Menus and overlays |
+| `popover` | Popover | Menus and overlays |
+| `tooltip` | Tooltip | Menus and overlays |
+| `dialog` — `dialog`, `alert_dialog`, `modal`, `sheet`, `with_sheet` | Dialog, Sheet | Menus and overlays |
+| `toast` — `toast`, `Toasts`, `toaster` | Toast | Menus and overlays |
+| `shell` — `app_shell`, `side_nav`, `header_bar`, `page`, `window` | App shell, Side nav, Header bar | (every app) |
+| `ellipsis` | one line that truncates | Keyboard focus |
+
+iced's own building blocks (`column!`, `row!`, `container`, `scrollable`,
+`text`, `text_editor` …) are re-exported from `ewe::widget` and already drawn
+with ewe's classes. Icons are Lucide names: `icon("folder-open")`; a name the
+bundled font lacks draws a question mark, so look at your screenshots.
+
+## 5. Layout
+
+**An app shell** — a rail on the left, the content in a pane:
+
+```rust
+app_shell(
+    side_nav(&self.nav, self.page).on_select(Message::Go).brand(Self::NAME).compact(core.compact()),
+    page().title(tr!("displays")).description(tr!("displays-help")).push(list([...])),
+)
+```
+
+Keep the rail's `Vec<NavGroup<Page>>` in the app state (built once, with
+translated labels) and subscribe to `nav_shortcuts(nav_order(&self.nav),
+Message::Go)` for Ctrl+1 … Ctrl+9. Below 720px wide the rail shows icons only.
+
+**A single window** — a header bar over the content (viewers, players,
+wizards): `window(header_bar(Self::NAME).action(icon_button(...)), content)`.
+
+**A page** is a reading column: a title header, blocks 8px apart, at most
+720px wide, scrolling. For two panes (a list beside an editor) build a `row!`
+yourself and give the list `width(Length::Fill).max_width(s.panel_md)`; see
+`examples/notes`.
+
+**Window-level layers** wrap the whole view, outermost last:
+
+```rust
+let shell = app_shell(nav, content);
+let shell = with_sheet(shell, self.settings_open.then(|| self.settings_sheet()));
+let shell = toaster(shell, &self.toasts, Message::Toast);
+modal(shell, self.confirm.then(|| alert_dialog(tr!("delete-title")).danger()...))
+```
+
+Hyprland draws no title bars, so every window draws its own header
+(`header_bar`, or the page title inside an app shell).
+
+## 6. Focus and keyboard
+
+Every ewe component is a Tab stop with a focus ring that shows for the
+keyboard only; Enter and Space activate; the arrows move inside groups (the
+rail, radios, tabs, segmented controls). The runtime puts every view in a
+focus scope, so Tab, Shift+Tab and Escape need no code.
+
+- A custom clickable thing: `focus::focusable(content).on_activate(msg)`.
+- A row of things the arrows should walk: `focus::group(content)`.
+- Move focus from `update`: `focus::to(id)`, `focus::next()`, `focus::clear()`.
+- Start with focus on a control: `.autofocus(true)` (buttons and `focusable`).
+
+Test the keyboard path of anything you build (see [Testing](#10-testing)):
+`ui.tab()`, `ui.press(Named::Enter)`, then look at `ui.messages()`.
+
+## 7. Motion
+
+Motion confirms; it never decorates. Nothing bounces or overshoots, and
+Reduce motion cuts transitions to nothing. The components animate themselves;
+most apps write no motion code.
+
+When you do:
+
+- A spinner-like loop, a small tween or a timer line: a self-driven canvas
+  (`motion::looping`, `motion::tweened`, `motion::timeline`). It asks for
+  frames only while visible and moving — no subscription, no message per frame.
+- Layout that moves (a panel sliding): keep a `motion::Tween` in the state,
+  `tween.go(1.0, now)` when the target changes, read `tween.value(now)` in
+  `view`, and subscribe to `motion::frames(tween.is_animating(now))`.
+- A timeout: one tick at its end (`iced::time::every(remaining)`), never a
+  polling clock.
+
+Durations come from `t.motion.fast()` / `base()` / `slow()`.
+
+## 8. Words (i18n)
+
+Every word on screen goes through `tr!`, from Fluent catalogues embedded in
+the binary:
+
+```rust
+// src/lib.rs
+pub fn i18n() {
+    ewe::i18n::set_app(ewe::i18n::Catalogue::new("ewe-notes")
+        .embed("en", include_str!("../i18n/en/ewe-notes.ftl"))
+        .embed("ka", include_str!("../i18n/ka/ewe-notes.ftl")));
+}
+// in a view
+button(tr!("notes-new"))
+caption(tr!("notes-count", count = self.notes.len()))
+```
+
+```ftl
+notes-new = New note
+notes-count = { $count ->
+    [one] One note
+   *[other] { $count } notes
+}
+```
+
+- English is the source. Georgian comes next; a line nobody native has
+  checked carries `# TODO: native review`. The generated `lib.rs` test fails
+  when a language lacks an id.
+- Prefix ids with the app's name (`notes-…`); libewe's own are `libewe-…`
+  and you may use them (`libewe-cancel`, `libewe-close`).
+- US English, sentence case, verbs on buttons ("Save", not "OK").
+- The language is the machine's (Settings → Language), never `ewe.conf`.
+- Georgian draws in Noto Sans Georgian (Geist has no Georgian) and is never
+  uppercased.
+- Desktop entries can't use Fluent: add `Name[ka]=` lines by hand.
+
+## 9. The desktop around the app
+
+### What to save where
+
+| what | where | how |
+|---|---|---|
+| a choice the person makes and wants on every computer (a name, "show previews") | `ewe.conf`, under `apps.<app-id>.*` | read `ewe::desktop::conf().get_or(key, default)`; write `ewe::desktop::set_conf(key, &value)` (a `Task`) |
+| what this app remembers on this computer (window size, last page, sort order) | app state, `$XDG_STATE_HOME/<app-id>/<name>.json` | `ewe::desktop::app_state().load_or_default("view")` / `.save("view", &v)` (in a `Task`) |
+| the person's documents | `$XDG_DATA_HOME/<app-id>/` or where they chose | `ewe::desktop::xdg::data_home()`, `ewe::desktop::state::write_atomic` |
+| a password, a token | the keyring | never `ewe.conf`: it syncs to the cloud |
+
+**`ewe.conf` is written only through `ewe-conf`** — house rule 1.
+`set_conf` runs `ewe-conf set <key> <json>`, which checks, writes, applies
+and syncs; it refuses a key or value that names a secret before `ewe-conf`
+even runs. Follow the file while the app runs with
+`ewe::desktop::conf_changes().map(Message::ConfChanged)` — the person may
+change it from ewe Settings or another computer. `apps.<app-id>.*` keys go to
+ewe-conf's `apps` domain, which stores them and applies nothing heavy.
+
+### Opening things
+
+- `ewe::desktop::open(path_or_uri)` — the default app (`mimeapps.list`), else
+  ewe's own chooser.
+- `ewe::desktop::open_with(path)` — ask which app, every time.
+- `ewe::desktop::show_in_folder(paths)` — select them in ewe Files.
+- `ewe::desktop::add_recent(path, mime)` — Recent in the file picker.
+
+### Files: open and save
+
+The portal shows ewe's own picker:
+
+```rust
+ewe::dialog::open_file(OpenRequest::new(tr!("open-image")).filter(FileFilter::new(tr!("images")).mime("image/*")))
+    .map(Message::Picked) // Option<Vec<PathBuf>>; None = cancelled
+ewe::dialog::save_file(SaveRequest::new(tr!("save-as"))).map(Message::SaveTo)
+```
+
+### Notifications
+
+```rust
+ewe::notify::send(Notification::new(tr!("done")).body(name).action("open", tr!("open")))
+// and the answers:
+ewe::notify::events().map(Message::Notification)
+```
+
+### Command-line tools
+
+Every CLI prints one JSON object and exits 0 (house rule 5) — `--version`
+already does. An app that also answers flags (`--page=settings`) reads them
+from `core.args` in `init` and in `activate`.
+
+## 10. Testing
+
+Add `test-utils` for tests only (the generated `Cargo.toml` does):
+
+```toml
+[dev-dependencies]
+libewe = { git = "https://github.com/prj786/libewe", features = ["test-utils"] }
+```
+
+### Views under the simulator
+
+`ewe::test` wraps iced's headless simulator with the ewe fonts, the runtime's
+focus scope, the software renderer and a pinned scheme:
+
+```rust
+use ewe::test::{self, Named};
+
+#[test]
+fn enter_in_the_name_field_saves_it() {
+    let pin = test::dark();                              // 1. pin the scheme (and English)
+    let (app, core) = (demo(Page::Settings), test::core::<Demo>());   // 2. build the app
+    let mut ui = pin.app(&app, &core);                   // 3. its view under test
+    ui.click_id(NAME_FIELD);                             // focus a field by its id
+    ui.type_text("Ana");
+    ui.press(Named::Enter);
+    assert!(matches!(ui.messages().last(), Some(Message::SaveName)));
+}
+```
+
+- Pin first, then build: sizes, some colours and the language are read while
+  the view is built. `test::light()` pins Ewe Light; both turn Reduce motion
+  on. The pin also keeps parallel tests from switching the scheme under you.
+- `click_text("Save")`, `click_id(id)`, `type_text`, `tab`, `shift_tab`,
+  `press(Named::Escape)`, `press_with(key, Modifiers::CTRL)`, `has_text`,
+  `point_at`, `messages()`; `raw()` is the iced simulator for anything else.
+- Build the app with demo data (`Demo::new(prefs, view)`), never `App::init`,
+  which reads the person's files.
+- The simulator never runs `Task`s. Test what `update` does by calling it
+  and looking at the view again:
+  `let _ = app.update(&core, Message::NameSaved(Ok(())));`
+- Another language: `test::language("ka")` while you hold a pin.
+
+### Screenshots and goldens
+
+`examples/shots.rs` lists the app's view states:
+
+```rust
+Shots::<Demo>::new()
+    .golden_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/golden"))
+    .state("home", || demo(Page::Home))
+    .state("settings", || demo(Page::Settings))
+    .push(State::new("narrow", || demo(Page::Home)).size(Size::new(600.0, 640.0)))
+    .push(State::new("menu", || demo(Page::Home)).click("Options").key("ArrowDown"))
+    .run()
+```
+
+```sh
+cargo ewe shot                       # target/shots/<state>-<scheme>-tiny-skia.png
+cargo ewe shot settings --scheme light
+cargo ewe shot --update              # write tests/golden/<state>-<scheme>-tiny-skia.sha256
+cargo ewe shot --check               # compare; CI does this
+```
+
+**Look at the PNGs** — in both schemes — before you write goldens. A golden
+is the SHA-256 of a frame's pixels drawn by the software renderer
+(`tiny-skia`, 2× scale), so it is the same on every machine with the same
+fonts; the hashes are committed, the PNGs are not. When a check fails, the
+report names the shot and the new PNG; if the change is meant, `--update`
+and commit. A full `--update` also removes goldens of states that are gone.
+Leave toasts out of goldens: their timer line moves.
+
+In this repository, the gallery's goldens are in
+`examples/gallery/tests/golden` (`ewe-shot --check examples/gallery/tests/golden`;
+`ewe-shot --update` after a component changed on purpose).
+
+## 11. Packaging for Arch and ewe-repo
+
+`packaging/PKGBUILD` builds the tagged release with cargo (`--locked`, so
+commit `Cargo.lock`) and installs the binary, the desktop entry
+(`StartupWMClass` = the app id, so the dock and window rules match), the icon
+and the licences of the faces libewe embeds (Geist: OFL, Lucide: ISC).
+
+- The tag and the pkgver differ: tag `v0.2.0-beta` → pkgver `0.2.0beta`,
+  which sorts below `0.2.0`. The archive follows the tag (`_tag`).
+- `makepkg -si` in `packaging/` builds and installs it locally.
+- Depends: `fontconfig`, `libxkbcommon`, `wayland`, `vulkan-icd-loader`;
+  `noto-fonts` optional (Georgian). No webkit, no node.
+- ewe's own apps are published through **ewe-repo** (the `[ewe]` pacman
+  repository): tag the app, let its release workflow attach the package, then
+  publish ewe-repo (see ewe's `ewe-release` checklist). New apps start in a
+  private repository until the owner makes them public.
+- Arch only. `pacman` for the system, eep for third-party apps; never a
+  partial upgrade.
+
+## 12. Porting a Tauri ewe app
+
+The Tauri apps (ewe Settings, Komble, ewe Sync …) are Svelte + shadcn-svelte
+in a WebKit window with a Rust back end. On libewe the whole app is Rust: the
+back end stays, the front end becomes `view` + `update`.
+
+### The checklist
+
+1. `cargo ewe new <same app id>` (`--single` for a one-window app). Keep the
+   id: the desktop file, window rules, the dock and app state all key on it.
+2. Move the Rust back end in: the `#[tauri::command]` functions become plain
+   functions (or a module) the app calls from `Task`s.
+3. Write `Message` from the UI's events, the state struct from the Svelte
+   stores, `view` from the components, page by page.
+4. Move the words from the Svelte files into `i18n/en/<id>.ftl` (and `ka`).
+5. Move `.dev-mock/` data into demo constructors; list the screens in
+   `examples/shots.rs`; compare the PNGs with the old app's screenshots.
+6. Write the keyboard tests the Svelte app never had.
+7. Replace the PKGBUILD's npm/Tauri build with the generated cargo one; drop
+   `webkit2gtk-4.1`, `gtk3`, `nodejs`, `npm` from the dependencies.
+8. `cargo ewe check` green, goldens written, then release as before.
+
+### Components
+
+| Svelte / shadcn | libewe |
+|---|---|
+| `<Button>` (variant default/secondary/ghost/destructive) | `button(label).primary()` / default / `.ghost()` / `.danger()`, `.on_press(msg)` |
+| icon-only button (`IconBtn`) | `icon_button("name", tr!("label"))` (the label is its tooltip and accessible name) |
+| `<Input>`, `SearchField` | `text_field(placeholder, value).on_input(..)`, `search_field(..).on_clear(..)` |
+| `<Textarea>` | `textarea(&content).on_action(..)` (the content lives in the state) |
+| `<Switch>`, `ToggleRow` | `switch(on).on_toggle(..)`; a row: `list_row(..).trailing(switch(..))` or `switch_row` |
+| `<Checkbox>`, `<RadioGroup>` | `checkbox`, `radio_group` |
+| `<Select>`, `PickList`, `SelectRow` | `select(&options, selected).on_change(..)`, `combobox` |
+| `<Slider>`, `SliderRow` | `slider(range, value).on_change(..)` |
+| `Seg` (segmented) | `segmented([Segment::new(v, label), ..], selected).on_change(..)` |
+| `<Card>`, `Group`, `Row` | `card()`, `list([...])` of `list_row(..)`, `section_header(..)` |
+| `<Tabs>` | `tabs(selected).push(tab(..)).on_change(..)` |
+| `<Dialog>`, `<AlertDialog>` | `modal(base, Some(dialog(..)))`, `alert_dialog(..).danger()` |
+| `Sheet.svelte` | `with_sheet(base, Some(sheet(..)))` |
+| `<DropdownMenu>`, `<ContextMenu>` | `menu_button(trigger, menu())`, `context_menu(content, menu())` |
+| `<Popover>`, `<Tooltip>` | `popover`, `tooltip(content, "tip")` |
+| toasts (sonner) | `Toasts` in the state, `toaster(..)`, `toast(..).action(..)` |
+| `<Badge>`, `<Avatar>`, `<Separator>` | `badge`, `avatar`, `divider` |
+| `<Skeleton>`, `<Progress>`, spinners | `skeleton`, `progress`, `spinner` |
+| `<Table>` | `table(columns, rows)` with `table_column(..)` and `table_row(..)` |
+| `KV` | `key_value` |
+| `Alert.svelte` | `inline_alert` |
+| `<ScrollArea>` | `scrollable` (a `page()` scrolls by itself) |
+| `Page.svelte` | `page().title(..).description(..)` |
+| `AccentPicker` | `accent_picker` |
+| `Icon.svelte` (Lucide) | `icon("name")` |
+
+### Patterns
+
+| Tauri / Svelte | libewe |
+|---|---|
+| `invoke("cmd", args)` | `ewe::desktop::blocking(move || cmd(args)).map(Message::Done)` |
+| `listen("event", …)` | a `Subscription` (`Subscription::run(stream)`) |
+| Svelte stores (`writable`) | fields of the app's state |
+| `$:` / `$effect` reacting to a store | the `update` arm that changes it |
+| `tauri-plugin-store`, `localStorage` | app state (`ewe::desktop::app_state()`) — or `ewe.conf` if it should follow the person |
+| `invoke("set_conf")` → `ewe-conf` | `ewe::desktop::set_conf(key, &value)` |
+| theme-tokens.json watcher, `tokens.css`, Tailwind classes | nothing: the runtime follows the tokens; components carry the classes |
+| `tauri-plugin-single-instance` | built in (`App::activate`) |
+| `--version` handler | built in |
+| `@tauri-apps/plugin-dialog` | `ewe::dialog::open_file` / `save_file` (ewe's own picker) |
+| `@tauri-apps/plugin-opener` | `ewe::desktop::open` |
+| `decorations: false` + a drag region | nothing: Hyprland moves windows; draw a `header_bar` |
+| `window.matchMedia` breakpoints | `core.compact()`, `core.window_size` |
+| `onkeydown` handlers | the focus layer, `nav_shortcuts`, or `iced::keyboard::listen()` in `subscription` |
+| CSS transitions | the components' own motion; `motion::*` for anything new |
+| `.dev-mock/` JSON | demo constructors used by tests and `examples/shots.rs` |
+
+Things that do not port one to one: arbitrary CSS (a look that is not in a
+card is a question for the design system first), HTML content (use `text`,
+`rich_text`, `markdown`), and web views (an app that must show web pages keeps
+a web view and is not a libewe app yet).

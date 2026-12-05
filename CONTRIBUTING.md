@@ -38,7 +38,9 @@ ICED_TEST_BACKEND=tiny-skia cargo run -q -p libewe-gallery --bin ewe-shot -- --o
 ```
 
 Look at the screenshots of the pages you touched, in both schemes, and
-attach them to the pull request. A new component gets a gallery section and
+attach them to the pull request. CI compares every gallery page with the
+golden hashes in `examples/gallery/tests/golden`; when you change a look on
+purpose, run `ewe-shot --update` and commit the new hashes with the change. A new component gets a gallery section and
 tests (`iced_test::Simulator`: keyboard, clicks, the messages it sends).
 
 ## Licence
