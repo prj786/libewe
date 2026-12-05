@@ -152,3 +152,131 @@ fn a_right_click_opens_a_context_menu_at_the_pointer() {
     s.click("Move to trash").unwrap();
     assert_eq!(s.into_messages().collect::<Vec<_>>(), vec![Msg::Trash]);
 }
+
+// ---------------------------------------------------------------------------
+// Dialogs, sheets, popovers
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, PartialEq)]
+enum D {
+    Behind,
+    Restart,
+    Later,
+    Delete,
+    Keep,
+    Close,
+    Toggle,
+    Field(String),
+}
+
+fn dsim<'a>(el: impl Into<Element<'a, D>>) -> Simulator<'a, D, Theme, Renderer> {
+    let _ = sim(text("warm up"));
+    let settings = Settings {
+        fonts: ewe::font::FILES.iter().map(|f| Cow::Borrowed(*f)).collect(),
+        default_font: ewe::font::SANS,
+        ..Settings::default()
+    };
+    Simulator::with_size(settings, Size::new(800.0, 600.0), ewe::focus::scope(el.into()))
+}
+
+fn dkey(s: &mut Simulator<'_, D, Theme, Renderer>, named: keyboard::key::Named) {
+    let _ = s.tap_key(keyboard::Key::Named(named));
+}
+
+fn restart_dialog() -> ewe::widget::Dialog<'static, D> {
+    ewe::widget::dialog("Restart to finish updating?")
+        .description("12 packages were updated.")
+        .icon("rotate-cw")
+        .secondary_action("Later", D::Later)
+        .primary_action("Restart now", D::Restart)
+}
+
+fn behind() -> Element<'static, D> {
+    container(button("Behind").on_press(D::Behind)).padding(20).into()
+}
+
+#[test]
+fn a_modal_blocks_the_pointer_and_the_keyboard_underneath() {
+    let mut s = dsim(ewe::widget::modal(behind(), Some(restart_dialog())));
+    // the base button is still laid out (and found), but under the scrim
+    s.click("Behind").expect("the base is there");
+    key_tab_enter(&mut s);
+    let got: Vec<_> = s.into_messages().collect();
+    assert!(!got.contains(&D::Behind), "nothing under a modal runs: {got:?}");
+}
+
+fn key_tab_enter(s: &mut Simulator<'_, D, Theme, Renderer>) {
+    // Tab stays inside the dialog: Later ↔ Restart now
+    dkey(s, keyboard::key::Named::Tab);
+    dkey(s, keyboard::key::Named::Tab);
+    dkey(s, keyboard::key::Named::Enter);
+}
+
+#[test]
+fn a_modal_focuses_its_primary_and_answers_enter_and_escape() {
+    let mut s = dsim(ewe::widget::modal(behind(), Some(restart_dialog())));
+    dkey(&mut s, keyboard::key::Named::Enter);
+    dkey(&mut s, keyboard::key::Named::Escape);
+    s.click("Later").unwrap();
+    assert_eq!(s.into_messages().collect::<Vec<_>>(), vec![D::Restart, D::Later, D::Later]);
+}
+
+#[test]
+fn an_alert_dialog_focuses_cancel_and_enter_does_not_delete() {
+    let alert = ewe::widget::alert_dialog("Delete 3 files?")
+        .description("You can't undo this.")
+        .icon("trash-2")
+        .secondary_action("Cancel", D::Keep)
+        .primary_action("Delete", D::Delete);
+    let mut s = dsim(ewe::widget::modal(behind(), Some(alert)));
+    dkey(&mut s, keyboard::key::Named::Enter);
+    assert_eq!(s.into_messages().collect::<Vec<_>>(), vec![D::Keep]);
+}
+
+#[test]
+fn a_dialog_with_a_field_focuses_it() {
+    let form = ewe::widget::dialog("Rename")
+        .push(ewe::widget::text_input("Name", "").on_input(D::Field))
+        .secondary_action("Cancel", D::Keep)
+        .primary_action("Rename", D::Restart);
+    let mut s = dsim(ewe::widget::modal(behind(), Some(form)));
+    let _ = s.typewrite("x");
+    let got: Vec<_> = s.into_messages().collect();
+    assert_eq!(got, vec![D::Field("x".into())], "typing goes to the first field");
+}
+
+#[test]
+fn a_sheet_closes_on_escape_and_outside_and_leaves_the_window_usable() {
+    let sh = ewe::widget::sheet("Import scheme").push(text("Body")).on_close(D::Close);
+    let mut s = dsim(ewe::widget::with_sheet(behind(), Some(sh)));
+    assert!(s.find("Import scheme").is_ok());
+    dkey(&mut s, keyboard::key::Named::Escape);
+    s.click("Behind").unwrap();
+    assert_eq!(s.into_messages().collect::<Vec<_>>(), vec![D::Close, D::Close, D::Behind]);
+}
+
+#[test]
+fn a_popover_opens_by_the_app_and_closes_on_escape_or_outside() {
+    use ewe::widget::{popover, with_popover};
+    let pop = popover().title("home-5G").text("IP address 192.168.1.24").on_close(D::Close);
+    let anchor = button("Network").on_press(D::Toggle);
+    let mut s = dsim(column![with_popover(anchor, Some(pop)), text("Elsewhere")].spacing(300));
+    let title = s.find("home-5G").expect("open");
+    let net = s.find("Network").unwrap();
+    assert!(title.bounds().y > net.bounds().y + net.bounds().height, "below its anchor");
+    dkey(&mut s, keyboard::key::Named::Escape);
+    s.click("Elsewhere").unwrap();
+    assert_eq!(s.into_messages().collect::<Vec<_>>(), vec![D::Close, D::Close]);
+}
+
+#[test]
+fn a_popover_button_toggles_by_itself() {
+    use ewe::widget::{popover, popover_button};
+    let pop = popover().title("About colors").text("Semantic colors take success from the scheme.");
+    let mut s = dsim(popover_button(button("Info"), pop));
+    assert!(s.find("About colors").is_err());
+    s.click("Info").unwrap();
+    assert!(s.find("About colors").is_ok());
+    dkey(&mut s, keyboard::key::Named::Escape);
+    assert!(s.find("About colors").is_err());
+}
