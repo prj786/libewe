@@ -185,6 +185,12 @@ from one macro (`field_props!(props, invalid)`):
 field anatomy (a group's message goes below the group) and take `invalid(bool)`.
 Anything else goes in `field(control)`, which has the same setters.
 
+The box's looks are adjectives taking a `bool`, not field props:
+`read_only`, `secure`, `mono` (Text field) and `borderless` (Text field,
+Search field: `surface-sunken` with no outline until focused or in error —
+not in the card, it is ewe Files' filter and path field, `files.css`
+`.fm-filter`).
+
 ## Overlays: how they close
 
 `on_close(msg)` is what every way of closing sends; two switches say which ways

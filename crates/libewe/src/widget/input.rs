@@ -82,6 +82,10 @@ pub(crate) struct Look {
     /// `.ewe-net__join`): `surface-base`, always the `focus-ring` outline,
     /// the `secondary` radius.
     pub inline: bool,
+    /// No outline unless focused (`focus-ring`) or in error (`danger`): a
+    /// sunken well among others (Files' filter and path field). Not in the
+    /// Text field card; `files.css` `.fm-filter`.
+    pub borderless: bool,
 }
 
 /// The fill and outline of the box, in the order the CSS cascade applies them
@@ -117,6 +121,10 @@ pub(crate) fn paint(
     if look.inline {
         fill = Some(c.surface_base);
         line = c.focus_ring;
+    }
+    // `.fm-filter`: a transparent 1px border, `focus-ring` while focused
+    if look.borderless && !(focused || look.active || look.error || look.inline) {
+        line = ewe_tokens::Rgba::TRANSPARENT;
     }
     (fill, line)
 }
@@ -603,6 +611,18 @@ mod tests {
             paint(&c, Look { active: true, accent_fill: true, ..l }, false, false),
             (Some(c.accent_subtle), c.focus_ring)
         );
+    }
+
+    #[test]
+    fn a_borderless_field_outlines_only_focus_and_errors() {
+        let c = colors();
+        let b = Look { borderless: true, ..Look::default() };
+        let none = ewe_tokens::Rgba::TRANSPARENT;
+        assert_eq!(paint(&c, b, false, false), (Some(c.surface_sunken), none), "sunken, no outline");
+        assert_eq!(paint(&c, b, true, false), (Some(c.surface_sunken), none), "no hover outline either");
+        assert_eq!(paint(&c, b, true, true).1, c.focus_ring, "the focus ring stays");
+        assert_eq!(paint(&c, Look { error: true, ..b }, false, false).1, c.danger, "so does an error");
+        assert_eq!(paint(&c, Look { disabled: true, ..b }, false, false), (Some(c.surface_raised), none));
     }
 
     #[test]
