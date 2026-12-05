@@ -13,9 +13,9 @@
 //! Space, A, ← →) and list modifiers in the order Super, Ctrl, Alt, Shift.
 
 use iced::widget::{Row, column, container, space, text};
-use iced::{Alignment, Padding, Pixels};
+use iced::{Alignment, Padding, Pixels, Shadow, Vector};
 
-use crate::theme::{self, Container, Text as TextClass, bg, rounded};
+use crate::theme::{self, Container, Text as TextClass, Theme};
 use crate::{Element, font};
 
 /// Key cap sizes.
@@ -55,35 +55,27 @@ fn cap<'a, Message: 'a>(key: String, size: KbdSize) -> Element<'a, Message> {
         KbdSize::Sm => (s.font_xs, s.line_s, s.space_xs),
         KbdSize::Lg => (s.font_s, s.line_md, s.space_s),
     };
-    // min-width: line-height-s + 3 borders, of which 2 are drawn by the frame
-    let min_inner = (s.line_s + sh.border_1 - 2.0 * pad).max(0.0);
+    // min-width: line-height-s + 3 × border-width-1
+    let min_inner = (s.line_s + 3.0 * sh.border_1 - 2.0 * pad).max(0.0);
     let label = text(key)
         .size(font_size)
         .line_height(Pixels(line))
         .font(font::mono(iced::font::Weight::Medium))
-        .wrapping(text::Wrapping::None)
-        .class(TextClass::Secondary);
-    let face = container(column![space().width(min_inner).height(0), label].align_x(Alignment::Center))
-        .padding(Padding::from([0.0, pad]))
-        .class(Container::custom(|th: &theme::Theme| {
+        .wrapping(text::Wrapping::None);
+    // `Container::Kbd` paints the face, the text and the 1px `border-strong`
+    // edge; iced borders are one width all round, so the deeper bottom edge is
+    // a hard shadow of the remaining width in the same colour.
+    container(column![space().width(min_inner).height(0), label].align_x(Alignment::Center))
+        .padding(Padding { top: sh.border_1, bottom: sh.border_1, left: pad, right: pad })
+        .class(Container::custom(|th: &Theme| {
+            let mut st = <Theme as container::Catalog>::style(th, &Container::Kbd);
             let tk = th.tokens();
-            container::Style {
-                background: Some(bg(tk.color.surface_raised)),
-                border: rounded((tk.shape.slight - tk.shape.border_1).max(0.0)),
-                ..container::Style::default()
-            }
-        }));
-    // The keycap edge: 1px `border-strong` with a 2px bottom — a frame filled
-    // with the edge colour around the face, so the bottom can be thicker.
-    container(face)
-        .padding(Padding { top: sh.border_1, right: sh.border_1, bottom: sh.border_2, left: sh.border_1 })
-        .class(Container::custom(|th: &theme::Theme| {
-            let tk = th.tokens();
-            container::Style {
-                background: Some(bg(tk.color.border_strong)),
-                border: rounded(tk.shape.slight),
-                ..container::Style::default()
-            }
+            st.shadow = Shadow {
+                color: theme::color(tk.color.border_strong),
+                offset: Vector::new(0.0, tk.shape.border_2 - tk.shape.border_1),
+                blur_radius: 0.0,
+            };
+            st
         }))
         .into()
 }

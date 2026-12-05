@@ -27,7 +27,6 @@ pub mod empty_state;
 mod fit;
 pub mod kbd;
 pub mod key_value;
-mod keys;
 pub mod link;
 pub mod list;
 pub mod menu;

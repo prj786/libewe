@@ -27,7 +27,7 @@ use iced::advanced::{Clipboard, Shell, Widget, mouse, renderer};
 use iced::alignment::Vertical;
 use iced::keyboard::{self, key};
 use iced::widget::text::{LineHeight, Shaping, Wrapping};
-use iced::widget::{button as iced_button, column, container, row, text};
+use iced::widget::{button as iced_button, container, row, text};
 use iced::{Alignment, Color, Event, Font, Length, Padding, Pixels, Point, Rectangle, Shadow, Size};
 
 use crate::focus::{self, Ring, focusable};
@@ -35,6 +35,7 @@ use crate::icon::icon;
 use crate::theme::{self, Button as BtnClass, Container, Text as TextClass, Theme, outline};
 use crate::widget::anchor::{Anchored, Content, FocusOnOpen, Target};
 use crate::widget::calendar::{Date, DateText, ENGLISH, Time, Weekday, calendar};
+use crate::widget::field::field;
 use crate::{Element, Renderer, font};
 
 // ---------------------------------------------------------------------------
@@ -66,24 +67,9 @@ fn field_style(error: bool) -> BtnClass<'static> {
     })
 }
 
-fn field_label<'a, Message: 'a>(label: String) -> Element<'a, Message> {
-    let t = theme::tokens();
-    text(label)
-        .size(t.size.font_s)
-        .line_height(Pixels(t.size.line_s))
-        .font(font::sans(iced::font::Weight::Medium))
-        .class(TextClass::Primary)
-        .into()
-}
-
-fn field_helper<'a, Message: 'a>(helper: String, error: bool) -> Element<'a, Message> {
-    let t = theme::tokens();
-    text(helper)
-        .size(t.size.font_xs)
-        .line_height(Pixels(t.size.line_xs))
-        .font(font::SANS)
-        .class(if error { TextClass::Tone(theme::Tone::Danger) } else { TextClass::Muted })
-        .into()
+/// The first letter of a (localised) label, lower-cased — never a byte slice.
+fn initial(s: &str) -> String {
+    s.chars().next().map(|c| c.to_lowercase().collect()).unwrap_or_default()
 }
 
 // ---------------------------------------------------------------------------
@@ -205,14 +191,14 @@ impl<'a, Message: Clone + 'a> From<DatePicker<'a, Message>> for Element<'a, Mess
         ]
         .spacing(s.space_xs)
         .align_y(Alignment::Center);
-        let field = iced_button(container(content).center_y(Length::Fill))
+        let boxed = iced_button(container(content).center_y(Length::Fill))
             .height(s.control_md)
             .padding(Padding::from([0.0, s.space_s]))
             .width(p.width)
             .class(field_style(error))
             .on_press(());
         let trigger: Element<'a, ()> =
-            focusable(field).on_activate(()).ring(Ring::Inside).radius(t.shape.primary).into();
+            focusable(boxed).on_activate(()).ring(Ring::Inside).radius(t.shape.primary).into();
 
         let mut cal = calendar(p.value).on_select(p.on_change).first_day(p.first_day).events(p.events).text(p.text);
         if let Some(d) = p.min {
@@ -226,20 +212,14 @@ impl<'a, Message: Clone + 'a> From<DatePicker<'a, Message>> for Element<'a, Mess
         }
         // `.ewe-popover` with the calendar: `space-s` padding, `space-xxs` round the grid
         let pop = container(container(cal).padding(s.space_xxs)).padding(s.space_s).class(Container::Popover);
-        let mut a = Anchored::new(Target::Toggle(trigger), Some(Content::Plain(pop.into())));
+        // its own focus scope: Tab stays in the picker instead of walking the page under it
+        let mut a = Anchored::new(Target::Toggle(trigger), Some(Content::Plain(focus::scope(pop).into())));
         a.close_on_message = true;
         a.ring_when_open = Some(t.shape.primary);
         a.focus_on_open = FocusOnOpen::Keyboard;
 
-        let mut col = column![].spacing(s.space_xs);
-        if let Some(l) = p.label {
-            col = col.push(field_label(l));
-        }
-        col = col.push(Element::from(a));
-        if let Some(h) = p.error.or(p.helper) {
-            col = col.push(field_helper(h, error));
-        }
-        col.into()
+        // the Field anatomy (label, helper, error) is shared with every form control
+        field(Element::from(a)).label_maybe(p.label).helper_maybe(p.helper).error_maybe(p.error).width(p.width).into()
     }
 }
 
@@ -574,11 +554,10 @@ impl<Message> Widget<Message, Theme, Renderer> for TimeField<'_, Message> {
                         if let Some(d) = c.chars().next().and_then(|ch| ch.to_digit(10)) {
                             self.digit(state, shell, d as i8);
                         } else if state.segment == TimeSegment::Period
-                            && (c.starts_with(&self.text.am[..1].to_lowercase())
-                                || c.starts_with(&self.text.pm[..1].to_lowercase()))
+                            && (c.starts_with(&initial(self.text.am)) || c.starts_with(&initial(self.text.pm)))
                         {
                             let v = state.value.unwrap_or(self.value);
-                            let want_pm = c.starts_with(&self.text.pm[..1].to_lowercase());
+                            let want_pm = c.starts_with(&initial(self.text.pm));
                             if want_pm != (v.hour() >= 12) {
                                 self.step(state, shell, 12);
                             }

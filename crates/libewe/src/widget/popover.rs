@@ -32,7 +32,7 @@ use crate::widget::anchor::{Anchored, Content, FocusOnOpen, Placement, Target, T
 use crate::widget::button::{ControlSize, icon_button};
 use crate::widget::ellipsis::ellipsis;
 use crate::widget::fit::FitColumn;
-use crate::widget::keys;
+use crate::widget::kbd;
 use crate::{Element, font};
 
 pub use iced::widget::tooltip::Position as TooltipPosition;
@@ -271,7 +271,7 @@ impl<'a, Message: 'a> From<Tip> for Element<'a, Message> {
             None => {
                 let mut r = row![line(t.label, iced::font::Weight::Normal)].spacing(s.space_s).align_y(Alignment::Center);
                 if !t.shortcut.is_empty() {
-                    r = r.push(keys::combo(&t.shortcut));
+                    r = r.push(kbd::kbd(t.shortcut.iter().cloned()));
                 }
                 (r.into(), Padding::from([s.space_xxs, s.space_s]))
             }

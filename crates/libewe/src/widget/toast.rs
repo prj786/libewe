@@ -36,6 +36,7 @@ use crate::focus::{Ring, focusable};
 use crate::icon::icon;
 use crate::theme::{self, Button as BtnClass, Container, Rgba, Text as TextClass, Theme, Tone};
 use crate::widget::ellipsis::ellipsis;
+use crate::widget::spinner::{SpinnerSize, SpinnerTone, spinner};
 use crate::{Element, font};
 
 /// How long a toast stays: 5 seconds (`Toast` card).
@@ -162,8 +163,10 @@ impl<Message: Clone> Toast<Message> {
         let mut r = row![space().width(0).height(s.control_xl - 2.0 * s.space_xs)]
             .spacing(s.space_s)
             .align_y(Alignment::Center);
-        let lead = if self.busy { Some("loader-circle") } else { self.icon };
-        if let Some(name) = lead {
+        if self.busy {
+            // the Spinner component: it turns on its own, no subscription needed
+            r = r.push(spinner().size(SpinnerSize::Md).tone(SpinnerTone::Neutral));
+        } else if let Some(name) = self.icon {
             let tint = match self.tone {
                 Tone::Success | Tone::Warning | Tone::Danger => self.tone.strong(c),
                 _ => c.text_secondary,
@@ -450,11 +453,15 @@ impl<Message: Clone> Toasts<Message> {
             return Subscription::none();
         }
         let base = theme::tokens().motion.base();
+        let entering = |l: &Live<Message>| self.now.saturating_duration_since(l.born) < base;
         let moving = self.live.iter().any(|l| {
-            l.leaving.is_some()
-                || self.now.saturating_duration_since(l.born) < base
-                || (l.toast.action.is_some() && !l.toast.busy && !l.hovered)
+            l.leaving.is_some() || entering(l) || (l.toast.action.is_some() && !l.toast.busy && !l.hovered)
         });
+        // a settled busy toast waits for the app, not for a clock: no ticks at all
+        let waiting = self.live.iter().any(|l| !l.toast.busy || l.leaving.is_some() || entering(l));
+        if !moving && !waiting {
+            return Subscription::none();
+        }
         iced::time::every(if moving { FRAME } else { IDLE }).map(ToastEvent::Tick)
     }
 
@@ -573,5 +580,13 @@ mod tests {
         ts.push_at(toast("Moving 3 files…").busy(), t0);
         ts.update(ToastEvent::Tick(t0 + Duration::from_secs(60)));
         assert_eq!(ts.ids().count(), 1);
+        // settled and busy: nothing to time, so no clock runs
+        assert!(ts.subscription().units() == 0, "a waiting busy toast asks for no ticks");
+        assert!(Toasts::<M>::new().subscription().units() == 0, "no toasts, no ticks");
+        let mut ts = Toasts::<M>::new();
+        ts.now = t0;
+        ts.push_at(toast("Copied"), t0);
+        ts.update(ToastEvent::Tick(t0 + Duration::from_secs(1)));
+        assert!(ts.subscription().units() > 0, "a timed toast keeps its clock");
     }
 }
