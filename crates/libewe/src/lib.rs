@@ -10,6 +10,7 @@
 //!   classes every iced widget is drawn with.
 //! - [`typography`], [`icon`], [`font`]: the type scale, Lucide, Geist.
 //! - [`widget`]: the design system's components.
+//! - [`motion`]: the motion table, tweens, loops and self-animating canvases.
 //! - [`focus`]: keyboard focus for every control — Tab order, the focus ring,
 //!   Enter/Space, arrow-key groups.
 //! - [`app`]: the runtime — window, app id, single instance, `--version`, live
@@ -31,6 +32,7 @@ pub mod focus;
 pub mod font;
 pub mod i18n;
 pub mod icon;
+pub mod motion;
 pub mod notify;
 pub mod theme;
 pub mod typography;
