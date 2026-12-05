@@ -89,7 +89,7 @@ pub use shell::{
 
 pub use accent_picker::{AccentPicker, accent_picker};
 pub use button_group::{ButtonGroup, GroupItem, SplitButton, button_group, split_button};
-pub use choice::{Checkbox, Radio, RadioGroup, RadioOption, check, checkbox, radio, radio_button, radio_group};
+pub use choice::{Checkbox, Radio, RadioGroup, RadioOption, check, checkbox, radio, radio_group};
 pub use field::{Field, field, helper_line};
 pub use input::FieldMetrics;
 pub use segmented::{Segment, SegmentedControl, segmented};

@@ -70,6 +70,10 @@ impl<'a, Message: Clone + 'a> Tag<'a, Message> {
         self.on_press = Some(m);
         self
     }
+    pub fn on_press_maybe(mut self, m: Option<Message>) -> Self {
+        self.on_press = m;
+        self
+    }
     /// Removable: an `x` in an 18px circle at the end ("Remove …").
     pub fn on_remove(mut self, m: Message) -> Self {
         self.on_remove = Some(m);

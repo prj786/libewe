@@ -4,7 +4,8 @@
 //!
 //! ```ignore
 //! use ewe::widget::{tab, tabs, TabsSize};
-//! tabs(self.view, Msg::View)
+//! tabs(self.view)
+//!     .on_change(Msg::View)
 //!     .push(tab(View::Discover, "Discover").icon("compass"))
 //!     .push(tab(View::Installed, "Installed").icon("package"))
 //!     .push(tab(View::Updates, "Updates").icon("download").count(12))
@@ -67,16 +68,22 @@ impl<'a, Id> Tab<'a, Id> {
 pub struct Tabs<'a, Id, Message> {
     tabs: Vec<Tab<'a, Id>>,
     value: Id,
-    on_change: Box<dyn Fn(Id) -> Message + 'a>,
+    on_change: Option<Box<dyn Fn(Id) -> Message + 'a>>,
     size: TabsSize,
 }
 
-/// A tab list with `value` selected; `on_change` gets the pressed tab's id.
-pub fn tabs<'a, Id, Message>(value: Id, on_change: impl Fn(Id) -> Message + 'a) -> Tabs<'a, Id, Message> {
-    Tabs { tabs: Vec::new(), value, on_change: Box::new(on_change), size: TabsSize::Md }
+/// A tab list with `value` selected. Without [`Tabs::on_change`] every tab is
+/// disabled.
+pub fn tabs<'a, Id, Message>(value: Id) -> Tabs<'a, Id, Message> {
+    Tabs { tabs: Vec::new(), value, on_change: None, size: TabsSize::Md }
 }
 
 impl<'a, Id: Clone + PartialEq + 'a, Message: Clone + 'a> Tabs<'a, Id, Message> {
+    /// The id of the tab pressed (or reached with the arrow keys).
+    pub fn on_change(mut self, f: impl Fn(Id) -> Message + 'a) -> Self {
+        self.on_change = Some(Box::new(f));
+        self
+    }
     pub fn push(mut self, t: Tab<'a, Id>) -> Self {
         self.tabs.push(t);
         self
@@ -116,7 +123,7 @@ impl<'a, Id: Clone + PartialEq + 'a, Message: Clone + 'a> From<Tabs<'a, Id, Mess
             if let Some(n) = tab.count {
                 content = content.push(badge_count(n).tone(Tone::Accent).solid());
             }
-            let msg = (!tab.disabled).then(|| (tb.on_change)(tab.id.clone()));
+            let msg = tb.on_change.as_ref().filter(|_| !tab.disabled).map(|f| f(tab.id.clone()));
             // the bar is 2px and sits on the 1px line: the tab ends 1px above it
             let button = iced_button(container(content).center_y(Length::Fill))
                 .padding(Padding::from([0.0, s.space_xxs]))
@@ -135,7 +142,10 @@ impl<'a, Id: Clone + PartialEq + 'a, Message: Clone + 'a> From<Tabs<'a, Id, Mess
         }
         let line = column![space().height(h), rule::horizontal(bw).class(Divider::Subtle)].width(Length::Fill);
         let on_change = tb.on_change;
-        let list = focus::group(list).axis(Axis::Horizontal).on_move(move |i| on_change(enabled[i.min(enabled.len().saturating_sub(1))].clone()));
+        let list = focus::group(list).axis(Axis::Horizontal).on_move_maybe(move |i| {
+            let id = enabled.get(i.min(enabled.len().saturating_sub(1)))?;
+            on_change.as_ref().map(|f| f(id.clone()))
+        });
         stack![line, list].width(Length::Fill).into()
     }
 }

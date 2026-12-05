@@ -42,7 +42,7 @@ pub fn view<'a>(g: &'a Gallery, _core: &'a Core) -> Element<'a, Message> {
                 calendar(g.date("cal").or(Some(today)))
                     .today(today)
                     .events(events)
-                    .on_select(|d| Message::Date("cal", d)),
+                    .on_change(|d| Message::Date("cal", d)),
             ),
             "Month · today, selected, events",
         ),
@@ -61,7 +61,7 @@ pub fn view<'a>(g: &'a Gallery, _core: &'a Core) -> Element<'a, Message> {
         .padding(s.space_s)
         .class(Container::Popover);
     let date = column![
-        date_picker(start, |d| Message::Date("start", d)).label("Start date").today(today).events(events),
+        date_picker(start).on_change(|d| Message::Date("start", d)).label("Start date").today(today).events(events),
         inline_popover,
     ]
     .spacing(s.space_xs);

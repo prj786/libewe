@@ -7,7 +7,7 @@
 //!     .recording(self.recording == Some(Action::Launcher))
 //!     .held(self.held.clone())
 //!     .on_start(Msg::Record(Action::Launcher))
-//!     .on_record(|s| Msg::Recorded(Action::Launcher, s))
+//!     .on_change(|s| Msg::Recorded(Action::Launcher, s))
 //!     .on_held(Msg::Held)
 //!     .on_cancel(Msg::StopRecording)
 //!     .on_clear(Msg::Clear(Action::Launcher))
@@ -17,7 +17,7 @@
 //!
 //! Click starts recording (the app sets `recording`); while recording the
 //! recorder takes every key: the first combination with a non-modifier key is
-//! sent with `on_record`, Esc cancels, Backspace clears, modifiers held so far
+//! sent with `on_change`, Esc cancels, Backspace clears, modifiers held so far
 //! come with `on_held`. Combinations the system reserves are not recorded.
 
 use std::fmt;
@@ -224,7 +224,7 @@ pub struct ShortcutRecorder<'a, Message> {
     conflict: Option<String>,
     disabled: bool,
     on_start: Option<Message>,
-    on_record: Option<ShortcutFn<'a, Message>>,
+    on_change: Option<ShortcutFn<'a, Message>>,
     on_held: Option<ShortcutFn<'a, Message>>,
     on_cancel: Option<Message>,
     on_clear: Option<Message>,
@@ -243,7 +243,7 @@ pub fn shortcut_recorder<'a, Message>(value: Option<&Shortcut>) -> ShortcutRecor
         conflict: None,
         disabled: false,
         on_start: None,
-        on_record: None,
+        on_change: None,
         on_held: None,
         on_cancel: None,
         on_clear: None,
@@ -289,8 +289,8 @@ impl<'a, Message: Clone + 'a> ShortcutRecorder<'a, Message> {
         self
     }
     /// The first complete, unreserved combination pressed while recording.
-    pub fn on_record(mut self, f: impl Fn(Shortcut) -> Message + 'a) -> Self {
-        self.on_record = Some(Box::new(f));
+    pub fn on_change(mut self, f: impl Fn(Shortcut) -> Message + 'a) -> Self {
+        self.on_change = Some(Box::new(f));
         self
     }
     /// Held modifiers changed while recording.
@@ -391,7 +391,7 @@ impl<'a, Message: Clone + 'a> From<ShortcutRecorder<'a, Message>> for Element<'a
         let capture: Element<'a, Message> = focusable(Element::new(Capture {
             content: boxed.into(),
             recording: r.recording && !r.disabled,
-            on_record: r.on_record,
+            on_change: r.on_change,
             on_held: r.on_held,
             on_cancel: r.on_cancel,
             on_clear: r.on_clear,
@@ -421,7 +421,7 @@ impl<'a, Message: Clone + 'a> From<ShortcutRecorder<'a, Message>> for Element<'a
 struct Capture<'a, Message> {
     content: Element<'a, Message>,
     recording: bool,
-    on_record: Option<ShortcutFn<'a, Message>>,
+    on_change: Option<ShortcutFn<'a, Message>>,
     on_held: Option<ShortcutFn<'a, Message>>,
     on_cancel: Option<Message>,
     on_clear: Option<Message>,
@@ -495,7 +495,7 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Capture<'a, M
                     let message = match interpret(key, *modifiers) {
                         Recorded::Cancel => self.on_cancel.clone(),
                         Recorded::Clear => self.on_clear.clone(),
-                        Recorded::Record(s) => self.on_record.as_ref().map(|f| f(s)),
+                        Recorded::Record(s) => self.on_change.as_ref().map(|f| f(s)),
                         Recorded::Ignore => None,
                     };
                     if let Some(m) = message {

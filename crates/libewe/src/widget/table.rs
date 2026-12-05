@@ -17,7 +17,8 @@
 //! )
 //! .sort("name", Sort::Ascending)
 //! .on_sort(Msg::SortBy)                                  // clicking again reverses: the app decides
-//! .on_select(Msg::Select, Msg::SelectAll)                // a checkbox column
+//! .on_select(Msg::Select)                                // a checkbox column: (row, checked)
+//! .on_select_all(Msg::SelectAll)                         // and its header box
 //! ```
 //!
 //! The header is 28px on `surface-base` (12px, 500, `text-muted`; the sorted
@@ -169,6 +170,10 @@ impl<'a, Message> TableRow<'a, Message> {
         self.on_press = Some(m);
         self
     }
+    pub fn on_press_maybe(mut self, m: Option<Message>) -> Self {
+        self.on_press = m;
+        self
+    }
 }
 
 type SelectFn<'a, Message> = Box<dyn Fn(usize, bool) -> Message + 'a>;
@@ -180,14 +185,15 @@ pub struct Table<'a, Message> {
     rows: Vec<TableRow<'a, Message>>,
     sort: Option<(String, Sort)>,
     on_sort: Option<Box<dyn Fn(String) -> Message + 'a>>,
-    on_select: Option<(SelectFn<'a, Message>, SelectAllFn<'a, Message>)>,
+    on_select: Option<SelectFn<'a, Message>>,
+    on_select_all: Option<SelectAllFn<'a, Message>>,
     dense: bool,
     width: Length,
 }
 
 /// A table of `rows` under `columns`.
 pub fn table<'a, Message>(columns: Vec<TableColumn>, rows: impl IntoIterator<Item = TableRow<'a, Message>>) -> Table<'a, Message> {
-    Table { columns, rows: rows.into_iter().collect(), sort: None, on_sort: None, on_select: None, dense: false, width: Length::Fill }
+    Table { columns, rows: rows.into_iter().collect(), sort: None, on_sort: None, on_select: None, on_select_all: None, dense: false, width: Length::Fill }
 }
 
 impl<'a, Message: Clone + 'a> Table<'a, Message> {
@@ -201,10 +207,16 @@ impl<'a, Message: Clone + 'a> Table<'a, Message> {
         self.on_sort = Some(Box::new(f));
         self
     }
-    /// A checkbox column: `row(i, checked)` for one row, `all(checked)` from the
-    /// header box (mixed when some rows are selected).
-    pub fn on_select(mut self, row: impl Fn(usize, bool) -> Message + 'a, all: impl Fn(bool) -> Message + 'a) -> Self {
-        self.on_select = Some((Box::new(row), Box::new(all)));
+    /// A checkbox column: `f(i, checked)` when row `i`'s box is clicked.
+    pub fn on_select(mut self, f: impl Fn(usize, bool) -> Message + 'a) -> Self {
+        self.on_select = Some(Box::new(f));
+        self
+    }
+    /// The header box of the checkbox column (mixed when some rows are
+    /// selected): `f(checked)` selects or clears every row. Needs
+    /// [`Table::on_select`].
+    pub fn on_select_all(mut self, f: impl Fn(bool) -> Message + 'a) -> Self {
+        self.on_select_all = Some(Box::new(f));
         self
     }
     /// 28px rows, for long technical lists.
@@ -281,7 +293,11 @@ impl<'a, Message: Clone + 'a> From<Table<'a, Message>> for Element<'a, Message> 
 
         // header
         let mut head = Row::new().height(s.control_md).width(Length::Fill);
-        if let Some((_, all)) = &tb.on_select {
+        if tb.on_select.is_some() && tb.on_select_all.is_none() {
+            // a checkbox column without a header box: keep the column's width
+            head = head.push(check_box(space().into()));
+        }
+        if let (Some(_), Some(all)) = (&tb.on_select, &tb.on_select_all) {
             let msg = all(state != Mixed::All);
             let activate = msg.clone();
             let mut b = checkbox(state != Mixed::None).on_toggle(move |_| msg.clone()).size(s.icon_md);
@@ -351,7 +367,7 @@ impl<'a, Message: Clone + 'a> From<Table<'a, Message>> for Element<'a, Message> 
         let mut rows = tb.rows.into_iter().enumerate().peekable();
         while let Some((i, r)) = rows.next() {
             let mut line = Row::new().height(row_h).width(Length::Fill);
-            if let Some((one, _)) = &tb.on_select {
+            if let Some(one) = &tb.on_select {
                 let (on, off) = (one(i, true), one(i, false));
                 let activate = if r.selected { off.clone() } else { on.clone() };
                 let b = checkbox(r.selected).on_toggle(move |v| if v { on.clone() } else { off.clone() }).size(s.icon_md);

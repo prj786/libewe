@@ -2,13 +2,15 @@
 //!
 //! ```ignore
 //! use ewe::widget::{slider, SliderSize};
-//! slider(0.0..=100.0, self.volume, Msg::Volume)
+//! slider(0.0..=100.0, self.volume)
+//!     .on_change(Msg::Volume)
 //!     .icons("volume-1", "volume-2")
 //!     .value_label(format!("{:.0}%", self.volume))
-//! slider(100.0..=200.0, self.scale, Msg::Scale)
+//! slider(100.0..=200.0, self.scale)
+//!     .on_change(Msg::Scale)
 //!     .step(25.0)
 //!     .tick_labels([(100.0, "100%"), (125.0, "125%"), (150.0, "150%"), (175.0, "175%"), (200.0, "200%")])
-//! slider(0.0..=100.0, self.volume, Msg::Volume).size(SliderSize::Lg)   // the volume popup
+//! slider(0.0..=100.0, self.volume).on_change(Msg::Volume).size(SliderSize::Lg)   // the volume popup
 //! ```
 //!
 //! A custom widget rather than iced's slider: the card wants a hover halo
@@ -351,12 +353,9 @@ pub struct Slider<'a, Message> {
     width: Length,
 }
 
-/// A slider over `range` showing `value`; `on_change` fires live while dragging.
-pub fn slider<'a, Message>(
-    range: RangeInclusive<f32>,
-    value: f32,
-    on_change: impl Fn(f32) -> Message + 'a,
-) -> Slider<'a, Message> {
+/// A slider over `range` showing `value`. Without [`Slider::on_change`] it is
+/// disabled.
+pub fn slider<'a, Message>(range: RangeInclusive<f32>, value: f32) -> Slider<'a, Message> {
     Slider {
         track: Track {
             min: *range.start(),
@@ -365,7 +364,7 @@ pub fn slider<'a, Message>(
             step: None,
             size: SliderSize::Md,
             ticks: Vec::new(),
-            on_change: Some(Box::new(on_change)),
+            on_change: None,
             on_release: None,
             last: None,
         },
@@ -378,6 +377,11 @@ pub fn slider<'a, Message>(
 }
 
 impl<'a, Message: Clone + 'a> Slider<'a, Message> {
+    /// The new value, live while dragging (and on every key press).
+    pub fn on_change(mut self, f: impl Fn(f32) -> Message + 'a) -> Self {
+        self.track.on_change = Some(Box::new(f));
+        self
+    }
     /// Snap to multiples of `step` from the start of the range.
     pub fn step(mut self, step: f32) -> Self {
         self.track.step = (step > 0.0).then_some(step);

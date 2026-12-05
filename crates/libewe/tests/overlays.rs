@@ -35,15 +35,15 @@ fn sim<'a>(el: impl Into<Element<'a, Msg>>) -> Simulator<'a, Msg, Theme, Rendere
 
 fn file_menu() -> Menu<'static, Msg> {
     menu()
-        .item(menu_item("Open").icon("folder-open").shortcut(["Enter"]).on_select(Msg::Open))
+        .item(menu_item("Open").icon("folder-open").shortcut(["Enter"]).on_press(Msg::Open))
         .item(menu_item("Open with").icon("app-window").submenu(
-            menu().item(menu_item("Text editor").on_select(Msg::Editor)),
+            menu().item(menu_item("Text editor").on_press(Msg::Editor)),
         ))
-        .item(menu_item("Copy path").icon("copy").shortcut(["Ctrl", "C"]).on_select(Msg::Copy))
+        .item(menu_item("Copy path").icon("copy").shortcut(["Ctrl", "C"]).on_press(Msg::Copy))
         .divider()
-        .item(menu_item("Compress").icon("archive").disabled(true).on_select(Msg::Compress))
+        .item(menu_item("Compress").icon("archive").disabled(true).on_press(Msg::Compress))
         .divider()
-        .item(menu_item("Move to trash").icon("trash-2").danger().on_select(Msg::Trash))
+        .item(menu_item("Move to trash").icon("trash-2").danger().on_press(Msg::Trash))
 }
 
 fn key(sim: &mut Simulator<'_, Msg, Theme, Renderer>, named: keyboard::key::Named) {
@@ -151,7 +151,7 @@ fn a_stepper_keeps_what_is_typed_until_it_is_a_number() {
         default_font: ewe::font::SANS,
         ..Settings::default()
     };
-    let view = || ewe::focus::scope(Element::<N>::from(number_stepper(12, N::Set).range(10..=99)));
+    let view = || ewe::focus::scope(Element::<N>::from(number_stepper(12).on_change(N::Set).range(10..=99)));
     let mut s = Simulator::with_size(settings.clone(), Size::new(400.0, 200.0), view());
     s.click("12").expect("the number field");
     // clear it and type "4": not in range yet, so nothing is sent and the
@@ -384,7 +384,7 @@ const SEP17: Date = jiff::civil::date(2026, 9, 17);
 
 #[test]
 fn a_calendar_selects_a_day_and_pages_months() {
-    let cal = ewe::widget::calendar(Some(SEP17)).today(SEP17).on_select(C::Day);
+    let cal = ewe::widget::calendar(Some(SEP17)).today(SEP17).on_change(C::Day);
     let mut s = csim(cal);
     assert!(s.find("September 2026").is_ok());
     s.click("24").unwrap();
@@ -399,7 +399,7 @@ fn a_calendar_selects_a_day_and_pages_months() {
 #[test]
 fn a_calendar_is_a_tab_stop_with_arrow_keys() {
     use keyboard::key::Named::*;
-    let cal = ewe::widget::calendar(Some(SEP17)).today(SEP17).on_select(C::Day);
+    let cal = ewe::widget::calendar(Some(SEP17)).today(SEP17).on_change(C::Day);
     let mut s = csim(cal);
     ckey(&mut s, Tab); // focus on the selected day
     ckey(&mut s, ArrowDown); // a week later
@@ -416,7 +416,7 @@ fn a_calendar_is_a_tab_stop_with_arrow_keys() {
 
 #[test]
 fn unavailable_days_cannot_be_chosen() {
-    let cal = ewe::widget::calendar(None).today(SEP17).min(SEP17).on_select(C::Day);
+    let cal = ewe::widget::calendar(None).today(SEP17).min(SEP17).on_change(C::Day);
     let mut s = csim(cal);
     s.click("10").unwrap();
     s.click("18").unwrap();
@@ -425,7 +425,7 @@ fn unavailable_days_cannot_be_chosen() {
 
 #[test]
 fn a_date_picker_opens_a_calendar_and_closes_on_a_choice() {
-    let picker = ewe::widget::date_picker(Some(SEP17), C::Day).label("Start date").today(SEP17);
+    let picker = ewe::widget::date_picker(Some(SEP17)).on_change(C::Day).label("Start date").today(SEP17);
     let mut s = csim(picker);
     assert!(s.find("September 2026").is_err(), "closed");
     s.click("17 Sep 2026").expect("the field");

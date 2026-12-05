@@ -8,7 +8,7 @@
 //! key_value([
 //!     kv("Device name", "ewe-laptop"),
 //!     kv("ewe version", "0.14.2").mono().badge(badge("Latest").tone(Tone::Success)),
-//!     kv("Machine ID", machine_id).mono().shorten(4).copyable(Msg::Copy(machine_id.clone())),
+//!     kv("Machine ID", machine_id).mono().shorten(4).on_copy(Msg::Copy(machine_id.clone())),
 //! ])
 //! ```
 
@@ -65,9 +65,10 @@ impl<'a, Message: Clone + 'a> KeyValueItem<'a, Message> {
         self.badge = Some(b);
         self
     }
-    /// A copy Icon button at the right, for values people paste elsewhere.
-    pub fn copyable(mut self, on_copy: Message) -> Self {
-        self.on_copy = Some(on_copy);
+    /// A copy Icon button at the right, for values people paste elsewhere;
+    /// pressing it sends this.
+    pub fn on_copy(mut self, message: Message) -> Self {
+        self.on_copy = Some(message);
         self
     }
 }

@@ -10,7 +10,7 @@
 //!     GroupItem::icon_only("text-align-center", "Center").on_press(Msg::Align(1)),
 //! ])
 //! // a split button: the main action and a chevron that opens its Menu
-//! split_button("Install", Msg::Install, Msg::InstallMenu).variant(Variant::Primary).icon("download")
+//! split_button("Install").on_press(Msg::Install).on_menu(Msg::InstallMenu).icon("download")
 //! ```
 //!
 //! Buttons touch: only the outer corners keep the `primary` radius and
@@ -338,8 +338,9 @@ pub struct SplitButton<'a, Message> {
 }
 
 /// The most common action, and a `chevron-down` that opens a Menu of its
-/// variants (`on_menu`: the app opens the menu).
-pub fn split_button<'a, Message>(label: impl Into<String>, on_press: Message, on_menu: Message) -> SplitButton<'a, Message> {
+/// variants ([`SplitButton::on_menu`]: the app opens the menu). Without
+/// messages both parts are disabled.
+pub fn split_button<'a, Message>(label: impl Into<String>) -> SplitButton<'a, Message> {
     let label = label.into();
     SplitButton {
         menu_label: format!("More {} options", label.to_lowercase()),
@@ -347,12 +348,26 @@ pub fn split_button<'a, Message>(label: impl Into<String>, on_press: Message, on
         icon: None,
         variant: Variant::Primary,
         size: ControlSize::Md,
-        on_press: Some(on_press),
-        on_menu: Some(on_menu),
+        on_press: None,
+        on_menu: None,
     }
 }
 
 impl<'a, Message: Clone + 'a> SplitButton<'a, Message> {
+    /// The main action.
+    pub fn on_press(mut self, message: Message) -> Self {
+        self.on_press = Some(message);
+        self
+    }
+    pub fn on_press_maybe(mut self, message: Option<Message>) -> Self {
+        self.on_press = message;
+        self
+    }
+    /// The chevron: the app opens the menu of variants.
+    pub fn on_menu(mut self, message: Message) -> Self {
+        self.on_menu = Some(message);
+        self
+    }
     /// Primary (default) or Secondary.
     pub fn variant(mut self, variant: Variant) -> Self {
         self.variant = variant;

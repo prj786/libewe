@@ -7,7 +7,7 @@
 //!     .helper("Shown to other devices on your network.")
 //!     .on_input(Msg::Name)
 //! text_field("512", &self.cache).suffix("MB").on_input(Msg::Cache)
-//! text_field("https://", &self.url).icon("link").clearable(Msg::ClearUrl).on_input(Msg::Url)
+//! text_field("https://", &self.url).icon("link").on_clear(Msg::ClearUrl).on_input(Msg::Url)
 //! search_field("Search settings", &self.query)
 //!     .shortcut(["Ctrl", "K"])
 //!     .on_input(Msg::Query)
@@ -132,9 +132,9 @@ impl<'a, Message: Clone + 'a> TextField<'a, Message> {
         self.trailing = Some(e.into());
         self
     }
-    /// An `x` button that appears once there is text.
-    pub fn clearable(mut self, on_clear: Message) -> Self {
-        self.clear = Some(on_clear);
+    /// An `x` button that appears once there is text; pressing it sends this.
+    pub fn on_clear(mut self, message: Message) -> Self {
+        self.clear = Some(message);
         self
     }
     /// A key hint at the end while the field is empty and not focused
@@ -395,7 +395,7 @@ impl<'a, Message: Clone + 'a> From<SearchField<'a, Message>> for Element<'a, Mes
             if !inner.value.is_empty() {
                 inner = inner.on_escape(clear.clone());
             }
-            inner = inner.clearable(clear);
+            inner = inner.on_clear(clear);
         }
         inner.into()
     }

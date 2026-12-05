@@ -2,7 +2,8 @@
 //!
 //! ```ignore
 //! use ewe::widget::number_stepper;
-//! number_stepper(self.gaps, Msg::Gaps)
+//! number_stepper(self.gaps)
+//!     .on_change(Msg::Gaps)
 //!     .range(0..=32)
 //!     .unit("px")
 //!     .name("gaps")                    // "Decrease gaps", "Increase gaps"
@@ -62,8 +63,9 @@ pub struct NumberStepper<'a, Message> {
     error: Option<String>,
 }
 
-/// A stepper showing `value`. Without a range it goes from 0 to `i64::MAX`.
-pub fn number_stepper<'a, Message>(value: i64, on_change: impl Fn(i64) -> Message + 'a) -> NumberStepper<'a, Message> {
+/// A stepper showing `value`. Without a range it goes from 0 to `i64::MAX`;
+/// without [`NumberStepper::on_change`] it is disabled.
+pub fn number_stepper<'a, Message>(value: i64) -> NumberStepper<'a, Message> {
     let t = theme::tokens();
     NumberStepper {
         value,
@@ -72,7 +74,7 @@ pub fn number_stepper<'a, Message>(value: i64, on_change: impl Fn(i64) -> Messag
         step: 1,
         unit: None,
         name: None,
-        on_change: Some(Box::new(on_change)),
+        on_change: None,
         disabled: false,
         invalid: false,
         // "usually 112 to 136px": four control heights
@@ -84,6 +86,11 @@ pub fn number_stepper<'a, Message>(value: i64, on_change: impl Fn(i64) -> Messag
 }
 
 impl<'a, Message: Clone + 'a> NumberStepper<'a, Message> {
+    /// The new value: a button, Up/Down, or a typed number in range.
+    pub fn on_change(mut self, f: impl Fn(i64) -> Message + 'a) -> Self {
+        self.on_change = Some(Box::new(f));
+        self
+    }
     pub fn range(mut self, range: RangeInclusive<i64>) -> Self {
         self.min = *range.start();
         self.max = *range.end();

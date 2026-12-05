@@ -192,7 +192,8 @@ impl Gallery {
             .into()
         };
         let shell = app_shell(
-            side_nav(pages::groups(), self.page, Message::Nav)
+            side_nav(pages::groups(), self.page)
+                .on_select(Message::Nav)
                 .brand("ewe Gallery")
                 .version(format!("libewe {}", ewe::app::TOOLKIT_VERSION))
                 .footer(switcher)

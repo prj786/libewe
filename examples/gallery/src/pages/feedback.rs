@@ -38,7 +38,7 @@ fn alerts<'a>(g: &'a Gallery) -> Element<'a, Message> {
         col = col.push(
             inline_alert(Tone::Success, "Backup complete")
                 .description("ewe.conf was saved to your Nextcloud 2 minutes ago.")
-                .on_dismiss(Message::Toggle("alert-backup-dismissed", true)),
+                .on_close(Message::Toggle("alert-backup-dismissed", true)),
         );
     }
     col = col
@@ -47,27 +47,27 @@ fn alerts<'a>(g: &'a Gallery) -> Element<'a, Message> {
                 .description("The new kernel is used after a restart.")
                 .action(button("Restart now").on_press(Message::Press("restart")))
                 .action(button("Later").ghost().on_press(Message::Press("later")))
-                .on_dismiss(Message::Press("dismiss")),
+                .on_close(Message::Press("dismiss")),
         )
         .push(
             inline_alert(Tone::Danger, "Couldn't install linux-zen")
                 .description("The download was interrupted. Check your connection and try again.")
                 .action(button("Try again").on_press(Message::Press("retry")))
                 .action(button("Show details").ghost().on_press(Message::Press("details")))
-                .on_dismiss(Message::Press("dismiss")),
+                .on_close(Message::Press("dismiss")),
         )
         .push(
             inline_alert(Tone::Accent, "New in 0.14")
                 .description("Color schemes: pick one or make your own in Appearance.")
                 .action(link("See what’s new").on_press(Message::Press("news")))
-                .on_dismiss(Message::Press("dismiss")),
+                .on_close(Message::Press("dismiss")),
         )
         .push(
             inline_alert(Tone::Neutral, "Keyring is locked")
                 .icon("lock")
                 .description("Some apps can’t read saved passwords until you unlock it.")
                 .action(button("Unlock").on_press(Message::Press("unlock")))
-                .on_dismiss(Message::Press("dismiss")),
+                .on_close(Message::Press("dismiss")),
         );
     column![
         col,
@@ -76,7 +76,7 @@ fn alerts<'a>(g: &'a Gallery) -> Element<'a, Message> {
             inline_alert(Tone::Warning, "You’re offline. Changes will sync when you reconnect.")
                 .icon("wifi-off")
                 .banner()
-                .on_dismiss(Message::Press("dismiss")),
+                .on_close(Message::Press("dismiss")),
         )
         .max_width(600),
     ]
@@ -320,7 +320,7 @@ fn steps<'a>(g: &'a Gallery) -> Element<'a, Message> {
         };
         step(*n, state)
     }))
-    .on_step(|i| Message::Pick("installer-step", i.to_string()));
+    .on_select(|i| Message::Pick("installer-step", i.to_string()));
     let vertical = step_indicator([
         step("Choose a disk", StepState::Done).description("Samsung 990 Pro · 1 TB"),
         step("Encryption", StepState::Current).description("Protect the disk with a password"),

@@ -103,7 +103,7 @@ fn details<'a>() -> Element<'a, Message> {
         kv("Kernel", "6.10.3-zen1").mono(),
         kv("Processor", "Intel Core Ultra 7 155H"),
         kv("Memory", "32 GB").mono(),
-        kv("Machine ID", "4f2ae0d1b7c3a8e29c1e").mono().shorten(4).copyable(Message::Press("copy")),
+        kv("Machine ID", "4f2ae0d1b7c3a8e29c1e").mono().shorten(4).on_copy(Message::Press("copy")),
     ]))
     .padding(t.size.space_md)
     .width(420)
@@ -136,8 +136,8 @@ fn accordions<'a>(g: &'a Gallery) -> Element<'a, Message> {
             accordion_item("Night light schedule", body("Sunset to sunrise, from your time zone.")).icon("moon").open(open(2)),
             accordion_item("Troubleshooting", body("Reset the display layout if a monitor stays dark.")).icon("life-buoy").open(open(3)),
         ],
-        move |i| Message::Toggle(SECTIONS[i], !open(i)),
-    ))
+    )
+    .on_toggle(|i, open| Message::Toggle(SECTIONS[i], open)))
     .width(420)
     .into()
 }
@@ -146,19 +146,22 @@ fn tab_lists<'a>(g: &'a Gallery) -> Element<'a, Message> {
     let t = ewe::theme::tokens();
     let s = &t.size;
     let view = g.pick("tabs-view").cloned().unwrap_or_else(|| "discover".to_string());
-    let states = tabs("selected", |_| Message::Press("tab"))
+    let states = tabs("selected")
+        .on_change(|_| Message::Press("tab"))
         .push(tab("selected", "Selected"))
         .push(tab("hover", "Hover"))
         .push(tab("default", "Default"))
         .push(tab("disabled", "Disabled").disabled(true));
-    let store = tabs(view.clone(), |v: String| Message::Pick("tabs-view", v))
+    let store = tabs(view.clone())
+        .on_change(|v: String| Message::Pick("tabs-view", v))
         .push(tab("discover".to_string(), "Discover").icon("compass"))
         .push(tab("installed".to_string(), "Installed").icon("package"))
         .push(tab("updates".to_string(), "Updates").icon("download").count(12));
     let panel_view = g.pick("tabs-panel").cloned().unwrap_or_else(|| "output".to_string());
     let panel = container(
         column![
-            tabs(panel_view.clone(), |v: String| Message::Pick("tabs-panel", v))
+            tabs(panel_view.clone())
+                .on_change(|v: String| Message::Pick("tabs-panel", v))
                 .size(TabsSize::Sm)
                 .push(tab("output".to_string(), "Output"))
                 .push(tab("input".to_string(), "Input"))
@@ -259,11 +262,9 @@ fn packages<'a>(g: &'a Gallery) -> Element<'a, Message> {
         let o = Sort::next(Some((key_now.as_str(), order_now)), &k);
         Message::Pick("table-sort", format!("{k}:{}", if o == Sort::Descending { "desc" } else { "asc" }))
     })
-    .on_select(
-        // the table reports positions in the sorted order
-        move |pos, on| Message::Pick("table-selected", with(&picked, rows[pos], on)),
-        move |_| Message::Pick("table-selected", if all_on { String::new() } else { "0123".to_string() }),
-    )
+    // the table reports positions in the sorted order
+    .on_select(move |pos, on| Message::Pick("table-selected", with(&picked, rows[pos], on)))
+    .on_select_all(move |_| Message::Pick("table-selected", if all_on { String::new() } else { "0123".to_string() }))
     .width(640)
     .into()
 }

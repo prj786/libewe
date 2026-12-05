@@ -292,6 +292,10 @@ impl<'a, Message: Clone + 'a> SwitchRow<'a, Message> {
         self.on_toggle = Some(Box::new(f));
         self
     }
+    pub fn on_toggle_maybe(mut self, f: Option<impl Fn(bool) -> Message + 'a>) -> Self {
+        self.on_toggle = f.map(|f| Box::new(f) as Box<dyn Fn(bool) -> Message + 'a>);
+        self
+    }
     pub fn size(mut self, size: SwitchSize) -> Self {
         self.size = size;
         self

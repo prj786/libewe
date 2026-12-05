@@ -3,14 +3,15 @@
 //!
 //! ```ignore
 //! use ewe::widget::{segmented, Segment, ControlSize};
-//! segmented([Segment::new(Mode::Dark, "Dark"), Segment::new(Mode::Light, "Light")], self.mode, Msg::Mode)
+//! segmented([Segment::new(Mode::Dark, "Dark"), Segment::new(Mode::Light, "Light")], self.mode)
+//!     .on_change(Msg::Mode)
 //! segmented(
 //!     [Segment::icon_only(View::List, "list", "List"), Segment::icon_only(View::Grid, "layout-grid", "Grid")],
 //!     self.view,
-//!     Msg::View,
 //! )
-//! segmented(filters, self.filter, Msg::Filter).accent(true)       // the one primary filter
-//! segmented(tabs, self.tab, Msg::Tab).block(true)                  // full width
+//! .on_change(Msg::View)
+//! segmented(filters, self.filter).on_change(Msg::Filter).accent(true)   // the one primary filter
+//! segmented(tabs, self.tab).on_change(Msg::Tab).block(true)              // full width
 //! ```
 //!
 //! The control is a radio group: Tab enters it, the arrow keys move the
@@ -60,22 +61,22 @@ impl<'a, V> Segment<'a, V> {
 pub struct SegmentedControl<'a, V, Message> {
     segments: Vec<Segment<'a, V>>,
     selected: V,
-    on_select: Box<dyn Fn(V) -> Message + 'a>,
+    on_change: Option<Box<dyn Fn(V) -> Message + 'a>>,
     size: ControlSize,
     accent: bool,
     block: bool,
 }
 
-/// A segmented control with `selected` chosen (always exactly one).
+/// A segmented control with `selected` chosen (always exactly one). Without
+/// [`SegmentedControl::on_change`] it is disabled.
 pub fn segmented<'a, V, Message>(
     segments: impl IntoIterator<Item = Segment<'a, V>>,
     selected: V,
-    on_select: impl Fn(V) -> Message + 'a,
 ) -> SegmentedControl<'a, V, Message> {
     SegmentedControl {
         segments: segments.into_iter().collect(),
         selected,
-        on_select: Box::new(on_select),
+        on_change: None,
         size: ControlSize::Md,
         accent: false,
         block: false,
@@ -83,6 +84,11 @@ pub fn segmented<'a, V, Message>(
 }
 
 impl<'a, V: PartialEq + Clone + 'a, Message: Clone + 'a> SegmentedControl<'a, V, Message> {
+    /// The value of the segment pressed (or reached with the arrow keys).
+    pub fn on_change(mut self, f: impl Fn(V) -> Message + 'a) -> Self {
+        self.on_change = Some(Box::new(f));
+        self
+    }
     /// sm 24, md 28 (default), lg 32.
     pub fn size(mut self, size: ControlSize) -> Self {
         self.size = size;
@@ -123,7 +129,7 @@ impl<'a, V: PartialEq + Clone + 'a, Message: Clone + 'a> From<SegmentedControl<'
         let mut items = row![].spacing(s.space_xxs).height(Length::Fill);
         for seg in sc.segments {
             let selected = seg.value == sc.selected;
-            let press = (!seg.disabled).then(|| (sc.on_select)(seg.value.clone()));
+            let press = sc.on_change.as_ref().filter(|_| !seg.disabled).map(|f| f(seg.value.clone()));
             if let Some(m) = &press {
                 stops.push(m.clone());
             }
@@ -175,7 +181,7 @@ impl<'a, V: PartialEq + Clone + 'a, Message: Clone + 'a> From<SegmentedControl<'
             }));
         focus::group(well)
             .axis(Axis::Horizontal)
-            .on_move(move |i| stops[i.min(stops.len().saturating_sub(1))].clone())
+            .on_move_maybe(move |i| stops.get(i.min(stops.len().saturating_sub(1))).cloned())
             .into()
     }
 }

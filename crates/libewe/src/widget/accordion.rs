@@ -9,8 +9,8 @@
 //!         accordion_item("Advanced display options", advanced_view).icon("sliders-horizontal").open(self.open[0]),
 //!         accordion_item("Troubleshooting", help_view).icon("life-buoy").open(self.open[1]),
 //!     ],
-//!     Msg::ToggleSection,                    // gets the item's index
 //! )
+//! .on_toggle(Msg::Section)                   // gets the item's index and whether it is now open
 //! ```
 //!
 //! The app keeps the open state (several may be open — or close the others in
@@ -59,15 +59,20 @@ impl<'a, Message> AccordionItem<'a, Message> {
 /// An accordion. Build with [`accordion`].
 pub struct Accordion<'a, Message> {
     items: Vec<AccordionItem<'a, Message>>,
-    on_toggle: Box<dyn Fn(usize) -> Message + 'a>,
+    on_toggle: Option<Box<dyn Fn(usize, bool) -> Message + 'a>>,
 }
 
-/// The items, and the message to send when item `i`'s trigger is pressed.
-pub fn accordion<'a, Message>(
-    items: impl IntoIterator<Item = AccordionItem<'a, Message>>,
-    on_toggle: impl Fn(usize) -> Message + 'a,
-) -> Accordion<'a, Message> {
-    Accordion { items: items.into_iter().collect(), on_toggle: Box::new(on_toggle) }
+/// The sections, in order. Without [`Accordion::on_toggle`] they stay as they are.
+pub fn accordion<'a, Message>(items: impl IntoIterator<Item = AccordionItem<'a, Message>>) -> Accordion<'a, Message> {
+    Accordion { items: items.into_iter().collect(), on_toggle: None }
+}
+
+impl<'a, Message> Accordion<'a, Message> {
+    /// Section `i`'s trigger was pressed: `f(i, open)` with the state it asks for.
+    pub fn on_toggle(mut self, f: impl Fn(usize, bool) -> Message + 'a) -> Self {
+        self.on_toggle = Some(Box::new(f));
+        self
+    }
 }
 
 /// Lucide's `chevron-down` (`m6 9 6 6 6-6` on its 24 grid), turned by `turn`
@@ -121,12 +126,12 @@ impl<'a, Message: Clone + 'a> From<Accordion<'a, Message>> for Element<'a, Messa
             let top = if i == 0 { inner } else { 0.0 };
             let bottom = if i + 1 == n && !item.open { inner } else { 0.0 };
             let radius = border::Radius { top_left: top, top_right: top, bottom_right: bottom, bottom_left: bottom };
-            let toggle = (a.on_toggle)(i);
+            let toggle = a.on_toggle.as_ref().map(|f| f(i, !item.open));
             let trigger = iced_button(container(head).center_y(Length::Fill))
                     .padding(Padding::from([0.0, side]))
                     .height(s.control_xl)
                     .width(Length::Fill)
-                    .on_press(toggle.clone())
+                    .on_press_maybe(toggle.clone())
                     .class(BtnClass::custom(move |th: &Theme, status| {
                         let c = th.colors();
                         let fill = match status {
@@ -142,7 +147,7 @@ impl<'a, Message: Clone + 'a> From<Accordion<'a, Message>> for Element<'a, Messa
                         }
                     }));
             // the ring on the trigger's edge (`outline-offset: -1px`)
-            col = col.push(focusable(trigger).on_activate(toggle).ring(Ring::Inside).radius(top.max(bottom)));
+            col = col.push(focusable(trigger).on_activate_maybe(toggle).ring(Ring::Inside).radius(top.max(bottom)));
             if item.open {
                 col = col.push(
                     container(item.content)

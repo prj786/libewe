@@ -3,13 +3,13 @@
 //! ```ignore
 //! use ewe::widget::{button, menu, menu_item, menu_button, context_menu};
 //! let actions = menu()
-//!     .item(menu_item("Open").icon("folder-open").shortcut(["Enter"]).on_select(Msg::Open))
+//!     .item(menu_item("Open").icon("folder-open").shortcut(["Enter"]).on_press(Msg::Open))
 //!     .item(menu_item("Open with").icon("app-window").submenu(
-//!         menu().item(menu_item("Text editor").on_select(Msg::OpenWith("editor"))),
+//!         menu().item(menu_item("Text editor").on_press(Msg::OpenWith("editor"))),
 //!     ))
-//!     .item(menu_item("Copy path").icon("copy").shortcut(["Ctrl", "C"]).on_select(Msg::CopyPath))
+//!     .item(menu_item("Copy path").icon("copy").shortcut(["Ctrl", "C"]).on_press(Msg::CopyPath))
 //!     .divider()
-//!     .item(menu_item("Move to trash").icon("trash-2").shortcut(["Del"]).danger().on_select(Msg::Trash));
+//!     .item(menu_item("Move to trash").icon("trash-2").shortcut(["Del"]).danger().on_press(Msg::Trash));
 //!
 //! menu_button(button("Options").trailing_icon("chevron-down"), actions)  // a dropdown
 //! context_menu(file_tile, other_actions)                                 // right-click
@@ -114,7 +114,7 @@ pub struct MenuItem<'a, Message> {
     checked: bool,
     danger: bool,
     disabled: bool,
-    on_select: Option<Message>,
+    on_press: Option<Message>,
     submenu: Option<Menu<'a, Message>>,
 }
 
@@ -128,7 +128,7 @@ pub fn menu_item<'a, Message>(label: impl Into<String>) -> MenuItem<'a, Message>
         checked: false,
         danger: false,
         disabled: false,
-        on_select: None,
+        on_press: None,
         submenu: None,
     }
 }
@@ -165,8 +165,12 @@ impl<'a, Message> MenuItem<'a, Message> {
         self
     }
     /// The message to send when chosen.
-    pub fn on_select(mut self, message: Message) -> Self {
-        self.on_select = Some(message);
+    pub fn on_press(mut self, message: Message) -> Self {
+        self.on_press = Some(message);
+        self
+    }
+    pub fn on_press_maybe(mut self, message: Option<Message>) -> Self {
+        self.on_press = message;
         self
     }
     /// A submenu (one level deep at most): a `chevron-right`, opens on hover or Right.
@@ -259,7 +263,7 @@ impl<'a, Message: Clone + 'a> Menu<'a, Message> {
                         (k, m.build())
                     });
                     let message =
-                        if item.disabled || submenu.is_some() { None } else { item.on_select.clone() };
+                        if item.disabled || submenu.is_some() { None } else { item.on_press.clone() };
                     children.push(item_row(item, has_icons, submenu.is_some(), message, focused));
                     items.push(Slot { row, submenu });
                 }
@@ -327,7 +331,7 @@ fn item_row<'a, Message: Clone + 'a>(
     }
     Element::new(MenuRow {
         content: r.into(),
-        on_select: message,
+        on_press: message,
         danger: item.danger,
         disabled: item.disabled,
         focused,
@@ -352,7 +356,7 @@ impl<'a, Message: Clone + 'a> From<Menu<'a, Message>> for Element<'a, Message> {
 
 struct MenuRow<'a, Message> {
     content: Element<'a, Message>,
-    on_select: Option<Message>,
+    on_press: Option<Message>,
     danger: bool,
     disabled: bool,
     focused: bool,
@@ -436,7 +440,7 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for MenuRow<'_, Message> {
                 state.pressed = false;
                 if over
                     && !self.disabled
-                    && let Some(m) = self.on_select.clone()
+                    && let Some(m) = self.on_press.clone()
                 {
                     shell.publish(m);
                 }
@@ -448,7 +452,7 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for MenuRow<'_, Message> {
             {
                 let activate = matches!(key.as_ref(), keyboard::Key::Named(key::Named::Enter | key::Named::Space))
                     || matches!(key.as_ref(), keyboard::Key::Character(" "));
-                if activate && let Some(m) = self.on_select.clone().filter(|_| !self.disabled) {
+                if activate && let Some(m) = self.on_press.clone().filter(|_| !self.disabled) {
                     shell.publish(m);
                     shell.capture_event();
                 }

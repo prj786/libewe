@@ -9,7 +9,7 @@ use ewe::iced::keyboard::key::Named;
 use ewe::iced::keyboard::{self, Key, Modifiers};
 use ewe::iced::{Event, Settings, Size};
 use ewe::widget::{
-    RadioOption, Segment, Shortcut, checkbox, column, number_stepper, radio_group, search_field, segmented,
+    RadioOption, Segment, Shortcut, checkbox, column, number_stepper, radio, radio_group, search_field, segmented,
     shortcut_recorder, slider, switch, text_field,
 };
 use iced_test::Simulator;
@@ -102,8 +102,8 @@ fn arrows_move_the_radio_selection_and_skip_disabled_options() {
             RadioOption::new("nothing", "Do nothing"),
         ],
         Some("suspend"),
-        Msg::Pick,
-    );
+    )
+    .on_change(Msg::Pick);
     let mut s = sim(group);
     s.tap_key(Key::Named(Named::Tab));
     s.tap_key(Key::Named(Named::ArrowDown));
@@ -112,7 +112,7 @@ fn arrows_move_the_radio_selection_and_skip_disabled_options() {
 
 #[test]
 fn arrows_move_a_segmented_selection() {
-    let seg = segmented([Segment::new("dark", "Dark"), Segment::new("light", "Light")], "dark", Msg::Pick);
+    let seg = segmented([Segment::new("dark", "Dark"), Segment::new("light", "Light")], "dark").on_change(Msg::Pick);
     let mut s = sim(seg);
     s.tap_key(Key::Named(Named::Tab));
     s.tap_key(Key::Named(Named::ArrowRight));
@@ -121,7 +121,7 @@ fn arrows_move_a_segmented_selection() {
 
 #[test]
 fn slider_keys_step_and_stop_at_the_ends() {
-    let mut s = sim(slider(100.0..=200.0, 150.0, Msg::Value).step(25.0));
+    let mut s = sim(slider(100.0..=200.0, 150.0).on_change(Msg::Value).step(25.0));
     s.tap_key(Key::Named(Named::Tab));
     s.tap_key(Key::Named(Named::ArrowRight));
     s.tap_key(Key::Named(Named::End));
@@ -130,7 +130,7 @@ fn slider_keys_step_and_stop_at_the_ends() {
 
 #[test]
 fn a_disabled_slider_ignores_keys() {
-    let mut s = sim(slider(0.0..=1.0, 0.5, Msg::Value).disabled(true));
+    let mut s = sim(slider(0.0..=1.0, 0.5).on_change(Msg::Value).disabled(true));
     s.tap_key(Key::Named(Named::Tab));
     s.tap_key(Key::Named(Named::ArrowRight));
     assert!(messages(s).is_empty());
@@ -166,7 +166,7 @@ fn esc_clears_a_search_and_keeps_focus() {
 
 #[test]
 fn up_and_down_step_a_focused_stepper() {
-    let mut s = sim(number_stepper(4, Msg::Number).range(0..=32));
+    let mut s = sim(number_stepper(4).on_change(Msg::Number).range(0..=32));
     // Tab order: minus, the number, plus
     s.tap_key(Key::Named(Named::Tab));
     s.tap_key(Key::Named(Named::Tab));
@@ -182,7 +182,7 @@ fn up_and_down_step_a_focused_stepper() {
 fn a_recording_shortcut_takes_the_next_combination() {
     let rec = shortcut_recorder(None)
         .recording(true)
-        .on_record(|s: Shortcut| Msg::Record(s.to_string()))
+        .on_change(|s: Shortcut| Msg::Record(s.to_string()))
         .on_cancel(Msg::Cancel);
     let mut s = sim(rec);
     // a bare modifier waits; the reserved combination is refused; Super+Shift+S records
@@ -193,4 +193,37 @@ fn a_recording_shortcut_takes_the_next_combination() {
         press(Key::Named(Named::Escape), Modifiers::empty()),
     ]);
     assert_eq!(messages(s), [Msg::Record("Super+Shift+S".into()), Msg::Cancel]);
+}
+
+#[test]
+fn a_value_control_without_its_callback_is_disabled() {
+    // one rule for every control: no `on_change` / `on_toggle`, no input
+    let controls = column![
+        slider(0.0..=1.0, 0.5),
+        segmented([Segment::new("dark", "Dark"), Segment::new("light", "Light")], "dark"),
+        radio_group([RadioOption::new("a", "A"), RadioOption::new("b", "B")], Some("a")),
+        radio("C", "c", None::<&str>),
+        number_stepper(4),
+        switch(false),
+        checkbox("Remember", false),
+    ];
+    let mut s = sim(controls);
+    for _ in 0..8 {
+        s.tap_key(Key::Named(Named::Tab));
+        s.tap_key(Key::Named(Named::ArrowRight));
+        s.tap_key(Key::Named(Named::Space));
+    }
+    let _ = s.click("Light");
+    let _ = s.click("C");
+    assert!(messages(s).is_empty());
+}
+
+#[test]
+fn radio_buttons_send_their_own_value() {
+    let mut s = sim(column![
+        radio("Suspend", "suspend", Some("hibernate")).on_change(Msg::Pick),
+        radio("Hibernate", "hibernate", Some("hibernate")).on_change(Msg::Pick),
+    ]);
+    s.click("Suspend").expect("the first radio");
+    assert_eq!(messages(s), vec![Msg::Pick("suspend")]);
 }

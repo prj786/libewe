@@ -31,39 +31,39 @@ fn shown<'a>(e: impl Into<Element<'a, Message>>, caption_text: &'a str) -> Eleme
 /// The file actions of the Menu card's first example.
 fn file_menu<'a>() -> Menu<'a, Message> {
     menu()
-        .item(menu_item("Open").icon("folder-open").shortcut(["Enter"]).on_select(Message::Press("Open")))
+        .item(menu_item("Open").icon("folder-open").shortcut(["Enter"]).on_press(Message::Press("Open")))
         .item(
             menu_item("Open with").icon("app-window").submenu(
                 menu()
-                    .item(menu_item("Text editor").icon("file-text").on_select(Message::Press("Text editor")))
-                    .item(menu_item("Image viewer").icon("image").on_select(Message::Press("Image viewer")))
+                    .item(menu_item("Text editor").icon("file-text").on_press(Message::Press("Text editor")))
+                    .item(menu_item("Image viewer").icon("image").on_press(Message::Press("Image viewer")))
                     .divider()
-                    .item(menu_item("Other app…").on_select(Message::Press("Other app"))),
+                    .item(menu_item("Other app…").on_press(Message::Press("Other app"))),
             ),
         )
-        .item(menu_item("Copy path").icon("copy").shortcut(["Ctrl", "C"]).on_select(Message::Press("Copy path")))
-        .item(menu_item("Rename").icon("pencil").shortcut(["F2"]).on_select(Message::Press("Rename")))
+        .item(menu_item("Copy path").icon("copy").shortcut(["Ctrl", "C"]).on_press(Message::Press("Copy path")))
+        .item(menu_item("Rename").icon("pencil").shortcut(["F2"]).on_press(Message::Press("Rename")))
         .divider()
-        .item(menu_item("Compress").icon("archive").disabled(true).on_select(Message::Press("Compress")))
+        .item(menu_item("Compress").icon("archive").disabled(true).on_press(Message::Press("Compress")))
         .divider()
         .item(
             menu_item("Move to trash")
                 .icon("trash-2")
                 .shortcut(["Del"])
                 .danger()
-                .on_select(Message::Press("Move to trash")),
+                .on_press(Message::Press("Move to trash")),
         )
 }
 
 fn user_menu<'a>() -> Menu<'a, Message> {
     menu()
         .group("Scubba")
-        .item(menu_item("Settings").icon("settings").on_select(Message::Press("Settings")))
-        .item(menu_item("Lock").icon("lock").shortcut(["Super", "L"]).on_select(Message::Press("Lock")))
+        .item(menu_item("Settings").icon("settings").on_press(Message::Press("Settings")))
+        .item(menu_item("Lock").icon("lock").shortcut(["Super", "L"]).on_press(Message::Press("Lock")))
         .divider()
-        .item(menu_item("Log out").icon("log-out").on_select(Message::Press("Log out")))
-        .item(menu_item("Restart").icon("rotate-cw").on_select(Message::Press("Restart")))
-        .item(menu_item("Shut down").icon("power").danger().on_select(Message::Press("Shut down")))
+        .item(menu_item("Log out").icon("log-out").on_press(Message::Press("Log out")))
+        .item(menu_item("Restart").icon("rotate-cw").on_press(Message::Press("Restart")))
+        .item(menu_item("Shut down").icon("power").danger().on_press(Message::Press("Shut down")))
 }
 
 fn sort_menu<'a>(g: &Gallery) -> Menu<'a, Message> {
@@ -71,11 +71,11 @@ fn sort_menu<'a>(g: &Gallery) -> Menu<'a, Message> {
     let order = g.pick("order").map(String::as_str).unwrap_or("Ascending");
     let mut m = menu().group("Sort by");
     for k in ["Name", "Date modified", "Size"] {
-        m = m.item(menu_item(k).checked(by == k).on_select(Message::Pick("sort", k.to_string())));
+        m = m.item(menu_item(k).checked(by == k).on_press(Message::Pick("sort", k.to_string())));
     }
     m = m.divider().group("Order");
     for k in ["Ascending", "Descending"] {
-        m = m.item(menu_item(k).checked(order == k).on_select(Message::Pick("order", k.to_string())));
+        m = m.item(menu_item(k).checked(order == k).on_press(Message::Pick("order", k.to_string())));
     }
     m
 }

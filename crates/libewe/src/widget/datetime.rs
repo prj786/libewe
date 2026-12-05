@@ -3,7 +3,7 @@
 //!
 //! ```ignore
 //! use ewe::widget::{date_picker, time_field, HourCycle};
-//! date_picker(self.start, Msg::Start).label("Start date")          // Fn(Date) -> Msg
+//! date_picker(self.start).on_change(Msg::Start).label("Start date") // Fn(Date) -> Msg
 //! time_field(self.from).on_change(Msg::From)                     // Fn(Time) -> Msg
 //! time_field(self.to).on_change(Msg::To).hour_cycle(HourCycle::H12)
 //! ewe::widget::calendar::ENGLISH.span(from, to)                  // "11 h · ends tomorrow"
@@ -79,7 +79,7 @@ fn initial(s: &str) -> String {
 /// A date field with a calendar popover. Build with [`date_picker`].
 pub struct DatePicker<'a, Message> {
     value: Option<Date>,
-    on_change: Box<dyn Fn(Date) -> Message + 'a>,
+    on_change: Option<Box<dyn Fn(Date) -> Message + 'a>>,
     label: Option<String>,
     placeholder: Option<String>,
     helper: Option<String>,
@@ -93,15 +93,13 @@ pub struct DatePicker<'a, Message> {
     text: &'static DateText,
 }
 
-/// A date field showing `value`; choosing a day sends `on_change(day)`.
-pub fn date_picker<'a, Message>(
-    value: Option<Date>,
-    on_change: impl Fn(Date) -> Message + 'a,
-) -> DatePicker<'a, Message> {
+/// A date field showing `value`. Without [`DatePicker::on_change`] it is
+/// disabled.
+pub fn date_picker<'a, Message>(value: Option<Date>) -> DatePicker<'a, Message> {
     let t = theme::tokens();
     DatePicker {
         value,
-        on_change: Box::new(on_change),
+        on_change: None,
         label: None,
         placeholder: None,
         helper: None,
@@ -118,6 +116,11 @@ pub fn date_picker<'a, Message>(
 }
 
 impl<'a, Message> DatePicker<'a, Message> {
+    /// The day chosen in the calendar.
+    pub fn on_change(mut self, f: impl Fn(Date) -> Message + 'a) -> Self {
+        self.on_change = Some(Box::new(f));
+        self
+    }
     /// The label above the field (12px, 500).
     pub fn label(mut self, label: impl Into<String>) -> Self {
         self.label = Some(label.into());
@@ -180,27 +183,36 @@ impl<'a, Message: Clone + 'a> From<DatePicker<'a, Message>> for Element<'a, Mess
             Some(d) => (p.text.date(d), TextClass::Primary),
             None => (p.placeholder.clone().unwrap_or_else(|| p.text.pick_a_date.to_string()), TextClass::Muted),
         };
-        let content = row![
-            icon("calendar").px(s.icon_md).class(TextClass::Muted),
-            text(shown)
-                .size(s.font_md)
-                .line_height(Pixels(s.line_md))
-                .font(font::SANS)
-                .wrapping(text::Wrapping::None)
-                .class(class),
-        ]
-        .spacing(s.space_xs)
-        .align_y(Alignment::Center);
-        let boxed = iced_button(container(content).center_y(Length::Fill))
-            .height(s.control_md)
-            .padding(Padding::from([0.0, s.space_s]))
-            .width(p.width)
-            .class(field_style(error))
-            .on_press(());
+        // the field: a button so it takes the pointer; disabled without `on_change`
+        fn boxed<'a, M: 'a>(shown: String, class: TextClass, width: Length, error: bool) -> iced_button::Button<'a, M, Theme> {
+            let t = theme::tokens();
+            let s = &t.size;
+            let content = row![
+                icon("calendar").px(s.icon_md).class(TextClass::Muted),
+                text(shown)
+                    .size(s.font_md)
+                    .line_height(Pixels(s.line_md))
+                    .font(font::SANS)
+                    .wrapping(text::Wrapping::None)
+                    .class(class),
+            ]
+            .spacing(s.space_xs)
+            .align_y(Alignment::Center);
+            iced_button(container(content).center_y(Length::Fill))
+                .height(s.control_md)
+                .padding(Padding::from([0.0, s.space_s]))
+                .width(width)
+                .class(field_style(error))
+        }
+        let Some(on_change) = p.on_change else {
+            let at_rest: Element<'a, Message> = boxed(shown, class, p.width, error).into();
+            return field(at_rest).label_maybe(p.label).helper_maybe(p.helper).error_maybe(p.error).width(p.width).into();
+        };
+        let boxed = boxed::<()>(shown, class, p.width, error).on_press(());
         let trigger: Element<'a, ()> =
             focusable(boxed).on_activate(()).ring(Ring::Inside).radius(t.shape.primary).into();
 
-        let mut cal = calendar(p.value).on_select(p.on_change).first_day(p.first_day).events(p.events).text(p.text);
+        let mut cal = calendar(p.value).on_change(on_change).first_day(p.first_day).events(p.events).text(p.text);
         if let Some(d) = p.min {
             cal = cal.min(d);
         }
