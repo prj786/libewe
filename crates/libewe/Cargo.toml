@@ -21,6 +21,16 @@ tokio = { version = "1", features = ["sync"] }
 unicode-segmentation = "1"
 zbus = "5"
 jiff = "1"
+# ewe::test (feature test-utils): the simulator, PNG decoding and pixel hashes
+# for golden screenshots; png and sha2 are what iced_test itself uses
+iced_test = { version = "0.14", optional = true }
+png = { version = "0.18", optional = true }
+sha2 = { version = "0.10", optional = true }
+
+[features]
+# `ewe::test`: Simulator helpers, pinned schemes, screenshots and goldens.
+# For [dev-dependencies] and screenshot tools, never an app's normal build.
+test-utils = ["dep:iced_test", "dep:png", "dep:sha2"]
 
 [dev-dependencies]
 iced_test = "0.14"

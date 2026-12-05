@@ -1,108 +1,68 @@
-//! Keyboard focus and truncation, proven with `iced_test`: the gallery's view
-//! inside a `focus::scope` (what the runtime adds), driven with Tab, the
+//! Keyboard focus and truncation, proven with `ewe::test`: the gallery's view
+//! inside the runtime's focus scope, Ewe Dark pinned, driven with Tab, the
 //! arrows, Enter, Space and Escape; the messages that come out say what was
 //! activated.
 
-use std::sync::Once;
-
 use ewe::Element;
 use ewe::app::Core;
-use ewe::iced::keyboard::key::Named;
-use ewe::iced::keyboard::{self, Key, Modifiers};
-use ewe::iced::{Event, Settings, Size};
+use ewe::iced::Size;
+use ewe::iced::event::Status;
+use ewe::test::{self, Named, Ui};
 use ewe::widget::{column, ellipsis};
-use iced_test::Simulator;
 
 use crate::{Gallery, Message, Page};
-
-static BACKEND: Once = Once::new();
-
-fn settings() -> Settings {
-    BACKEND.call_once(|| {
-        if std::env::var_os("ICED_TEST_BACKEND").is_none() {
-            // SAFETY: set once, before any renderer is created; tests block on this Once.
-            unsafe { std::env::set_var("ICED_TEST_BACKEND", "tiny-skia") };
-        }
-    });
-    Settings {
-        fonts: ewe::font::FILES.iter().map(|f| std::borrow::Cow::Borrowed(*f)).collect(),
-        default_font: ewe::font::SANS,
-        ..Settings::default()
-    }
-}
 
 const SIZE: Size = Size::new(1100.0, 760.0);
 
 fn core() -> Core {
-    Core::headless("ewe-gallery", "ewe Gallery", "test", SIZE)
+    test::core_sized::<Gallery>(SIZE)
 }
 
-fn sim<'a>(g: &'a Gallery, core: &'a Core) -> Simulator<'a, Message, ewe::Theme, ewe::Renderer> {
-    Simulator::with_size(settings(), SIZE, ewe::focus::scope(g.view(core)))
+/// The gallery's view under test, Ewe Dark pinned before it is built.
+fn ui<'a>(g: &'a Gallery, core: &'a Core) -> Ui<'a, Message> {
+    test::dark().app(g, core)
 }
 
-fn press(key: Key, modifiers: Modifiers) -> Event {
-    Event::Keyboard(keyboard::Event::KeyPressed {
-        key: key.clone(),
-        modified_key: key,
-        physical_key: keyboard::key::Physical::Unidentified(keyboard::key::NativeCode::Unidentified),
-        location: keyboard::Location::Standard,
-        modifiers,
-        text: None,
-        repeat: false,
-    })
-}
-
-/// The simulator's messages, as a list.
-trait Take {
-    fn take_messages(self) -> Vec<Message>;
-    /// Only the `Press` keys, in order.
-    fn presses(self) -> Vec<&'static str>;
-}
-impl Take for Simulator<'_, Message, ewe::Theme, ewe::Renderer> {
-    fn take_messages(self) -> Vec<Message> {
-        self.into_messages().collect()
-    }
-    fn presses(self) -> Vec<&'static str> {
-        self.into_messages().filter_map(|m| if let Message::Press(k) = m { Some(k) } else { None }).collect()
-    }
+/// Only the `Press` keys, in order.
+fn presses(ui: Ui<'_, Message>) -> Vec<&'static str> {
+    ui.messages().into_iter().filter_map(|m| if let Message::Press(k) = m { Some(k) } else { None }).collect()
 }
 
 #[test]
 fn tab_focuses_the_first_control_and_enter_activates_it() {
     let (g, c) = (Gallery::demo(Page::Lists), core());
-    let mut sim = sim(&g, &c);
+    let mut ui = ui(&g, &c);
     // The rail comes first in tree order: its first item is Foundations.
-    assert_eq!(sim.tap_key(Key::Named(Named::Tab)), ewe::iced::event::Status::Captured);
-    sim.tap_key(Key::Named(Named::Enter));
-    let messages = sim.take_messages();
+    assert_eq!(ui.tab(), Status::Captured);
+    ui.press(Named::Enter);
+    let messages = ui.messages();
     assert!(matches!(messages.as_slice(), [Message::Nav(Page::Foundations)]), "{messages:?}");
 }
 
 #[test]
 fn arrows_move_inside_the_side_nav() {
     let (g, c) = (Gallery::demo(Page::Lists), core());
-    let mut sim = sim(&g, &c);
-    sim.tap_key(Key::Named(Named::Tab));
-    sim.tap_key(Key::Named(Named::ArrowDown));
-    sim.tap_key(Key::Named(Named::ArrowDown));
-    sim.tap_key(Key::Named(Named::ArrowUp));
+    let mut ui = ui(&g, &c);
+    ui.tab();
+    ui.press(Named::ArrowDown);
+    ui.press(Named::ArrowDown);
+    ui.press(Named::ArrowUp);
     // Up and Down cross the group heading: Foundations → Buttons → Inputs → Buttons
-    sim.tap_key(Key::Named(Named::Space));
-    let messages = sim.take_messages();
+    ui.press(Named::Space);
+    let messages = ui.messages();
     assert!(matches!(messages.as_slice(), [Message::Nav(Page::Buttons)]), "{messages:?}");
 }
 
 #[test]
 fn arrows_wrap_and_home_end_jump() {
     let (g, c) = (Gallery::demo(Page::Lists), core());
-    let mut sim = sim(&g, &c);
-    sim.tap_key(Key::Named(Named::Tab));
-    sim.tap_key(Key::Named(Named::ArrowUp)); // from the first item to the last
-    sim.tap_key(Key::Named(Named::Enter));
-    sim.tap_key(Key::Named(Named::Home));
-    sim.tap_key(Key::Named(Named::Enter));
-    let messages = sim.take_messages();
+    let mut ui = ui(&g, &c);
+    ui.tab();
+    ui.press(Named::ArrowUp); // from the first item to the last
+    ui.press(Named::Enter);
+    ui.press(Named::Home);
+    ui.press(Named::Enter);
+    let messages = ui.messages();
     assert!(
         // the rail's last page, then its first
         matches!(messages.as_slice(), [Message::Nav(Page::Calendar), Message::Nav(Page::Foundations)]),
@@ -115,52 +75,52 @@ fn shift_tab_wraps_to_the_last_control() {
     // Nothing is focused on the Lists page; Shift+Tab starts from the end:
     // the Open button inside the last row (rows come before their controls).
     let (g, c) = (Gallery::demo(Page::Lists), core());
-    let mut sim = sim(&g, &c);
-    let _ = sim.simulate([press(Key::Named(Named::Tab), Modifiers::SHIFT)]);
-    sim.tap_key(Key::Named(Named::Enter));
-    let _ = sim.simulate([press(Key::Named(Named::Tab), Modifiers::SHIFT)]);
-    sim.tap_key(Key::Named(Named::Enter));
-    assert_eq!(sim.presses(), vec!["open", "tall"]);
+    let mut ui = ui(&g, &c);
+    ui.shift_tab();
+    ui.press(Named::Enter);
+    ui.shift_tab();
+    ui.press(Named::Enter);
+    assert_eq!(presses(ui), vec!["open", "tall"]);
 }
 
 #[test]
 fn escape_clears_focus() {
     let (g, c) = (Gallery::demo(Page::Lists), core());
-    let mut sim = sim(&g, &c);
-    sim.tap_key(Key::Named(Named::Tab));
-    assert_eq!(sim.tap_key(Key::Named(Named::Escape)), ewe::iced::event::Status::Captured);
-    sim.tap_key(Key::Named(Named::Enter));
-    assert!(sim.take_messages().is_empty());
+    let mut ui = ui(&g, &c);
+    ui.tab();
+    assert_eq!(ui.press(Named::Escape), Status::Captured);
+    ui.press(Named::Enter);
+    assert!(ui.messages().is_empty());
 }
 
 #[test]
 fn autofocus_starts_with_focus() {
     let (g, c) = (Gallery::demo(Page::Focus), core());
-    let mut sim = sim(&g, &c);
-    sim.tap_key(Key::Named(Named::Enter));
-    assert_eq!(sim.presses(), vec!["install"]);
+    let mut ui = ui(&g, &c);
+    ui.press(Named::Enter);
+    assert_eq!(presses(ui), vec!["install"]);
 }
 
 #[test]
 fn a_click_focuses_silently_and_space_activates_again() {
     let (g, c) = (Gallery::demo(Page::Focus), core());
-    let mut sim = sim(&g, &c);
-    sim.click("Cancel").expect("the Cancel button is on the page");
-    sim.tap_key(Key::Named(Named::Space));
-    assert_eq!(sim.presses(), vec!["cancel", "cancel"]);
+    let mut ui = ui(&g, &c);
+    ui.click_text("Cancel");
+    ui.press(Named::Space);
+    assert_eq!(presses(ui), vec!["cancel", "cancel"]);
 }
 
 #[test]
 fn tab_walks_every_enabled_control_in_order() {
     let (g, c) = (Gallery::demo(Page::Focus), core());
-    let mut sim = sim(&g, &c);
+    let mut ui = ui(&g, &c);
     // Tab + Enter on every stop: the rail, the scheme switcher, then the page.
     // Thirty stops cover the whole page; the walk wraps afterwards.
     for _ in 0..30 {
-        sim.tap_key(Key::Named(Named::Tab));
-        sim.tap_key(Key::Named(Named::Enter));
+        ui.tab();
+        ui.press(Named::Enter);
     }
-    let presses = sim.presses();
+    let presses = presses(ui);
     assert!(!presses.contains(&"disabled"), "a disabled button is not a Tab stop: {presses:?}");
     // Install starts focused (autofocus), so the walk begins after it and
     // comes back to it after Done: the order wraps.
@@ -176,18 +136,18 @@ fn tab_walks_every_enabled_control_in_order() {
 #[test]
 fn text_input_takes_its_turn_in_the_tab_order() {
     let (g, c) = (Gallery::demo(Page::Focus), core());
-    let mut sim = sim(&g, &c);
+    let mut ui = ui(&g, &c);
     // Tab until the search field has focus, then type: the field takes the keys.
     let mut typed = false;
     for _ in 0..30 {
-        sim.tap_key(Key::Named(Named::Tab));
-        if sim.typewrite("a") == ewe::iced::event::Status::Captured {
+        ui.tab();
+        if ui.type_text("a") == Status::Captured {
             typed = true;
             break;
         }
     }
     assert!(typed, "Tab never reached the text field");
-    let messages = sim.take_messages();
+    let messages = ui.messages();
     assert!(messages.iter().any(|m| matches!(m, Message::Text("search", v) if v == "a")), "{messages:?}");
 }
 
@@ -196,10 +156,10 @@ fn ellipsis_fits_its_box_and_is_found_by_its_full_text() {
     let long = "A label far longer than the forty pixels it is given";
     let short = "Ok";
     let element: Element<'_, Message> = column![ellipsis(long).width(40.0), ellipsis(short)].spacing(4.0).into();
-    let mut sim: Simulator<'_, Message, ewe::Theme, ewe::Renderer> = Simulator::with_settings(settings(), element);
-    let bounds = sim.find(long).expect("full text is reported").bounds();
+    let mut ui = test::simulator(element);
+    let bounds = ui.raw().find(long).expect("full text is reported").bounds();
     assert!(bounds.width <= 40.0 + 0.5, "{bounds:?}");
     assert!(bounds.height > 0.0);
-    let short_bounds = sim.find(short).expect("short text").bounds();
+    let short_bounds = ui.raw().find(short).expect("short text").bounds();
     assert!(short_bounds.width < 40.0, "a short label stays as wide as its text: {short_bounds:?}");
 }

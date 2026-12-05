@@ -18,6 +18,6 @@ name = "ewe-shot"
 path = "src/bin/ewe-shot.rs"
 
 [dependencies]
-libewe = { workspace = true }
+libewe = { workspace = true, features = ["test-utils"] }
 iced_test = "0.14"
 serde_json = { workspace = true }
