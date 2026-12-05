@@ -12,7 +12,9 @@
 //! - [`widget`]: the design system's components.
 //! - [`motion`]: the motion table, tweens, loops and self-animating canvases.
 //! - [`focus`]: keyboard focus for every control — Tab order, the focus ring,
-//!   Enter/Space, arrow-key groups.
+//!   Enter/Space, arrow-key groups, scrolling the focused control into view.
+//! - [`selection`]: which items are selected, the anchor and the cursor; how
+//!   clicks and keys change them.
 //! - [`app`]: the runtime — window, app id, single instance, `--version`, live
 //!   theme, the app shell (rail, header, pane).
 //! - [`desktop`]: `ewe.conf` (read, follow, write through `ewe-conf`), app
@@ -34,6 +36,7 @@ pub mod i18n;
 pub mod icon;
 pub mod motion;
 pub mod notify;
+pub mod selection;
 pub mod theme;
 pub mod typography;
 pub mod widget;

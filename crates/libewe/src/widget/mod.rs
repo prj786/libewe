@@ -45,6 +45,7 @@ pub mod tabs;
 pub mod tag;
 pub mod toast;
 pub mod tooltip;
+pub mod virtual_list;
 
 // Form controls (feat/controls)
 pub mod accent_picker;
@@ -115,6 +116,7 @@ pub use menu::{ContextMenu, Menu, MenuButton, MenuItem, context_menu, menu, menu
 pub use popover::{Popover, popover, popover_button, with_popover};
 pub use toast::{Toast, ToastEvent, ToastId, Toasts, toast, toaster};
 pub use tooltip::{Tip, Tooltip, TooltipPosition, tip, tooltip};
+pub use virtual_list::{VirtualList, virtual_grid, virtual_list};
 
 pub use iced::widget::{
     Column, Row, Space, Stack, column, combo_box, container, keyed_column, lazy, mouse_area, opaque, pick_list,
