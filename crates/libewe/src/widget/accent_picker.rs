@@ -163,7 +163,7 @@ impl<'a, Message: Clone + 'a> From<AccentPicker<'a, Message>> for Element<'a, Me
                 ]
                 .into()
             };
-            stops.push(custom.clone());
+            // not a stop for `on_move`: arrowing onto it only focuses it (Enter opens the popover)
             let b = iced_button(container(inner).center(Length::Fill))
                 .padding(0)
                 .width(slot)
@@ -175,7 +175,7 @@ impl<'a, Message: Clone + 'a> From<AccentPicker<'a, Message>> for Element<'a, Me
         }
         focus::group(items.wrap())
             .axis(Axis::Horizontal)
-            .on_move(move |i| stops[i.min(stops.len().saturating_sub(1))].clone())
+            .on_move_maybe(move |i| stops.get(i).cloned())
             .into()
     }
 }

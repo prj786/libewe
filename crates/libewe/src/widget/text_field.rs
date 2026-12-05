@@ -206,7 +206,7 @@ impl<'a, Message: Clone + 'a> From<TextField<'a, Message>> for Element<'a, Messa
         let t = theme::tokens();
         let s = &t.size;
         let m = f.size.field();
-        let disabled = f.disabled || f.on_input.is_none();
+        let disabled = f.disabled || (f.on_input.is_none() && !f.read_only);
         let face = if f.mono { font::MONO } else { font::SANS };
         let muted = if disabled { TextClass::Disabled } else { TextClass::Muted };
 

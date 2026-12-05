@@ -143,6 +143,17 @@ pub(crate) fn allowed(action: &Action, read_only: bool, at_limit: bool) -> bool 
     }
 }
 
+/// The action with a paste cut to `room` characters (a paste is all or nothing
+/// upstream; the count must still hold).
+pub(crate) fn limited(action: Action, room: Option<usize>) -> Action {
+    match (action, room) {
+        (Action::Edit(Edit::Paste(text)), Some(room)) if text.chars().count() > room => {
+            Action::Edit(Edit::Paste(std::sync::Arc::new(text.chars().take(room).collect())))
+        }
+        (action, _) => action,
+    }
+}
+
 impl<'a, Message: Clone + 'a> From<Textarea<'a, Message>> for Element<'a, Message> {
     fn from(a: Textarea<'a, Message>) -> Self {
         let t = theme::tokens();
@@ -179,13 +190,19 @@ impl<'a, Message: Clone + 'a> From<Textarea<'a, Message>> for Element<'a, Messag
         if let Some(id) = a.id {
             editor = editor.id(id);
         }
+        let room = match (count, a.max_length) {
+            (Some(n), Some(m)) => Some(m.saturating_sub(n)),
+            _ => None,
+        };
         let boxed: Element<'a, Message> = match (a.disabled, a.on_action) {
             (false, Some(f)) => {
                 let read_only = a.read_only;
                 filter_map(editor.on_action(|action| action), move |action: Action| {
-                    allowed(&action, read_only, at_limit).then(|| f(action))
+                    allowed(&action, read_only, at_limit).then(|| f(limited(action, room)))
                 })
             }
+            // read-only with nothing to tell: still drawn as read-only, not disabled
+            (false, None) if a.read_only => filter_map(editor.on_action(|action| action), |_: Action| None::<Message>),
             // no on_action: the editor shows itself disabled
             _ => filter_map(editor, |_: Action| None::<Message>),
         };
@@ -228,5 +245,14 @@ mod tests {
         assert!(allowed(&delete, false, true), "deleting works at the limit");
         assert!(!allowed(&delete, true, false), "read-only drops every edit");
         assert!(allowed(&select, true, true), "selection always works");
+        let long = Action::Edit(Edit::Paste(Arc::new("héllo wörld".into())));
+        match limited(long, Some(5)) {
+            Action::Edit(Edit::Paste(t)) => assert_eq!(t.as_str(), "héllo"),
+            _ => panic!("a paste stays a paste"),
+        }
+        match limited(Action::Edit(Edit::Paste(Arc::new("ok".into()))), None) {
+            Action::Edit(Edit::Paste(t)) => assert_eq!(t.as_str(), "ok"),
+            _ => panic!("no limit, no cut"),
+        }
     }
 }

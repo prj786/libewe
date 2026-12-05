@@ -31,7 +31,7 @@ pub fn current() -> Theme {
 
 /// The active tokens (sizes, type styles, motion) — what widget constructors read.
 pub fn tokens() -> Arc<Tokens> {
-    current().tokens
+    CURRENT.read().map(|t| t.tokens.clone()).unwrap_or_else(|e| e.into_inner().tokens.clone())
 }
 
 /// Make `tokens` the active theme. The app runtime calls this when

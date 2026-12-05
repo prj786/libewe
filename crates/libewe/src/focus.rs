@@ -190,9 +190,10 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Focusable<'a,
     }
 
     fn diff(&self, tree: &mut Tree) {
-        if self.on_activate.is_none() {
-            tree.state.downcast_mut::<State>().unfocus();
-        }
+        // A focused control that just went inert (a stepper's "+" at its
+        // maximum, a button turned `loading`) keeps focus: it is still a Tab stop
+        // until focus moves on, so the next Tab continues from here instead of
+        // starting over at the first control. It only cannot be activated.
         tree.diff_children(std::slice::from_ref(&self.content));
     }
 
@@ -210,8 +211,8 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Focusable<'a,
     }
 
     fn operate(&mut self, tree: &mut Tree, layout: Layout<'_>, renderer: &Renderer, operation: &mut dyn Operation) {
-        if self.on_activate.is_some() {
-            let state = tree.state.downcast_mut::<State>();
+        let state = tree.state.downcast_mut::<State>();
+        if self.on_activate.is_some() || state.focused {
             operation.focusable(self.id.as_ref(), layout.bounds(), state);
         }
         operation.traverse(&mut |operation| {
@@ -294,7 +295,7 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Focusable<'a,
             viewport,
         );
         let state = tree.state.downcast_ref::<State>();
-        if state.focused && state.visible && self.on_activate.is_some() {
+        if state.focused && state.visible {
             let radius = self.radius.unwrap_or_else(|| theme.tokens().shape.primary);
             draw_ring(renderer, theme, layout.bounds(), self.ring, radius);
         }
@@ -616,7 +617,7 @@ pub enum Axis {
 pub struct Group<'a, Message> {
     content: Element<'a, Message>,
     axis: Axis,
-    on_move: Option<Box<dyn Fn(usize) -> Message + 'a>>,
+    on_move: Option<Box<dyn Fn(usize) -> Option<Message> + 'a>>,
 }
 
 /// Arrow keys (and Home/End) move focus among the focusables inside `content`,
@@ -634,6 +635,12 @@ impl<'a, Message: 'a> Group<'a, Message> {
     /// Sent with the index (in tree order) of the item focus moved to — for
     /// radio groups, segmented controls and tabs, where selection follows focus.
     pub fn on_move(mut self, f: impl Fn(usize) -> Message + 'a) -> Self {
+        self.on_move = Some(Box::new(move |i| Some(f(i))));
+        self
+    }
+    /// Like [`Group::on_move`], for groups where some stops only take focus
+    /// (`None`: focus moves, nothing is sent).
+    pub fn on_move_maybe(mut self, f: impl Fn(usize) -> Option<Message> + 'a) -> Self {
         self.on_move = Some(Box::new(f));
         self
     }
@@ -705,8 +712,8 @@ impl<'a, Message: 'a> Widget<Message, Theme, Renderer> for Group<'a, Message> {
             return;
         };
         if let Some(index) = move_focus(&mut self.content, tree, layout, renderer, direction, true) {
-            if let Some(on_move) = &self.on_move {
-                shell.publish(on_move(index));
+            if let Some(m) = self.on_move.as_ref().and_then(|f| f(index)) {
+                shell.publish(m);
             }
             shell.request_redraw();
             shell.capture_event();

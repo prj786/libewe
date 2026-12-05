@@ -357,7 +357,10 @@ impl<'a, Message: Clone + 'a> From<Table<'a, Message>> for Element<'a, Message> 
                 let b = checkbox(r.selected).on_toggle(move |v| if v { on.clone() } else { off.clone() }).size(s.icon_md);
                 line = line.push(check_box(focusable(b).on_activate(activate).ring(Ring::Outside).radius(t.shape.slight).into()));
             }
-            for (col, c) in tb.columns.iter().zip(r.cells) {
+            debug_assert_eq!(r.cells.len(), tb.columns.len(), "a table row has one cell per column");
+            let mut cells = r.cells.into_iter();
+            for col in &tb.columns {
+                let c = cells.next().unwrap_or(Cell::Text(String::new()));
                 let content: Element<'a, Message> = match c {
                     Cell::Element(e) => e,
                     // never wrapped: truncated with "…"

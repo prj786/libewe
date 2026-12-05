@@ -95,6 +95,51 @@ fn a_disabled_item_does_nothing() {
 }
 
 #[test]
+fn enter_on_a_disabled_item_keeps_the_menu_open() {
+    use keyboard::key::Named::*;
+    let mut s = sim(dropdown());
+    key(&mut s, Tab);
+    key(&mut s, Enter);
+    // Open → Open with → Copy path → Compress (disabled)
+    for _ in 0..3 {
+        key(&mut s, ArrowDown);
+    }
+    key(&mut s, Enter);
+    assert!(s.find("Compress").is_ok(), "the key is spent on the item, not on the trigger");
+    key(&mut s, Space);
+    assert!(s.find("Compress").is_ok(), "Space too");
+    assert!(s.into_messages().next().is_none());
+}
+
+#[test]
+fn an_inert_control_is_skipped_unless_it_holds_focus() {
+    use keyboard::key::Named::*;
+    // "Copy" is pressed and becomes inert (on_press None) in the next view;
+    // while it still holds focus Tab goes on to "Behind" from there, and once
+    // unfocused it is no Tab stop at all
+    fn view(copied: bool) -> Element<'static, Msg> {
+        column![
+            button("Open").on_press(Msg::Open),
+            button("Copy").on_press_maybe((!copied).then_some(Msg::Copy)),
+            button("Behind").on_press(Msg::Behind),
+        ]
+        .into()
+    }
+    let mut s = sim(view(false));
+    key(&mut s, Tab);
+    key(&mut s, Tab);
+    key(&mut s, Enter);
+    assert_eq!(s.into_messages().collect::<Vec<_>>(), vec![Msg::Copy]);
+    // (the simulator cannot rebuild a view over the same tree, so the
+    // keep-focus half is by construction; this checks the other half)
+    let mut s = sim(view(true));
+    key(&mut s, Tab);
+    key(&mut s, Tab);
+    key(&mut s, Enter);
+    assert_eq!(s.into_messages().collect::<Vec<_>>(), vec![Msg::Behind], "an unfocused inert button is no Tab stop");
+}
+
+#[test]
 fn the_keyboard_walks_a_menu() {
     use keyboard::key::Named::*;
     let mut s = sim(dropdown());
