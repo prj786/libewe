@@ -4,7 +4,7 @@
 //!
 //! ```text
 //! transfer-peer sink   [--size W H] [--prefer copy|move] [--once]   # a window that takes drops
-//! transfer-peer source [--size W H] PATH…                            # a window that drags PATH… on press
+//! transfer-peer source [--size W H] [--actions copy,move,ask] PATH…  # a window that drags PATH… on press
 //! transfer-peer pointer --extent W H move X Y | press | release | click X Y | drag X0 Y0 X1 Y1 [--steps N] [--hold MS]
 //! transfer-peer keyboard                                             # a virtual keyboard, kept alive
 //! ```
@@ -16,7 +16,9 @@
 //! The sink and the source draw a plain 300×300 (default) window and keep
 //! that size whatever the compositor configures, so under cage (one app
 //! fullscreen) they sit on top of the app under test as a small square and
-//! the virtual pointer can reach both. `pointer` drives
+//! the virtual pointer can reach both. `--actions` is what the source
+//! offers (default `copy,move`; `ask` alone is a source no destination here
+//! can settle with, so the compositor settles on no action). `pointer` drives
 //! `zwlr_virtual_pointer_v1` (wlroots, Hyprland): absolute moves in output
 //! pixels, the left button, and a whole drag in steps.
 
@@ -317,6 +319,8 @@ struct Peer {
     pool: SlotPool,
     size: (u32, u32),
     prefer: DndAction,
+    /// What the source offers.
+    actions: DndAction,
     once: bool,
     paths: Vec<PathBuf>,
     pointer: Option<WlPointer>,
@@ -333,6 +337,7 @@ struct Peer {
 fn peer(mode: Mode, args: &[String]) {
     let mut size = (300u32, 300u32);
     let mut prefer = DndAction::Move;
+    let mut actions = DndAction::Copy | DndAction::Move;
     let mut once = false;
     let mut paths = Vec::new();
     let mut i = 0;
@@ -344,6 +349,18 @@ fn peer(mode: Mode, args: &[String]) {
             }
             "--prefer" => {
                 prefer = if args[i + 1] == "copy" { DndAction::Copy } else { DndAction::Move };
+                i += 2;
+            }
+            "--actions" => {
+                actions = args[i + 1]
+                    .split(',')
+                    .map(|a| match a.trim() {
+                        "copy" => DndAction::Copy,
+                        "move" => DndAction::Move,
+                        "ask" => DndAction::Ask,
+                        _ => DndAction::empty(),
+                    })
+                    .fold(DndAction::empty(), |acc, a| acc | a);
                 i += 2;
             }
             "--once" => {
@@ -383,6 +400,7 @@ fn peer(mode: Mode, args: &[String]) {
         pool,
         size,
         prefer,
+        actions,
         once,
         paths,
         pointer: None,
@@ -425,7 +443,7 @@ impl Peer {
             return;
         };
         let mimes = ["text/uri-list", "x-special/gnome-copied-files", "text/plain;charset=utf-8"];
-        let source = self.ddm.create_drag_and_drop_source(qh, mimes, DndAction::Copy | DndAction::Move);
+        let source = self.ddm.create_drag_and_drop_source(qh, mimes, self.actions);
         // a 24×24 red square as the icon, hotspot at its middle
         let icon = self.compositor.create_surface(qh);
         let mut pool = SlotPool::new(24 * 24 * 4, &self.shm).expect("icon pool");
@@ -441,7 +459,9 @@ impl Peer {
             icon.commit();
         }
         source.start_drag(device, &origin, Some(&icon), serial);
-        say(serde_json::json!({"event": "drag-started", "paths": self.paths, "serial": serial}));
+        say(serde_json::json!({
+            "event": "drag-started", "paths": self.paths, "serial": serial, "actions": format!("{:?}", self.actions),
+        }));
         self.source = Some(source);
         self.icon = Some((icon, pool));
     }

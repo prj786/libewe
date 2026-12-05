@@ -255,15 +255,31 @@ fn dnd_actions(a: Actions) -> DndAction {
     }
 }
 
-/// The action the compositor settled on, or `fallback` when it said nothing
-/// (an old compositor).
-fn settled(selected: DndAction, fallback: Action) -> Action {
-    if selected.contains(DndAction::Move) {
-        Action::Move
+/// The action the compositor settled on, if it is one a drop can be taken
+/// as. `None` when it settled on nothing (or on ask, which no one here
+/// answers): `wl_data_offer.finish` would then be a protocol error
+/// (`invalid_finish`) and the connection would be gone. Below version 3
+/// there are no actions at all; `fallback` is the destination's own idea.
+fn settled(selected: DndAction, version: u32, fallback: Action) -> Option<Action> {
+    if version < 3 {
+        Some(fallback)
+    } else if selected.contains(DndAction::Move) {
+        Some(Action::Move)
     } else if selected.contains(DndAction::Copy) {
-        Action::Copy
+        Some(Action::Copy)
     } else {
-        fallback
+        None
+    }
+}
+
+/// The action a target settled on for our drag, as the source hears it.
+fn heard(action: DndAction, before: Option<Action>) -> Option<Action> {
+    if action.contains(DndAction::Move) {
+        Some(Action::Move)
+    } else if action.contains(DndAction::Copy) {
+        Some(Action::Copy)
+    } else {
+        before
     }
 }
 
@@ -871,7 +887,15 @@ impl DataDeviceHandler for State {
         surface: &WlSurface,
     ) {
         let Some(seat) = device.data::<DataDeviceData>().map(|d| d.seat().id()) else { return };
-        let Some(window) = self.window_of(surface) else { return };
+        let Some(window) = self.window_of(surface) else {
+            // a surface that is not one of our windows (not attached yet, or
+            // not ours to serve): refuse, so nothing is dropped there
+            if let Some(offer) = self.drag_offer(&seat) {
+                offer.accept_mime_type(offer.serial, None);
+                offer.set_actions(DndAction::empty(), DndAction::empty());
+            }
+            return;
+        };
         let mimes = self.drag_offer(&seat).map(|o| o.with_mime_types(|m| m.to_vec())).unwrap_or_default();
         let mime = pick_mime(&mimes).map(str::to_string);
         let position = Point::new(x as f32, y as f32);
@@ -907,8 +931,16 @@ impl DataDeviceHandler for State {
 
     fn selection(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataDevice) {}
 
-    fn drop_performed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataDevice) {
-        let Some(h) = self.hover.take() else { return };
+    fn drop_performed(&mut self, _: &Connection, _: &QueueHandle<Self>, device: &WlDataDevice) {
+        let Some(h) = self.hover.take() else {
+            // a drop we never saw enter: a dropped offer is ours to destroy
+            // (sctk keeps it past the leave)
+            let seat = device.data::<DataDeviceData>().map(|d| d.seat().id());
+            if let Some(offer) = seat.and_then(|s| self.drag_offer(&s)) {
+                offer.destroy();
+            }
+            return;
+        };
         let window = h.window;
         let position = Point::new(h.position.0 as f32, h.position.1 as f32);
         let Some(offer) = self.drag_offer(&h.seat) else { return self.end_hover(window) };
@@ -916,7 +948,12 @@ impl DataDeviceHandler for State {
             offer.destroy();
             return self.end_hover(window);
         };
-        let action = settled(offer.selected_action, h.response.preferred);
+        // only an action the compositor settled on can be finished; with none
+        // the drop is refused (the source hears `cancelled` from the compositor)
+        let Some(action) = settled(offer.selected_action, offer.inner().version(), h.response.preferred) else {
+            offer.destroy();
+            return self.end_hover(window);
+        };
         match offer.receive(mime.clone()) {
             // a read that cannot start ends like a failed one: the offer is
             // destroyed and the drag leaves
@@ -980,7 +1017,7 @@ impl DataSourceHandler for State {
 
     fn action(&mut self, _: &Connection, _: &QueueHandle<Self>, source: &WlDataSource, action: DndAction) {
         if let Some(o) = self.out.as_mut().filter(|o| o.source.inner() == source) {
-            o.action = Some(settled(action, o.action.unwrap_or(Action::Move)));
+            o.action = heard(action, o.action);
         }
     }
 }
@@ -1036,10 +1073,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_settled_action_prefers_move_then_copy_then_the_fallback() {
-        assert_eq!(settled(DndAction::Move | DndAction::Copy, Action::Copy), Action::Move);
-        assert_eq!(settled(DndAction::Copy, Action::Move), Action::Copy);
-        assert_eq!(settled(DndAction::empty(), Action::Copy), Action::Copy);
+    fn the_settled_action_prefers_move_then_copy_and_refuses_the_rest() {
+        assert_eq!(settled(DndAction::Move | DndAction::Copy, 3, Action::Copy), Some(Action::Move));
+        assert_eq!(settled(DndAction::Copy, 3, Action::Move), Some(Action::Copy));
+        // nothing (or ask) settled on: finishing would be a protocol error — refuse
+        assert_eq!(settled(DndAction::empty(), 3, Action::Copy), None);
+        assert_eq!(settled(DndAction::Ask, 3, Action::Copy), None);
+        // before version 3 there are no actions: the destination's own idea
+        assert_eq!(settled(DndAction::empty(), 2, Action::Copy), Some(Action::Copy));
+        assert_eq!(heard(DndAction::Copy, None), Some(Action::Copy));
+        assert_eq!(heard(DndAction::empty(), Some(Action::Move)), Some(Action::Move));
+        assert_eq!(heard(DndAction::Ask, None), None);
         assert_eq!(dnd_actions(Actions::CopyOrMove), DndAction::Copy | DndAction::Move);
         assert_eq!(dnd(Action::Move), DndAction::Move);
     }
