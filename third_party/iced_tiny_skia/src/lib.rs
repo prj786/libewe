@@ -76,8 +76,15 @@ impl Renderer {
 
         self.layers.flush();
 
+        // ewe (measuring): EWE_TS_TRACE=1 prints what a frame redraws
+        static TRACE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        let trace = *TRACE.get_or_init(|| std::env::var_os("EWE_TS_TRACE").is_some());
+        let (mut t_area, mut t_layers, mut t_quads, mut t_text, mut t_prims, mut t_images) =
+            (0.0f32, 0usize, 0usize, 0usize, 0usize, 0usize);
+
         for &damage_bounds in damage {
             let damage_bounds = damage_bounds * scale_factor;
+            t_area += damage_bounds.width * damage_bounds.height;
 
             let path = tiny_skia::PathBuilder::from_rect(
                 tiny_skia::Rect::from_xywh(
@@ -112,6 +119,11 @@ impl Renderer {
                 };
 
                 engine::adjust_clip_mask(clip_mask, layer_bounds);
+                t_layers += 1;
+                t_quads += layer.quads.len();
+                t_text += layer.text.len();
+                t_prims += layer.primitives.len();
+                t_images += layer.images.len();
 
                 if !layer.quads.is_empty() {
                     let render_span = debug::render(debug::Primitive::Quad);
@@ -196,6 +208,18 @@ impl Renderer {
         }
 
         self.engine.trim();
+        if trace {
+            eprintln!(
+                "ts-frame regions={} area={:.0} layers={} quads={} text={} prims={} images={}",
+                damage.len(),
+                t_area,
+                t_layers,
+                t_quads,
+                t_text,
+                t_prims,
+                t_images
+            );
+        }
     }
 }
 

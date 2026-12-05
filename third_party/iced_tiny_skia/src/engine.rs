@@ -853,7 +853,34 @@ pub fn shadow_bounds(quad: &Quad) -> Rectangle {
     }
 }
 
+/// The clip the mask was last filled with, so consecutive primitives clipped
+/// by the same bounds (every row that straddles a scrolling list's edge, each
+/// of its cells, glyph runs and icons) fill it once, not once each: filling
+/// a rectangle the size of the viewport into a mask the size of the window
+/// costs about as much as drawing the viewport, and a scrolling grid did it
+/// sixty times a frame. The generation changes whenever a mask is (re)made
+/// ([`reset_clip_mask`]), since a fresh mask is empty whatever this remembers.
+static CLIP_GENERATION: std::sync::atomic::AtomicU64 =
+    std::sync::atomic::AtomicU64::new(0);
+
+thread_local! {
+    static LAST_CLIP: std::cell::Cell<Option<(u64, Rectangle)>> =
+        const { std::cell::Cell::new(None) };
+}
+
+/// A clip mask was created or resized: whatever was filled before is gone.
+pub fn reset_clip_mask() {
+    let _ = CLIP_GENERATION.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    LAST_CLIP.with(|last| last.set(None));
+}
+
 pub fn adjust_clip_mask(clip_mask: &mut tiny_skia::Mask, bounds: Rectangle) {
+    let generation =
+        CLIP_GENERATION.load(std::sync::atomic::Ordering::SeqCst);
+    if LAST_CLIP.with(|last| last.get()) == Some((generation, bounds)) {
+        return;
+    }
+    LAST_CLIP.with(|last| last.set(Some((generation, bounds))));
     clip_mask.clear();
 
     let path = {

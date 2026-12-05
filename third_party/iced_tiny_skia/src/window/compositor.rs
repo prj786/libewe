@@ -98,6 +98,7 @@ impl crate::graphics::Compositor for Compositor {
 
         surface.clip_mask =
             tiny_skia::Mask::new(width, height).expect("Create clip mask");
+        crate::engine::reset_clip_mask();
         surface.layer_stack.clear();
     }
 
@@ -194,10 +195,23 @@ pub fn present(
         surface.layer_stack.push_front(renderer.layers().to_vec());
         surface.background_color = background_color;
 
-        let damage = damage::group(
+        let mut damage = damage::group(
             damage,
             Rectangle::with_size(viewport.logical_size()),
         );
+        // ewe: every damage region walks every layer again (and refills the
+        // clip mask per layer it meets), so many small regions cost far more
+        // than one that covers them: a scrolling grid of tiles damaged 47–89
+        // rectangles a frame and spent 40 ms on them where one took 9. Past a
+        // handful, the regions become their bounding rectangle.
+        const MAX_DAMAGE_REGIONS: usize = 8;
+        if damage.len() > MAX_DAMAGE_REGIONS {
+            let whole = damage
+                .iter()
+                .skip(1)
+                .fold(damage[0], |a, b| a.union(b));
+            damage = vec![whole];
+        }
 
         let mut pixels = tiny_skia::PixmapMut::from_bytes(
             bytemuck::cast_slice_mut(&mut buffer),
@@ -229,6 +243,7 @@ pub fn screenshot(
     let mut offscreen_buffer: Vec<u32> =
         vec![0; size.width as usize * size.height as usize];
 
+    crate::engine::reset_clip_mask();
     let mut clip_mask = tiny_skia::Mask::new(size.width, size.height)
         .expect("Create clip mask");
 
