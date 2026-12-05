@@ -278,6 +278,16 @@ impl<M> IntoIterator for Shortcuts<M> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_press_an_overlay_spent_is_taken_once() {
+        // another test may be spending at the same time: count our own
+        let before = (0..64).filter(|_| take_spent()).count();
+        spend();
+        spend();
+        let taken = (0..64).filter(|_| take_spent()).count();
+        assert_eq!(taken, 2, "two presses spent, two taken, none after ({before} were pending)");
+    }
+
     use super::*;
     use iced::keyboard::key::Named;
 
