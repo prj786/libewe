@@ -79,3 +79,8 @@ layout logic with `iced_test::Simulator` (`click`, `point_at`) instead.
   borders): apps draw their own header (`widget::shell::header_bar`).
 - The bundled Lucide font mixes old and new names; `icon::codepoint` resolves
   both through `ALIASES`. A missing name draws `circle-help` and logs in debug.
+- zbus's default `RequestName` flags are `AllowReplacement | ReplaceExisting |
+  DoNotQueue`: a `connection::Builder::name()` that does not clear the first
+  two lets every new process steal the name (`app/single.rs` clears them).
+- The regular sheep mark's strokes vanish below ~48px; use the bold cut
+  (`widget::shell::mark(size, true, …)`) for brand marks in rails and headers.

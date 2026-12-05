@@ -39,13 +39,15 @@ pub fn view<'a>(g: &'a Gallery, _core: &'a Core) -> Element<'a, Message> {
         ]
         .spacing(s.space_s)
         .align_y(Alignment::Center)
+        .wrap()
         .into()
     });
     let size_row = row(SIZES.iter().map(|(size, n)| {
         button(format!("Size {n}")).primary().size(*size).icon("plus").on_press(Message::Press(n)).into()
     }))
     .spacing(s.space_s)
-    .align_y(Alignment::Center);
+    .align_y(Alignment::Center)
+    .wrap();
     let icon_rows = [
         (IconVariant::Ghost, "Ghost"),
         (IconVariant::Secondary, "Secondary"),

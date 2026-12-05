@@ -28,6 +28,8 @@ use crate::{Element, font};
 pub const RAIL_COMPACT_BELOW: f32 = 720.0;
 
 /// The ewe sheep mark (one line-art logo, decision 13), tinted with a text role.
+/// Use the bold cut below ~48px: the regular cut's strokes fall under a pixel at
+/// 24px and blend to grey on either scheme.
 pub fn mark<'a, Message: 'a>(size: f32, bold: bool, tint: TextClass) -> Element<'a, Message> {
     static REGULAR: &[u8] = include_bytes!("../../../../assets/logos/ewe-mark.svg");
     static BOLD: &[u8] = include_bytes!("../../../../assets/logos/ewe-mark-bold.svg");
@@ -159,7 +161,7 @@ impl<'a, Id: Clone + PartialEq + 'a, Message: Clone + 'a> From<SideNav<'a, Id, M
 
         if let Some(name) = &nav.brand {
             let brand: Element<'a, Message> = if nav.compact {
-                container(mark(s.icon_xl, false, TextClass::Primary))
+                container(mark(s.icon_xl, true, TextClass::Primary))
                     .center_x(Length::Fill)
                     .height(s.control_lg)
                     .center_y(s.control_lg)
@@ -167,7 +169,7 @@ impl<'a, Id: Clone + PartialEq + 'a, Message: Clone + 'a> From<SideNav<'a, Id, M
             } else {
                 container(
                     row![
-                        mark(s.icon_xl, false, TextClass::Primary),
+                        mark(s.icon_xl, true, TextClass::Primary),
                         apply(text(name.clone()), Type::H4).wrapping(text::Wrapping::None),
                     ]
                     .spacing(s.space_s)
