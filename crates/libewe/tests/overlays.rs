@@ -342,6 +342,56 @@ fn a_popover_opens_by_the_app_and_closes_on_escape_or_outside() {
     assert_eq!(s.into_messages().collect::<Vec<_>>(), vec![D::Close, D::Close]);
 }
 
+/// The close button's glyph (an icon button shows Lucide's `x`, its name is a tooltip).
+fn close_glyph() -> String {
+    ewe::icon::codepoint("x").expect("lucide x").to_string()
+}
+
+fn click_at(s: &mut Simulator<'_, D, Theme, Renderer>, x: f32, y: f32) {
+    s.point_at(Point::new(x, y));
+    let _ = s.simulate([
+        Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
+        Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
+    ]);
+}
+
+#[test]
+fn every_overlay_names_its_closing_the_same_way() {
+    // a dialog: no close button and no scrim click by default
+    let mut s = dsim(ewe::widget::modal(behind(), Some(restart_dialog().on_close(D::Close))));
+    assert!(s.find(close_glyph().as_str()).is_err(), "a dialog shows no close button by default");
+    click_at(&mut s, 4.0, 4.0);
+    assert!(s.into_messages().next().is_none(), "a click on the scrim does nothing by default");
+    // … both when asked for
+    let d = restart_dialog().on_close(D::Close).close_button(true).close_on_outside_click(true);
+    let mut s = dsim(ewe::widget::modal(behind(), Some(d)));
+    click_at(&mut s, 4.0, 4.0);
+    assert_eq!(s.into_messages().collect::<Vec<_>>(), vec![D::Close], "the scrim closes it");
+    let d = restart_dialog().on_close(D::Close).close_button(true);
+    let mut s = dsim(ewe::widget::modal(behind(), Some(d)));
+    s.click(close_glyph().as_str()).expect("the close button");
+    assert_eq!(s.into_messages().collect::<Vec<_>>(), vec![D::Close]);
+
+    // a sheet: both by default, either can be turned off
+    let sh = ewe::widget::sheet("Import scheme").on_close(D::Close).close_button(false).close_on_outside_click(false);
+    let mut s = dsim(ewe::widget::with_sheet(behind(), Some(sh)));
+    assert!(s.find(close_glyph().as_str()).is_err(), "no close button");
+    s.click("Behind").unwrap();
+    assert_eq!(s.into_messages().collect::<Vec<_>>(), vec![D::Behind], "an outside click only reaches the window");
+
+    // a popover: the header's close button and outside clicks, by default
+    use ewe::widget::{popover, with_popover};
+    let pop = popover().title("home-5G").on_close(D::Close);
+    let mut s = dsim(with_popover(button("Network").on_press(D::Toggle), Some(pop)));
+    assert!(s.find(close_glyph().as_str()).is_ok(), "a popover with on_close has a close button");
+    let pop = popover().title("home-5G").on_close(D::Close).close_button(false).close_on_outside_click(false);
+    let anchor = button("Network").on_press(D::Toggle);
+    let mut s = dsim(column![with_popover(anchor, Some(pop)), text("Elsewhere")].spacing(300));
+    assert!(s.find(close_glyph().as_str()).is_err(), "no close button");
+    s.click("Elsewhere").unwrap();
+    assert!(s.into_messages().next().is_none(), "an outside click does not close it");
+}
+
 #[test]
 fn a_popover_button_toggles_by_itself() {
     use ewe::widget::{popover, popover_button};

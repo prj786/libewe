@@ -63,7 +63,7 @@ pub struct Toast<Message> {
     action: Option<(String, Message)>,
     busy: bool,
     timeout: Option<Duration>,
-    closable: Option<bool>,
+    close_button: Option<bool>,
     on_close: Option<Message>,
     progress: Option<f32>,
 }
@@ -78,7 +78,7 @@ pub fn toast<Message>(message: impl Into<String>) -> Toast<Message> {
         action: None,
         busy: false,
         timeout: None,
-        closable: None,
+        close_button: None,
         on_close: None,
         progress: None,
     }
@@ -120,8 +120,9 @@ impl<Message: Clone> Toast<Message> {
         self
     }
     /// Show the divider and close button (default: with an action, not busy).
-    pub fn closable(mut self, closable: bool) -> Self {
-        self.closable = Some(closable);
+    /// Toasts never close on a click outside: they time out.
+    pub fn close_button(mut self, show: bool) -> Self {
+        self.close_button = Some(show);
         self
     }
     /// The close button's message, for a toast shown on its own (previews).
@@ -139,8 +140,8 @@ impl<Message: Clone> Toast<Message> {
         self.timeout.unwrap_or(if self.action.is_some() { TIMEOUT_WITH_ACTION } else { TIMEOUT })
     }
 
-    fn closable_or_default(&self) -> bool {
-        self.closable.unwrap_or(self.action.is_some() && !self.busy)
+    fn shows_close_button(&self) -> bool {
+        self.close_button.unwrap_or(self.action.is_some() && !self.busy)
     }
 
     /// The card, faded to `alpha`, with the timer at `progress`.
@@ -202,7 +203,7 @@ impl<Message: Clone> Toast<Message> {
                 .on_press(m.clone());
             r = r.push(focusable(b).on_activate(m).ring(Ring::Inside).radius(sh.primary));
         }
-        if let Some(m) = on_close.filter(|_| self.closable_or_default()) {
+        if let Some(m) = on_close.filter(|_| self.shows_close_button()) {
             r = r.push(
                 container(space().width(sh.border_1).height(s.icon_md))
                     .class(Container::custom(move |theme: &Theme| {

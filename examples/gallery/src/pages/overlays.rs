@@ -103,7 +103,7 @@ fn restart<'a>() -> Dialog<'a, Message> {
         .description("12 packages were updated, including the kernel. Save your work before restarting.")
         .icon("rotate-cw")
         .on_close(Message::Toggle("dialog", false))
-        .dismissible(true)
+        .close_button(true)
         .secondary_action("Later", Message::Toggle("dialog", false))
         .primary_action("Restart now", Message::Toggle("dialog", false))
 }
@@ -125,7 +125,7 @@ fn connect(g: &Gallery) -> Dialog<'_, Message> {
         .icon("wifi")
         .lg()
         .on_close(Message::Toggle("form", false))
-        .dismissible(true)
+        .close_button(true)
         .push(
             column![
                 label("Password"),

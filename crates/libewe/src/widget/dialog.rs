@@ -33,7 +33,7 @@
 //! under it gets the pointer or the keyboard; Tab stays inside (a
 //! `focus::scope`); Esc sends `on_close` (or the secondary action); Enter runs
 //! the primary action (not in an alert dialog, where Cancel has focus); a click
-//! on the scrim does nothing. Focus moves to the first field of the body, or to
+//! on the scrim does nothing unless `close_on_outside_click(true)`. Focus moves to the first field of the body, or to
 //! the primary button (Cancel in an alert dialog) — and returns where it was
 //! when the dialog goes, since nothing under it was touched.
 //!
@@ -41,7 +41,8 @@
 //! surface; a 48px header with a 15px title, actions and a close button; a
 //! scrolling body with 12px padding; an optional footer. It slides in from the
 //! edge over `durBase` (OutCubic; Reduce motion makes it instant), doesn't dim
-//! the window, and closes with Esc, its close button or a click outside.
+//! the window, and closes with Esc, its close button or a click outside (every
+//! overlay names these the same way: `close_button`, `close_on_outside_click`).
 
 use std::time::Instant;
 
@@ -104,6 +105,7 @@ pub struct Dialog<'a, Message> {
     extra: Option<Element<'a, Message>>,
     on_close: Option<Message>,
     close_button: bool,
+    close_on_outside_click: bool,
     body_id: Id,
 }
 
@@ -121,6 +123,7 @@ pub fn dialog<'a, Message>(title: impl Into<String>) -> Dialog<'a, Message> {
         extra: None,
         on_close: None,
         close_button: false,
+        close_on_outside_click: false,
         body_id: Id::unique(),
     }
 }
@@ -192,9 +195,16 @@ impl<'a, Message: Clone + 'a> Dialog<'a, Message> {
         self.on_close = Some(message);
         self
     }
-    /// A ghost `x` in the top-right corner (needs [`Dialog::on_close`]).
-    pub fn dismissible(mut self, dismissible: bool) -> Self {
-        self.close_button = dismissible;
+    /// Show a ghost `x` in the top-right corner (default false; needs
+    /// [`Dialog::on_close`]).
+    pub fn close_button(mut self, show: bool) -> Self {
+        self.close_button = show;
+        self
+    }
+    /// Whether a click on the scrim closes it like Esc (default false: a
+    /// dialog asks for a decision).
+    pub fn close_on_outside_click(mut self, close: bool) -> Self {
+        self.close_on_outside_click = close;
         self
     }
 
@@ -272,17 +282,18 @@ pub fn modal<'a, Message: Clone + 'a>(
     dialog: Option<Dialog<'a, Message>>,
 ) -> Element<'a, Message> {
     let t = theme::tokens();
-    let (top, on_escape, on_enter, focus_in) = match dialog {
+    let (top, on_escape, on_enter, on_outside, focus_in) = match dialog {
         Some(d) => {
             let (esc, enter) = (d.escape(), d.enter());
+            let outside = esc.clone().filter(|_| d.close_on_outside_click);
             let focus_in = (!d.body.is_empty()).then(|| d.body_id.clone());
             let scrim = container(focus::scope(d.card(true)))
                 .center(Length::Fill)
                 .padding(t.size.space_lg)
                 .class(Container::Scrim);
-            (Some(Element::from(scrim)), esc, enter, focus_in)
+            (Some(Element::from(scrim)), esc, enter, outside, focus_in)
         }
-        None => (None, None, None, None),
+        None => (None, None, None, None, None),
     };
     Element::new(Layer {
         base: base.into(),
@@ -291,7 +302,7 @@ pub fn modal<'a, Message: Clone + 'a>(
         slide: None,
         on_escape,
         on_enter,
-        on_outside: None,
+        on_outside,
         focus_in,
     })
 }
@@ -317,6 +328,8 @@ pub struct Sheet<'a, Message> {
     body: Vec<Element<'a, Message>>,
     footer: Vec<Element<'a, Message>>,
     on_close: Option<Message>,
+    close_button: bool,
+    close_on_outside_click: bool,
     side: SheetSide,
 }
 
@@ -328,6 +341,8 @@ pub fn sheet<'a, Message>(title: impl Into<String>) -> Sheet<'a, Message> {
         body: Vec::new(),
         footer: Vec::new(),
         on_close: None,
+        close_button: true,
+        close_on_outside_click: true,
         side: SheetSide::Right,
     }
 }
@@ -353,6 +368,18 @@ impl<'a, Message: Clone + 'a> Sheet<'a, Message> {
         self.on_close = Some(message);
         self
     }
+    /// Show the `x` at the end of the header (default true; needs
+    /// [`Sheet::on_close`]).
+    pub fn close_button(mut self, show: bool) -> Self {
+        self.close_button = show;
+        self
+    }
+    /// Whether a click outside the sheet closes it (default true; the window
+    /// beside it stays usable either way).
+    pub fn close_on_outside_click(mut self, close: bool) -> Self {
+        self.close_on_outside_click = close;
+        self
+    }
     pub fn side(mut self, side: SheetSide) -> Self {
         self.side = side;
         self
@@ -375,7 +402,7 @@ impl<'a, Message: Clone + 'a> Sheet<'a, Message> {
         for a in self.actions {
             head = head.push(a);
         }
-        if let Some(m) = self.on_close {
+        if let Some(m) = self.on_close.filter(|_| self.close_button) {
             head = head.push(icon_button("x", "Close").size(ControlSize::Md).on_press(m));
         }
         let head = container(head)
@@ -416,9 +443,10 @@ pub fn with_sheet<'a, Message: Clone + 'a>(
     sheet: Option<Sheet<'a, Message>>,
 ) -> Element<'a, Message> {
     let t = theme::tokens();
-    let (top, close, side) = match sheet {
+    let (top, close, outside, side) = match sheet {
         Some(sh) => {
             let close = sh.on_close.clone();
+            let outside = close.clone().filter(|_| sh.close_on_outside_click);
             let side = sh.side;
             let card = container(focus::scope(sh.card()))
                 .width(Length::Fill)
@@ -428,18 +456,18 @@ pub fn with_sheet<'a, Message: Clone + 'a>(
                 SheetSide::Right => card.align_right(Length::Fill),
                 SheetSide::Left => card.align_left(Length::Fill),
             };
-            (Some(Element::from(card)), close, side)
+            (Some(Element::from(card)), close, outside, side)
         }
-        None => (None, None, SheetSide::Right),
+        None => (None, None, None, SheetSide::Right),
     };
     Element::new(Layer {
         base: base.into(),
         top,
         modal: false,
         slide: Some(side),
-        on_escape: close.clone(),
+        on_escape: close,
         on_enter: None,
-        on_outside: close,
+        on_outside: outside,
         focus_in: None,
     })
 }

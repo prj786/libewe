@@ -16,10 +16,11 @@
 //!
 //! A popover is `surface-raised`, 1px `border-subtle`, `rounded`, `shadow-float`,
 //! 12px padding and 12px between sections, 176–400px wide; it opens `space-xs`
-//! below its anchor (above when there is no room), with no arrow. Esc and a
-//! click outside close it (`on_close`); a popover with a form sets
-//! `dismissible(false)` and closes only with its buttons or Esc. Focus moves
-//! into it when it opens, and Tab stays inside it (a `focus::scope`).
+//! below its anchor (above when there is no room), with no arrow. Esc, a click
+//! outside and the header's close button send `on_close`; a popover with a
+//! form sets `close_on_outside_click(false)` and closes only with its buttons
+//! or Esc. Focus moves into it when it opens (to the first control after the
+//! header), and Tab stays inside it (a `focus::scope`).
 
 use std::time::Duration;
 
@@ -48,7 +49,8 @@ pub struct Popover<'a, Message> {
     body: Vec<Element<'a, Message>>,
     actions: Vec<Element<'a, Message>>,
     on_close: Option<Message>,
-    dismissible: bool,
+    close_button: bool,
+    close_on_outside_click: bool,
     width: Option<f32>,
     placement: Placement,
 }
@@ -60,7 +62,8 @@ pub fn popover<'a, Message>() -> Popover<'a, Message> {
         body: Vec::new(),
         actions: Vec::new(),
         on_close: None,
-        dismissible: true,
+        close_button: true,
+        close_on_outside_click: true,
         width: None,
         placement: Placement::Below,
     }
@@ -68,7 +71,7 @@ pub fn popover<'a, Message>() -> Popover<'a, Message> {
 
 impl<'a, Message: Clone + 'a> Popover<'a, Message> {
     /// The header title (13px, weight 600). With [`Popover::on_close`] the
-    /// header also gets a close button.
+    /// header also gets a close button (see [`Popover::close_button`]).
     pub fn title(mut self, title: impl Into<String>) -> Self {
         self.title = Some(title.into());
         self
@@ -94,10 +97,16 @@ impl<'a, Message: Clone + 'a> Popover<'a, Message> {
         self.on_close = Some(message);
         self
     }
+    /// Show the ghost `x` in the header (default true; needs
+    /// [`Popover::on_close`]).
+    pub fn close_button(mut self, show: bool) -> Self {
+        self.close_button = show;
+        self
+    }
     /// Whether a click outside closes it (default true). Popovers with a form
     /// set false: only their buttons and Esc close them.
-    pub fn dismissible(mut self, dismissible: bool) -> Self {
-        self.dismissible = dismissible;
+    pub fn close_on_outside_click(mut self, close: bool) -> Self {
+        self.close_on_outside_click = close;
         self
     }
     /// A fixed width (176–400px). Without one it fits its content.
@@ -116,7 +125,8 @@ impl<'a, Message: Clone + 'a> Popover<'a, Message> {
         let s = &t.size;
         let gap = s.space_s + s.space_xs;
         let mut children: Vec<Element<'a, Message>> = Vec::new();
-        if self.title.is_some() || self.on_close.is_some() {
+        let close = self.on_close.clone().filter(|_| self.close_button);
+        if self.title.is_some() || close.is_some() {
             let mut head = row![
                 ellipsis(self.title.unwrap_or_default())
                     .size(s.font_md)
@@ -127,7 +137,7 @@ impl<'a, Message: Clone + 'a> Popover<'a, Message> {
             ]
             .spacing(s.space_s)
             .align_y(Alignment::Center);
-            if let Some(m) = self.on_close.clone() {
+            if let Some(m) = close {
                 head = head.push(icon_button("x", "Close").size(ControlSize::Sm).on_press(m));
             }
             children.push(head.into());
@@ -167,14 +177,14 @@ impl<'a, Message: Clone + 'a> From<Popover<'a, Message>> for Element<'a, Message
 }
 
 /// `anchor` with a popover the app opens and closes: `Some(popover)` shows it
-/// next to the anchor, `None` hides it. Esc and (unless not dismissible) a
-/// click outside send the popover's `on_close`.
+/// next to the anchor, `None` hides it. Esc and (unless
+/// `close_on_outside_click(false)`) a click outside send the popover's `on_close`.
 pub fn with_popover<'a, Message: Clone + 'a>(
     anchor: impl Into<Element<'a, Message>>,
     popover: Option<Popover<'a, Message>>,
 ) -> Element<'a, Message> {
-    let (placement, dismissible, on_close) = match &popover {
-        Some(p) => (p.placement, p.dismissible, p.on_close.clone()),
+    let (placement, outside, on_close) = match &popover {
+        Some(p) => (p.placement, p.close_on_outside_click, p.on_close.clone()),
         None => (Placement::Below, true, None),
     };
     let open = popover.is_some();
@@ -182,7 +192,7 @@ pub fn with_popover<'a, Message: Clone + 'a>(
     a.controlled = Some(open);
     a.on_close = on_close;
     a.placement = placement;
-    a.dismiss_outside = dismissible;
+    a.close_on_outside_click = outside;
     a.focus_on_open = FocusOnOpen::Always;
     a.into()
 }
@@ -195,12 +205,12 @@ pub fn popover_button<'a, Message: Clone + 'a>(
     popover: Popover<'a, Message>,
 ) -> Element<'a, Message> {
     let placement = popover.placement;
-    let dismissible = popover.dismissible;
+    let outside = popover.close_on_outside_click;
     let on_close = popover.on_close.clone();
     let mut a = Anchored::new(Target::Toggle(trigger.into().0), Some(Content::Plain(popover.card())));
     a.on_close = on_close;
     a.placement = placement;
-    a.dismiss_outside = dismissible;
+    a.close_on_outside_click = outside;
     a.close_on_message = true;
     a.focus_on_open = FocusOnOpen::Always;
     a.into()

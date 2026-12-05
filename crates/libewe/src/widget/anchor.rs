@@ -215,7 +215,7 @@ pub(crate) struct Anchored<'a, Message> {
     /// Menus and pickers: a message from inside closes the overlay.
     pub close_on_message: bool,
     /// A click outside closes (a popover with a form closes only with Esc).
-    pub dismiss_outside: bool,
+    pub close_on_outside_click: bool,
     /// Draw a focus ring of this radius round the target while open (fields).
     pub ring_when_open: Option<f32>,
     /// When the content takes keyboard focus as it opens.
@@ -243,7 +243,7 @@ impl<'a, Message> Anchored<'a, Message> {
             placement: Placement::Below,
             gap: theme::tokens().size.space_xs,
             close_on_message: false,
-            dismiss_outside: true,
+            close_on_outside_click: true,
             ring_when_open: None,
             focus_on_open: FocusOnOpen::Keyboard,
         }
@@ -564,7 +564,7 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Anchored<'a, 
                 placement: self.placement,
                 gap,
                 close_on_message: self.close_on_message,
-                dismiss_outside: self.dismiss_outside,
+                close_on_outside_click: self.close_on_outside_click,
             }))),
         }
     }
@@ -584,7 +584,7 @@ struct PlainOverlay<'a, 'b, Message> {
     placement: Placement,
     gap: f32,
     close_on_message: bool,
-    dismiss_outside: bool,
+    close_on_outside_click: bool,
 }
 
 impl<Message: Clone> Overlay<Message, Theme, Renderer> for PlainOverlay<'_, '_, Message> {
@@ -637,7 +637,7 @@ impl<Message: Clone> Overlay<Message, Theme, Renderer> for PlainOverlay<'_, '_, 
         if let Event::Mouse(mouse::Event::ButtonPressed(button)) = event
             && !cursor.is_over(bounds)
         {
-            if self.dismiss_outside {
+            if self.close_on_outside_click {
                 self.closer.close(self.state, shell);
                 // a left click outside is spent closing; a right click goes
                 // on, so a context menu elsewhere can open at once
