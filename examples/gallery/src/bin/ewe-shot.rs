@@ -77,6 +77,23 @@ fn apply(sim: &mut Sim<'_>, step: &Step) -> Result<(), String> {
 }
 
 fn main() {
+    // one JSON object and exit 0, whatever happens — a panic in a page's
+    // layout must not turn into exit 101 with nothing on stdout
+    let report = match std::panic::catch_unwind(run) {
+        Ok(report) => report,
+        Err(e) => {
+            let why = e
+                .downcast_ref::<String>()
+                .cloned()
+                .or_else(|| e.downcast_ref::<&str>().map(|s| s.to_string()))
+                .unwrap_or_else(|| "panic".to_string());
+            serde_json::json!({"ok": false, "error": why, "written": [], "steps": [], "errors": [why]})
+        }
+    };
+    println!("{report}");
+}
+
+fn run() -> serde_json::Value {
     let mut args = std::env::args().skip(1);
     let mut out = PathBuf::from("target/shots");
     let mut size = Size::new(1100.0, 760.0);
@@ -106,8 +123,7 @@ fn main() {
             slug => match Page::from_slug(slug) {
                 Some(p) => pages.push(p),
                 None => {
-                    println!("{}", serde_json::json!({"ok": false, "error": format!("unknown page {slug:?}"), "pages": Page::ALL.iter().map(|p| p.slug()).collect::<Vec<_>>()}));
-                    return;
+                    return serde_json::json!({"ok": false, "error": format!("unknown page {slug:?}"), "pages": Page::ALL.iter().map(|p| p.slug()).collect::<Vec<_>>()});
                 }
             },
         }
@@ -188,5 +204,5 @@ fn main() {
         }
     }
     let steps: Vec<String> = steps.iter().map(|s| format!("{s:?}")).collect();
-    println!("{}", serde_json::json!({"ok": errors.is_empty(), "written": written, "steps": steps, "errors": errors}));
+    serde_json::json!({"ok": errors.is_empty(), "written": written, "steps": steps, "errors": errors})
 }

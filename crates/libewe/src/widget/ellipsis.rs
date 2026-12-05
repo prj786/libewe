@@ -144,6 +144,9 @@ struct Key<F> {
     content: String,
     max_width: u32,
     size: u32,
+    line_height: LineHeight,
+    align_x: core_text::Alignment,
+    align_y: iced::alignment::Vertical,
     font: F,
 }
 
@@ -186,7 +189,15 @@ impl<Message> Widget<Message, Theme, Renderer> for Ellipsis {
                     wrapping: Wrapping::None,
                 })
             };
-            let key = Key { content: self.content.clone(), max_width: max.width.to_bits(), size: size.0.to_bits(), font };
+            let key = Key {
+                content: self.content.clone(),
+                max_width: max.width.to_bits(),
+                size: size.0.to_bits(),
+                line_height: self.line_height,
+                align_x: self.align_x,
+                align_y: self.align_y,
+                font,
+            };
             if state.key.as_ref() != Some(&key) {
                 let shown = fit(&self.content, max.width, |s| make(s).min_width());
                 state.paragraph = make(&shown);

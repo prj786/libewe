@@ -139,9 +139,18 @@ pub fn split_key(key: &str) -> Result<Vec<String>, ConfError> {
 const SECRET_WORDS: &[&str] =
     &["password", "passwd", "passphrase", "secret", "token", "apikey", "api_key", "private_key", "credential"];
 
+/// Whole words only (`_`, `-`, `.` separated): `password`, `api_key`, `auth-token`
+/// are secrets; `max_tokens` and `secretary` are not.
 fn is_secret_name(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
-    SECRET_WORDS.iter().any(|w| lower.contains(w))
+    let words: Vec<&str> = lower.split(['_', '-', '.']).filter(|w| !w.is_empty()).collect();
+    SECRET_WORDS.iter().any(|w| {
+        if w.contains('_') {
+            lower.contains(w) && !lower.contains(&format!("{w}s"))
+        } else {
+            words.iter().any(|x| x == w)
+        }
+    })
 }
 
 fn value_names_secret(v: &serde_json::Value) -> bool {
@@ -677,6 +686,12 @@ spellcheck = ["en_US", "ka_GE"]
         let ok = serde_json::json!([{"email": "me@example.org", "host": "imap.example.org"}]);
         assert!(check("accounts.mail", Some(&ok)).is_ok());
         assert!(check("safe.ssh_agent", Some(&true.into())).is_ok());
+        // whole words only: these are not secrets
+        assert!(check("shaun.max_tokens", Some(&4096.into())).is_ok());
+        assert!(check("theme.tokens_version", Some(&3.into())).is_ok());
+        assert!(check("contacts.secretary", Some(&"x".into())).is_ok());
+        assert!(matches!(check("sync.auth-token", Some(&"x".into())), Err(ConfError::Secret { .. })));
+        assert!(matches!(check("sync.apiKey", Some(&"x".into())), Err(ConfError::Secret { .. })));
         assert!(matches!(check("a.b", Some(&serde_json::json!({"x": null}))), Err(ConfError::BadValue { .. })));
         assert!(check("a.b", None).is_ok());
     }

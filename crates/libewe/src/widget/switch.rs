@@ -24,6 +24,7 @@ use iced::{Alignment, Event, Length, Point, Rectangle, Size, touch, window};
 use super::marks::{Mark, draw_mark};
 use crate::focus::{Ring, focusable};
 use crate::icon::icon;
+use crate::motion::Tween;
 use crate::theme::{self, Button as BtnClass, Text as TextClass, Theme, bg, color, outline, rounded};
 use crate::typography::{Type, styled};
 use crate::Element;
@@ -104,43 +105,37 @@ impl<'a, Message> Switch<'a, Message> {
     }
 }
 
-/// Where the thumb is (0 = off, 1 = on) and where it is going.
+/// Where the thumb is (0 = off, 1 = on) and where it is going: a
+/// [`motion::Tween`] at `durFast`, sampled at each redraw.
 #[derive(Debug, Default)]
 struct State {
     pos: f32,
-    from: f32,
     target: Option<bool>,
-    started: Option<Instant>,
+    tween: Option<Tween>,
 }
 
 impl State {
     /// Advance the slide to `now`; true while it is still moving.
     fn step(&mut self, on: bool, now: Instant, motion: &ewe_tokens::Motion) -> bool {
         let goal = if on { 1.0 } else { 0.0 };
-        match self.target {
-            None => {
-                self.pos = goal;
-                self.target = Some(on);
-                return false;
+        let tween = match (self.target, &mut self.tween) {
+            (Some(t), Some(tween)) => {
+                if t != on {
+                    // retimed each move: Reduce motion may have changed since
+                    *tween = Tween::new(tween.value(now)).timing(motion.fast(), motion.ease_fast);
+                    tween.go(goal, now);
+                    self.target = Some(on);
+                }
+                tween
             }
-            Some(t) if t != on => {
-                self.from = self.pos;
+            _ => {
+                // the first frame places the thumb, no slide
                 self.target = Some(on);
-                self.started = Some(now);
+                self.tween.insert(Tween::new(goal).timing(motion.fast(), motion.ease_fast))
             }
-            _ => {}
-        }
-        let Some(start) = self.started else { return false };
-        let dur = motion.fast();
-        let k = if dur.is_zero() { 1.0 } else { now.saturating_duration_since(start).as_secs_f32() / dur.as_secs_f32() };
-        if k >= 1.0 {
-            self.pos = goal;
-            self.started = None;
-            false
-        } else {
-            self.pos = self.from + (goal - self.from) * motion.ease_fast.apply(k);
-            true
-        }
+        };
+        self.pos = tween.value(now);
+        tween.is_animating(now)
     }
 }
 

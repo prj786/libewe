@@ -112,9 +112,10 @@ pub fn parse_stamp(s: &str) -> Option<SystemTime> {
     }
     let offset = match rest {
         "Z" | "z" => 0,
-        o if o.len() == 6 && (o.starts_with('+') || o.starts_with('-')) => {
+        o if o.len() == 6 && o.is_ascii() && (o.starts_with('+') || o.starts_with('-')) => {
+            // `get`, not `[..]`: the file is shared with every GTK app and hand-editable
             let sign = if o.starts_with('-') { -1 } else { 1 };
-            sign * (o[1..3].parse::<i64>().ok()? * 3600 + o[4..6].parse::<i64>().ok()? * 60)
+            sign * (o.get(1..3)?.parse::<i64>().ok()? * 3600 + o.get(4..6)?.parse::<i64>().ok()? * 60)
         }
         _ => return None,
     };
@@ -289,7 +290,17 @@ pub fn add_at(
     app_binary: &str,
     now: SystemTime,
 ) -> std::io::Result<()> {
-    let existing = std::fs::read_to_string(xbel).map(|t| parse(&t)).unwrap_or_default();
+    let existing = match std::fs::read_to_string(xbel) {
+        Ok(t) => {
+            let items = parse(&t);
+            if items.is_empty() && !t.trim().is_empty() && !t.contains("<xbel") {
+                // not an xbel file at all: leave the shared history alone rather than overwrite it
+                return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "recently-used.xbel is not XBEL"));
+            }
+            items
+        }
+        Err(_) => Vec::new(),
+    };
     let href = xdg::file_uri(path);
     let stamp_now = stamp(now);
     let exec = format!("'{app_binary} %u'");
@@ -385,6 +396,9 @@ mod tests {
         assert_eq!(stamp(at("2026-12-05T08:30:00.5Z")), "2026-12-05T08:30:00.500000Z");
         assert!(parse_stamp("yesterday").is_none());
         assert!(parse_stamp("2026-13-01T00:00:00Z").is_none());
+        // a 6-byte offset that is not 6 ASCII chars must not slice inside a char
+        assert!(parse_stamp("2026-11-19T17:00:00+ფ12").is_none());
+        assert!(parse_stamp("2026-11-19T17:00:00+0x:00").is_none());
         assert_eq!(at("2026-11-19T15:00:00Z").duration_since(UNIX_EPOCH).unwrap().as_secs(), 1_795_100_400);
     }
 

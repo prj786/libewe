@@ -27,7 +27,6 @@ pub mod empty_state;
 mod fit;
 pub mod kbd;
 pub mod key_value;
-mod keys;
 pub mod link;
 pub mod list;
 pub mod menu;
@@ -66,25 +65,26 @@ pub use avatar::{Avatar, AvatarSize, Presence, avatar, avatar_stack, initials};
 pub use badge::{Badge, badge, badge_count, badge_dot, format_count, with_badge};
 pub use breadcrumb::{Breadcrumb, breadcrumb};
 pub use card::{Card, card};
-pub use divider::{Divider, divider, vertical_divider};
+pub use divider::{Divider, LabelAlign, divider, vertical_divider};
 pub use empty_state::{EmptyState, empty_state};
 pub use kbd::{Kbd, KbdSize, kbd};
 pub use key_value::{KeyValueItem, key_value, kv, shorten_middle};
 pub use link::{Link, link, link_span, quiet_link_span};
 pub use button::{ButtonMetrics, ControlSize, Variant, button, icon_button, with_tooltip};
-pub use ellipsis::ellipsis;
-pub use list::{list, list_row, section_header};
+pub use ellipsis::{Ellipsis, ellipsis};
+pub use list::{Density, Lead, ListRow, SectionHeader, Well, list, list_in, list_row, section_header};
 pub use meter::{Level, Meter, Thresholds, meter};
 pub use progress::{ProgressBar, ProgressTone, indeterminate, progress};
 pub use progress_ring::{ProgressRing, RingSize, progress_ring};
 pub use skeleton::{Skeleton, SkeletonShape, skeleton, skeleton_lines};
 pub use spinner::{Spinner, SpinnerSize, SpinnerTone, spinner};
 pub use steps::{Step, StepIndicator, StepState, step, step_indicator};
-pub use table::{Cell, Sort, Table, TableColumn, TableRow, cell, table, table_column, table_row};
+pub use table::{Cell, Mixed, Sort, Table, TableColumn, TableRow, cell, mixed, table, table_column, table_row};
 pub use tabs::{Tab, Tabs, TabsSize, tab, tabs};
 pub use tag::{Tag, TagSize, tag};
 pub use shell::{
-    NavGroup, NavItem, app_shell, header_bar, mark, nav_order, nav_shortcut, nav_shortcuts, page, side_nav, window,
+    HeaderBar, HeaderVariant, NavGroup, NavItem, Page, RAIL_COMPACT_BELOW, SideNav, app_shell, header_bar, mark,
+    nav_order, nav_shortcut, nav_shortcuts, page, side_nav, window,
 };
 
 pub use accent_picker::{AccentPicker, accent_picker};

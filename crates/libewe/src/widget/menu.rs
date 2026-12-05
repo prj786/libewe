@@ -44,7 +44,7 @@ use crate::theme::{self, Button as BtnClass, Container, Text as TextClass, Theme
 use crate::widget::anchor::{self, Anchored, Closer, Content, FocusNth, Focused, Placement, State, Target, Trigger};
 use crate::widget::ellipsis::ellipsis;
 use crate::widget::fit::{FitColumn, Marks};
-use crate::widget::keys;
+use crate::widget::kbd;
 use crate::{Element, Renderer, font};
 
 // ---------------------------------------------------------------------------
@@ -315,7 +315,9 @@ fn item_row<'a, Message: Clone + 'a>(
         );
     }
     if !item.shortcut.is_empty() {
-        r = r.push(container(keys::combo(&item.shortcut)).padding(Padding { left: s.space_md, ..Padding::ZERO }));
+        r = r.push(
+            container(kbd::kbd(item.shortcut.iter().cloned())).padding(Padding { left: s.space_md, ..Padding::ZERO }),
+        );
     }
     if item.checked {
         r = r.push(icon("check").px(s.icon_md).class(if item.disabled { TextClass::Disabled } else { TextClass::Accent }));
@@ -638,7 +640,10 @@ impl<'a, 'b, Message: Clone> MenuOverlay<'a, 'b, Message> {
             keyboard::Key::Named(Named::ArrowRight | Named::Enter | Named::Space) => {
                 match self.focused(layout, renderer) {
                     Some(i) if self.menu.items[i].submenu.is_some() => self.open_sub(i, true, shell),
-                    _ => return false,
+                    // a disabled (or inert) item swallows the key: it must not reach the
+                    // trigger, which is still focused and would toggle the menu closed
+                    Some(_) => {}
+                    None => return false,
                 }
             }
             // Tab leaves the menu: close it and let the scope move focus on

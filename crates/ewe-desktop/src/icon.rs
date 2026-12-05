@@ -292,15 +292,27 @@ fn shared() -> &'static Themes {
     THEMES.get_or_init(Themes::system)
 }
 
-/// The file of icon `name` (an `Icon=` value) at `size` logical pixels and
-/// `scale`, in the person's theme. Cached for the process.
-pub fn lookup(name: &str, size: u32, scale: u32) -> Option<PathBuf> {
-    shared().lookup(&theme_name(), name, size, scale)
+fn cached_theme_name() -> &'static std::sync::Mutex<Option<String>> {
+    static NAME: OnceLock<std::sync::Mutex<Option<String>>> = OnceLock::new();
+    NAME.get_or_init(|| std::sync::Mutex::new(None))
 }
 
-/// Forget cached lookups (call when the theme or the accent changed).
+/// The file of icon `name` (an `Icon=` value) at `size` logical pixels and
+/// `scale`, in the person's theme. Cached for the process, the theme name
+/// too (it is two `settings.ini` reads; `view` asks per icon).
+pub fn lookup(name: &str, size: u32, scale: u32) -> Option<PathBuf> {
+    let theme = {
+        let mut cached = cached_theme_name().lock().unwrap_or_else(|e| e.into_inner());
+        cached.get_or_insert_with(theme_name).clone()
+    };
+    shared().lookup(&theme, name, size, scale)
+}
+
+/// Forget cached lookups and the theme name (call when the theme or the
+/// accent changed).
 pub fn clear_cache() {
     shared().clear();
+    *cached_theme_name().lock().unwrap_or_else(|e| e.into_inner()) = None;
 }
 
 #[cfg(test)]

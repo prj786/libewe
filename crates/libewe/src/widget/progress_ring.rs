@@ -126,7 +126,8 @@ impl<'a> ProgressRing<'a> {
 
 fn tone_color(c: &ewe_tokens::Colors, tone: Tone) -> ewe_tokens::Rgba {
     match tone {
-        Tone::Accent | Tone::Neutral => c.accent,
+        Tone::Accent => c.accent,
+        Tone::Neutral => c.text_secondary,
         t => t.strong(c),
     }
 }
