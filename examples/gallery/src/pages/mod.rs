@@ -12,8 +12,11 @@ use ewe::widget::{NavGroup, NavItem};
 use crate::{Gallery, Message};
 
 mod buttons;
+mod display;
+mod feedback;
 mod foundations;
 mod inputs;
+mod layout;
 mod lists;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -23,10 +26,21 @@ pub enum Page {
     Buttons,
     Inputs,
     Lists,
+    Display,
+    Feedback,
+    Layout,
 }
 
 impl Page {
-    pub const ALL: &'static [Page] = &[Page::Foundations, Page::Buttons, Page::Inputs, Page::Lists];
+    pub const ALL: &'static [Page] = &[
+        Page::Foundations,
+        Page::Buttons,
+        Page::Inputs,
+        Page::Lists,
+        Page::Display,
+        Page::Feedback,
+        Page::Layout,
+    ];
 
     /// The page's name in screenshots and `--page=`.
     pub fn slug(self) -> &'static str {
@@ -35,6 +49,9 @@ impl Page {
             Page::Buttons => "buttons",
             Page::Inputs => "inputs",
             Page::Lists => "lists",
+            Page::Display => "display",
+            Page::Feedback => "feedback",
+            Page::Layout => "layout",
         }
     }
 
@@ -50,6 +67,9 @@ static GROUPS: LazyLock<Vec<NavGroup<Page>>> = LazyLock::new(|| {
             NavItem::new(Page::Buttons, "Buttons", "mouse-pointer-click"),
             NavItem::new(Page::Inputs, "Inputs", "text-cursor-input"),
             NavItem::new(Page::Lists, "Lists and settings", "list").badge("3"),
+            NavItem::new(Page::Display, "Display", "tag"),
+            NavItem::new(Page::Feedback, "Feedback", "loader-circle"),
+            NavItem::new(Page::Layout, "Layout", "layout-grid"),
         ])
         .heading("Components"),
     ]
@@ -65,5 +85,8 @@ pub fn view<'a>(g: &'a Gallery, core: &'a Core) -> Element<'a, Message> {
         Page::Buttons => buttons::view(g, core),
         Page::Inputs => inputs::view(g, core),
         Page::Lists => lists::view(g, core),
+        Page::Display => display::view(g, core),
+        Page::Feedback => feedback::view(g, core),
+        Page::Layout => layout::view(g, core),
     }
 }

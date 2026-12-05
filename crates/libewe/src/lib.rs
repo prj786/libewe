@@ -10,6 +10,7 @@
 //!   classes every iced widget is drawn with.
 //! - [`typography`], [`icon`], [`font`]: the type scale, Lucide, Geist.
 //! - [`widget`]: the design system's components.
+//! - [`motion`]: the motion table, tweens, loops and self-animating canvases.
 //! - [`app`]: the runtime — window, app id, single instance, `--version`, live
 //!   theme, the app shell (rail, header, pane).
 //!
@@ -20,6 +21,7 @@
 pub mod app;
 pub mod font;
 pub mod icon;
+pub mod motion;
 pub mod theme;
 pub mod typography;
 pub mod widget;

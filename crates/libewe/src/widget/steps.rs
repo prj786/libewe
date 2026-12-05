@@ -1,0 +1,171 @@
+//! Step indicator (`design/system/components/StepIndicator`): progress through
+//! a multi-step flow — the installer, first-run setup. At most seven steps,
+//! one- or two-word labels.
+//!
+//! ```ignore
+//! use ewe::widget::{step, step_indicator, StepState::*};
+//! step_indicator([
+//!     step("Language", Done), step("Keyboard", Done), step("Disk", Current),
+//!     step("Account", Upcoming), step("Install", Upcoming),
+//! ])
+//! .on_step(Msg::GoToStep)                    // done steps are clickable
+//! step_indicator([step("Choose a disk", Done).description("Samsung 990 Pro · 1 TB"), …]).vertical()
+//! ```
+
+use iced::widget::{Column, Row, button as iced_button, column, container, row, space, text};
+use iced::{Alignment, Length, Padding, Pixels};
+
+use crate::icon::icon;
+use crate::theme::{self, Button as BtnClass, Container, Text as TextClass, Theme, bg, outline};
+use crate::typography::{Type, apply};
+use crate::{Element, font};
+
+/// Where a step is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum StepState {
+    /// A `border-strong` ring with the number; `text-muted` label.
+    #[default]
+    Upcoming,
+    /// `accent` fill, number in `on-accent`; `text-primary` 500 label.
+    Current,
+    /// `accent-subtle` fill with a `check`; `text-secondary` label.
+    Done,
+    /// A `danger` ring with an `x`; `text-muted` label.
+    Error,
+}
+
+/// One step. Build with [`step`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct Step {
+    label: String,
+    description: Option<String>,
+    state: StepState,
+}
+
+/// A step with a label and a state.
+pub fn step(label: impl Into<String>, state: StepState) -> Step {
+    Step { label: label.into(), description: None, state }
+}
+
+impl Step {
+    /// A caption under the label (the vertical form).
+    pub fn description(mut self, d: impl Into<String>) -> Self {
+        self.description = Some(d.into());
+        self
+    }
+}
+
+/// A step indicator. Build with [`step_indicator`].
+pub struct StepIndicator<'a, Message> {
+    steps: Vec<Step>,
+    vertical: bool,
+    on_step: Option<Box<dyn Fn(usize) -> Message + 'a>>,
+}
+
+/// The steps, in order.
+pub fn step_indicator<'a, Message>(steps: impl IntoIterator<Item = Step>) -> StepIndicator<'a, Message> {
+    StepIndicator { steps: steps.into_iter().collect(), vertical: false, on_step: None }
+}
+
+impl<'a, Message: Clone + 'a> StepIndicator<'a, Message> {
+    /// The vertical form, with descriptions.
+    pub fn vertical(mut self) -> Self {
+        self.vertical = true;
+        self
+    }
+    /// Let people go back to a done step by clicking it.
+    pub fn on_step(mut self, f: impl Fn(usize) -> Message + 'a) -> Self {
+        self.on_step = Some(Box::new(f));
+        self
+    }
+}
+
+fn dot<'a, Message: 'a>(n: usize, state: StepState) -> Element<'a, Message> {
+    let t = theme::tokens();
+    let s = &t.size;
+    let content: Element<'a, Message> = match state {
+        StepState::Done => icon("check").px(s.icon_sm).into(),
+        StepState::Error => icon("x").px(s.icon_sm).into(),
+        _ => text(n.to_string())
+            .size(s.font_xs)
+            .line_height(Pixels(s.line_xs))
+            .font(font::mono(iced::font::Weight::Medium))
+            .into(),
+    };
+    container(content)
+        .center(s.control_sm)
+        .class(Container::custom(move |th: &Theme| {
+            let tk = th.tokens();
+            let c = &tk.color;
+            let (fill, line, fg) = match state {
+                StepState::Upcoming => (None, Some(c.border_strong), c.text_secondary),
+                StepState::Current => (Some(c.accent), Some(c.accent), c.on_accent),
+                StepState::Done => (Some(c.accent_subtle), None, c.accent_text),
+                StepState::Error => (None, Some(c.danger), c.danger),
+            };
+            container::Style {
+                background: fill.map(bg),
+                text_color: Some(theme::color(fg)),
+                border: match line {
+                    Some(l) => outline(l, tk.shape.border_1, tk.shape.full),
+                    None => theme::rounded(tk.shape.full),
+                },
+                ..container::Style::default()
+            }
+        }))
+        .into()
+}
+
+fn line<'a, Message: 'a>(done: bool, vertical: bool) -> Element<'a, Message> {
+    let t = theme::tokens();
+    let s = &t.size;
+    let bw = t.shape.border_1;
+    let paint = Container::custom(move |th: &Theme| {
+        let c = th.colors();
+        container::Style { background: Some(bg(if done { c.accent_text } else { c.border_subtle })), ..container::Style::default() }
+    });
+    if vertical {
+        // centred under the 24px dot
+        container(container(space()).width(bw).height(s.space_md).class(paint))
+            .padding(Padding { left: (s.control_sm - bw) / 2.0, ..Padding::ZERO })
+            .into()
+    } else {
+        container(space()).width(Length::Fill).height(bw).class(paint).into()
+    }
+}
+
+impl<'a, Message: Clone + 'a> From<StepIndicator<'a, Message>> for Element<'a, Message> {
+    fn from(si: StepIndicator<'a, Message>) -> Self {
+        let t = theme::tokens();
+        let s = &t.size;
+        let n = si.steps.len();
+        let mut items: Vec<Element<'a, Message>> = Vec::new();
+        for (i, st) in si.steps.iter().enumerate() {
+            let label_class = match st.state {
+                StepState::Upcoming | StepState::Error => TextClass::Muted,
+                StepState::Current => TextClass::Primary,
+                StepState::Done => TextClass::Secondary,
+            };
+            let ty = if st.state == StepState::Current { Type::BodyStrong } else { Type::Body };
+            let mut label = column![apply(text(st.label.clone()), ty).class(label_class).wrapping(text::Wrapping::None)];
+            if let (Some(d), true) = (&st.description, si.vertical) {
+                label = label.push(apply(text(d.clone()), Type::Caption).class(TextClass::Muted).wrapping(text::Wrapping::None));
+            }
+            let body = row![dot(i + 1, st.state), label].spacing(s.space_s).align_y(Alignment::Center);
+            let item: Element<'a, Message> = match (&si.on_step, st.state) {
+                (Some(f), StepState::Done) => iced_button(body).padding(0).class(BtnClass::Plain).on_press(f(i)).into(),
+                _ => body.into(),
+            };
+            items.push(item);
+            if i + 1 < n {
+                items.push(line(st.state == StepState::Done, si.vertical));
+            }
+        }
+        if si.vertical {
+            Column::with_children(items).into()
+        } else {
+            // the lines share what is left
+            Row::with_children(items).spacing(s.space_s).align_y(Alignment::Center).width(Length::Fill).into()
+        }
+    }
+}
