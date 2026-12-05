@@ -77,6 +77,8 @@ pub enum Message {
     Cards(pages::cards::Msg),
     /// The Settings page (settings page, appearance, accessibility, Wi-Fi, Bluetooth).
     Settings(pages::settings::Msg),
+    /// The Transfer page (drops in, drags out, the files clipboard).
+    Transfer(pages::transfer::Msg),
 }
 
 #[derive(Default)]
@@ -105,6 +107,7 @@ pub struct Gallery {
     pub opened: Option<(&'static str, usize)>,
     pub cards: pages::cards::State,
     pub settings: pages::settings::State,
+    pub transfer: pages::transfer::State,
 }
 
 impl Gallery {
@@ -206,6 +209,10 @@ impl Gallery {
             Message::ScrollTo(_) | Message::OpenWindow | Message::CloseWindow(_) | Message::Quit => {}
             Message::Cards(m) => self.cards.update(m),
             Message::Settings(m) => self.settings.update(m),
+            // the task (copy, paste, sample files) runs from `App::update`
+            Message::Transfer(m) => {
+                let _ = pages::transfer::update(&mut self.transfer, m);
+            }
         }
     }
 
@@ -273,6 +280,7 @@ impl App for Gallery {
             Message::OpenWindow => core.open_window(WindowSpec::new("second")),
             Message::CloseWindow(id) => core.close_window(id),
             Message::Quit => ewe::app::exit(),
+            Message::Transfer(m) => pages::transfer::update(&mut self.transfer, m).map(Message::Transfer),
             m => {
                 Gallery::update(self, m);
                 Task::none()
@@ -308,6 +316,7 @@ impl App for Gallery {
             self.toasts.subscription().map(Message::Toast),
             file_drop_events().map(Message::Drop),
             self.settings.subscription().map(Message::Settings),
+            pages::transfer::subscription().map(Message::Transfer),
         ])
     }
 

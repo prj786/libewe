@@ -8,6 +8,7 @@ members = [
     "examples/gallery",
     "examples/hello",
     "examples/notes",
+    "tools/transfer-peer",
 ]
 
 [workspace.package]

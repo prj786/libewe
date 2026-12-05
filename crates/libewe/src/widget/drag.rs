@@ -34,11 +34,17 @@
 //! and Alt+Down move the row that holds the focus, and focus moves with it.
 //!
 //! **Files, with other apps.** A source that carries files
-//! ([`DragSource::files`]) keeps its chip while it moves inside the window;
-//! the moment the pointer leaves the window with the button held, the drag is
-//! handed to the system ([`crate::transfer`]) with the chip as its icon, so
-//! the files can land in another app (the in-app drag ends; the outcome comes
-//! through [`crate::transfer::events`]). The other way round, a system drag
+//! ([`DragSource::files`]) can leave the window: the drag is handed to the
+//! system ([`crate::transfer`]) with the chip drawn as its icon, so the files
+//! can land in another app, and the outcome comes through
+//! [`crate::transfer::events`]. When the area takes system drops
+//! ([`DragArea::on_drop_files`]) the handover happens the moment the drag
+//! starts — the chip under the pointer looks the same, and the drop lands
+//! through the same path whether it ends in another app or on one of this
+//! area's targets (a window floating over ours would otherwise swallow it:
+//! the pointer never leaves our bounds). An area without `on_drop_files`
+//! keeps the drag in-app and hands over only when the pointer leaves the
+//! window while the button is held. The other way round, a system drag
 //! hovering the window — from Nautilus, a browser, another ewe window — lights
 //! the [`drop_target`] under it exactly like an in-app drag, and the drop
 //! reaches [`DragArea::on_drop_files`] with the target's key, the paths and
@@ -692,6 +698,24 @@ impl<'a, K: DragKey, Message> DragArea<'a, K, Message> {
         shell: &mut Shell<'_, Message>,
         viewport: &Rectangle,
     ) {
+        self.finish_with(drop, true, tree, layout, renderer, clipboard, shell, viewport);
+    }
+
+    /// End the in-app drag: a drop on the target under the pointer when
+    /// `drop`, `on_drag(None)` when `notify` (not after a handover that never
+    /// announced itself).
+    #[allow(clippy::too_many_arguments)]
+    fn finish_with(
+        &mut self,
+        drop: bool,
+        notify: bool,
+        tree: &mut Tree,
+        layout: Layout<'_>,
+        renderer: &Renderer,
+        clipboard: &mut dyn Clipboard,
+        shell: &mut Shell<'_, Message>,
+        viewport: &Rectangle,
+    ) {
         let state = tree.state.downcast_mut::<AreaState<K>>();
         let copy = state.modifiers.control();
         if let Some(d) = state.drag.take()
@@ -714,7 +738,7 @@ impl<'a, K: DragKey, Message> DragArea<'a, K, Message> {
             shell,
             viewport,
         );
-        if let Some(f) = &self.on_drag {
+        if notify && let Some(f) = &self.on_drag {
             shell.publish(f(None));
         }
         shell.request_redraw();
@@ -845,7 +869,14 @@ impl<'a, K: DragKey, Message: 'a> Widget<Message, Theme, Renderer> for DragArea<
                         state.press = Some((origin, key, preview, files));
                         return;
                     }
+                    let carries = !files.is_empty();
                     state.drag = Some(Active { source: key.clone(), preview, files, at: p, over: None });
+                    // an area that takes system drops sends a files drag to the
+                    // system at once: the drop comes back through one path
+                    if carries && self.on_drop_files.is_some() && self.hand_over(tree) {
+                        self.finish_with(false, false, tree, layout, renderer, clipboard, shell, viewport);
+                        return;
+                    }
                     if let Some(f) = &self.on_drag {
                         shell.publish(f(Some(key)));
                     }

@@ -27,6 +27,7 @@ mod layout;
 mod lists;
 pub mod overlays;
 pub mod settings;
+pub mod transfer;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum Page {
@@ -40,6 +41,7 @@ pub enum Page {
     Layout,
     Content,
     Drag,
+    Transfer,
     Focus,
     Controls,
     Overlays,
@@ -60,6 +62,7 @@ impl Page {
         Page::Layout,
         Page::Content,
         Page::Drag,
+        Page::Transfer,
         Page::Focus,
         Page::Controls,
         Page::Overlays,
@@ -82,6 +85,7 @@ impl Page {
             Page::Layout => "layout",
             Page::Content => "content",
             Page::Drag => "drag",
+            Page::Transfer => "transfer",
             Page::Focus => "focus",
             Page::Overlays => "overlays",
             Page::Calendar => "calendar",
@@ -109,6 +113,7 @@ static GROUPS: LazyLock<Vec<NavGroup<Page>>> = LazyLock::new(|| {
             NavItem::new(Page::Layout, "Layout", "layout-grid"),
             NavItem::new(Page::Content, "Content", "layout-panel-left"),
             NavItem::new(Page::Drag, "Drag and drop", "move"),
+            NavItem::new(Page::Transfer, "Transfer", "arrow-right-left"),
             NavItem::new(Page::Focus, "Keyboard focus", "keyboard"),
             NavItem::new(Page::Overlays, "Menus and overlays", "layers-2"),
             NavItem::new(Page::Calendar, "Calendar and pickers", "calendar"),
@@ -139,6 +144,7 @@ pub fn view<'a>(g: &'a Gallery, core: &'a Core) -> Element<'a, Message> {
         Page::Layout => layout::view(g, core),
         Page::Content => content::view(g, core),
         Page::Drag => drag::view(g, core),
+        Page::Transfer => transfer::view(g, core),
         Page::Focus => focus::view(g, core),
         Page::Overlays => overlays::view(g, core),
         Page::Calendar => calendar::view(g, core),

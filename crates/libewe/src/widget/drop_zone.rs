@@ -41,7 +41,7 @@ use iced::{Alignment, Length, Padding, Pixels, Point, Rectangle, Size, Subscript
 
 use crate::icon::icon;
 use crate::theme::{self, Container, Progress, Text as TextClass, Theme, Tone};
-use crate::transfer::{Action as DropAction, DropEvent, Response};
+use crate::transfer::DropEvent;
 use crate::widget::button::{ControlSize, button, icon_button};
 use crate::widget::ellipsis::ellipsis;
 use crate::{Element, Renderer, font};
@@ -66,7 +66,8 @@ pub enum FileDropEvent {
 
 /// The window's file drag-and-drop events: winit's on X11, the transfer
 /// worker's on Wayland (where a drop is accepted anywhere in the window, as a
-/// copy).
+/// copy, unless a [`crate::widget::drag_area`] in the window answers per
+/// target).
 pub fn file_drop_events() -> Subscription<FileDropEvent> {
     let winit = iced::event::listen_with(|event, _status, _window| match event {
         iced::Event::Window(window::Event::FileHovered(p)) => Some(FileDropEvent::Hovered(p)),
@@ -82,10 +83,9 @@ fn wayland_drops() -> impl iced::futures::Stream<Item = FileDropEvent> {
     use iced::futures::StreamExt;
     crate::transfer::drop_stream().flat_map(|e| {
         iced::futures::stream::iter(match e {
-            DropEvent::Enter { .. } | DropEvent::Motion { .. } => {
-                crate::transfer::respond(Response::accept(DropAction::Copy));
-                vec![FileDropEvent::Entered]
-            }
+            // the worker accepts everything as a copy until someone answers
+            // otherwise (a drag_area in the same window answers per target)
+            DropEvent::Enter { .. } | DropEvent::Motion { .. } => vec![FileDropEvent::Entered],
             DropEvent::Leave { .. } => vec![FileDropEvent::Left],
             DropEvent::Drop { payload, .. } => {
                 let mut v: Vec<FileDropEvent> = payload.paths.into_iter().map(FileDropEvent::Dropped).collect();

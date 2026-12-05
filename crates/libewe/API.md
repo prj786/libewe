@@ -79,9 +79,15 @@ The content widgets add: `on_activate` (an icon grid tile opened: a double
 click, Enter), `on_reorder` (a reorderable
 list: `(from, to)`, the index the row ends at), `on_drop` / `on_drag` (a drag
 area: a `Dropped { source, target, copy }`; a drag began `Some(key)` or ended
-`None`), `on_retry` (a status page's "Try again"), `on_link` (a Markdown
+`None`), `on_drop_files` (a drag area: files from a system drag — another
+app's, or one of ours after a handover — as `FilesDropped { target:
+Option<key>, paths, text, position, copy }`; with it the area answers the
+compositor per target and hands a files drag to the system at once),
+`on_retry` (a status page's "Try again"), `on_link` (a Markdown
 link: its URL). `on_copy` also names About's "Copy debug info" (it gets the
-text to copy).
+text to copy). A drag source that carries files says so with
+`drag_source(..).files(paths)`; a drag area in a multi-window app says
+`.window(Some(id))`.
 
 Never: a callback hidden in an adjective (`copyable(msg)`, `clearable(msg)`),
 a noun (`back(msg)`), or two closures in one setter.
@@ -108,6 +114,14 @@ a noun (`back(msg)`), or two closures in one setter.
   is a layer too, but a builder (`drag_area(content).on_drop(..)`), and its
   sources and targets are wrappers: `drag_source(content, key)`,
   `drop_target(content, key)`.
+- **Transfers are functions in `ewe::transfer`**, not builders: `drops()` /
+  `events()` (subscriptions: `DropEvent::{Enter, Motion, Leave, Drop}`,
+  `DragOutcome`), `respond(Response)` (synchronous, cheap: the answer to the
+  hovering drag), `start_drag(window, paths, Actions, Option<DragIcon>) ->
+  Task<DragOutcome>`, `copy_files(paths, cut) -> Task<bool>`, `paste_files()
+  -> Task<Option<FilesClip { paths, cut }>>`. The nouns are `Action` (what a
+  drop does: `Copy` | `Move`), `Actions` (what a source allows: `Copy` |
+  `Move` | `CopyOrMove`), `Payload { paths, text }` (what arrived).
 - **Caches are app state with a `Task`**, like `Toasts`: `Images::load(source)`
   returns the `Task` that decodes off the UI thread, `Images::update(loaded)`
   takes its result, `Images::get(&source)` is what `image(..)` shows
