@@ -1,0 +1,145 @@
+use super::*;
+
+#[test]
+fn builtins_fill_every_colour_role() {
+    for (name, t) in [("dark", Tokens::ewe_dark()), ("light", Tokens::ewe_light())] {
+        for role in Colors::NAMES {
+            let c = t.color.get(role).unwrap();
+            assert!(c.a > 0.0, "{name}: {role} stayed transparent — missing from defaults?");
+        }
+        for k in Sizes::NAMES {
+            assert!(t.size.get(k).unwrap() > 0.0, "{name}: size {k} is zero");
+        }
+        for k in TypeStyles::NAMES {
+            let s = t.typography.styles.get(k).unwrap();
+            assert!(s.size > 0.0 && s.line_height >= s.size, "{name}: type style {k}");
+        }
+        assert!(t.motion.dur_base > 0.0);
+        assert!(t.shape.primary > 0.0 && t.shape.full > 1000.0);
+    }
+}
+
+#[test]
+fn builtins_match_the_design_system() {
+    let d = Tokens::ewe_dark();
+    let l = Tokens::ewe_light();
+    assert_eq!(d.mode, Mode::Dark);
+    assert_eq!(l.mode, Mode::Light);
+    assert_eq!(d.scheme.slug, "ewe-dark");
+    assert_eq!(l.scheme.slug, "ewe-light");
+    // guidelines/40-implementation.md, the colour table
+    assert_eq!(d.color.surface_base.to_hex(), "#0b0a08");
+    assert_eq!(l.color.surface_base.to_hex(), "#f4f2ee");
+    assert_eq!(d.color.accent.to_hex(), "#eeb407");
+    assert_eq!(d.color.accent_text.to_hex(), "#f8c23a");
+    assert_eq!(l.color.accent_text.to_hex(), "#805708");
+    assert_eq!(d.size.control_md, 28.0);
+    assert_eq!(d.shape.primary, 8.0);
+    assert_eq!(d.shape.rounded, 10.0);
+    assert_eq!(d.typography.styles.body.size, 13.0);
+    assert_eq!(d.typography.styles.body.line_height, 18.0);
+    assert_eq!(d.typography.sans[0], "Geist");
+    assert_eq!(d.motion.dur_fast, 150.0);
+}
+
+#[test]
+fn text_contrast_holds_on_every_surface() {
+    for t in [Tokens::ewe_dark(), Tokens::ewe_light()] {
+        let c = &t.color;
+        for s in [c.surface_base, c.surface_raised, c.surface_overlay, c.surface_sunken] {
+            assert!(c.text_primary.contrast(s) >= 4.5);
+            assert!(c.text_secondary.contrast(s) >= 4.5);
+        }
+        assert!(c.on_accent.contrast(c.accent) >= 4.5);
+    }
+}
+
+#[test]
+fn alpha_colours_are_qt_argb() {
+    let c = Rgba::parse("#66020202").unwrap();
+    assert!((c.a - 0x66 as f32 / 255.0).abs() < 1e-6);
+    assert!((c.r - 2.0 / 255.0).abs() < 1e-6);
+    assert_eq!(Rgba::parse("#fff").unwrap(), Rgba::from_rgba8(255, 255, 255, 255));
+    assert!(Rgba::parse("eeb407").is_none());
+    assert!(Rgba::parse("#eeb40").is_none());
+    assert!(Rgba::parse("#gggggg").is_none());
+    let scrim = Tokens::ewe_dark().color.scrim;
+    assert!(scrim.a > 0.5 && scrim.a < 0.7);
+}
+
+#[test]
+fn a_partial_file_keeps_the_defaults() {
+    let t = Tokens::from_json(
+        r##"{"version":3,"input":{"variant":"light"},"color":{"accent":"#7aa2f7"},"size":{"control-md":32}}"##,
+    )
+    .unwrap();
+    assert_eq!(t.mode, Mode::Light);
+    assert_eq!(t.color.accent.to_hex(), "#7aa2f7");
+    // the rest is Ewe Light, not Ewe Dark
+    assert_eq!(t.color.surface_base, Tokens::ewe_light().color.surface_base);
+    assert_eq!(t.size.control_md, 32.0);
+    assert_eq!(t.size.control_lg, Tokens::ewe_light().size.control_lg);
+}
+
+#[test]
+fn only_version_3_is_read() {
+    assert!(Tokens::from_json(r#"{"version":2,"color":{}}"#).is_none());
+    assert!(Tokens::from_json(r#"{"version":3}"#).is_none());
+    assert!(Tokens::from_json("nope").is_none());
+    assert!(Tokens::read(Path::new("/nonexistent/theme-tokens.json")).is_none());
+}
+
+#[test]
+fn null_shadow_means_none() {
+    let t = Tokens::from_json(r#"{"version":3,"color":{},"shadow":{"shadow-sm":null}}"#).unwrap();
+    assert!(t.shadow.sm.is_none());
+    assert!(t.shadow.float.is_some());
+}
+
+#[test]
+fn motion_honours_speed_and_reduce_motion() {
+    let mut m = Tokens::ewe_dark().motion;
+    assert_eq!(m.base(), Duration::from_millis(200));
+    m.speed = 2.0;
+    assert_eq!(m.base(), Duration::from_millis(100));
+    m.reduce_motion = true;
+    assert_eq!(m.slow(), Duration::ZERO);
+    assert_eq!(Easing::OutCubic.apply(0.0), 0.0);
+    assert_eq!(Easing::OutCubic.apply(1.0), 1.0);
+    assert!(Easing::InOutCubic.apply(0.5) - 0.5 < 1e-6);
+    // no overshoot anywhere
+    for i in 0..=100 {
+        let t = i as f32 / 100.0;
+        for e in [Easing::Linear, Easing::OutCubic, Easing::InOutCubic] {
+            let y = e.apply(t);
+            assert!((0.0..=1.0).contains(&y));
+        }
+    }
+}
+
+#[test]
+fn the_live_file_parses_when_present() {
+    // On an ewe machine this is the person's real scheme; elsewhere it is skipped.
+    if let Some(t) = Tokens::read(&tokens_path()) {
+        assert!(t.color.text_primary.a > 0.0);
+    }
+}
+
+#[test]
+fn watch_sees_an_atomic_rename() {
+    use std::sync::{Arc, Mutex};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join(FILE_NAME);
+    std::fs::write(&path, include_str!("../defaults/ewe-dark.json")).unwrap();
+    let seen: Arc<Mutex<Vec<Mode>>> = Arc::default();
+    let s = seen.clone();
+    let _w = watch(path.clone(), move |t| s.lock().unwrap().push(t.map(|t| t.mode).unwrap_or_default())).unwrap();
+    std::thread::sleep(Duration::from_millis(100));
+    let tmp = dir.path().join("theme-tokens.json.tmp");
+    std::fs::write(&tmp, include_str!("../defaults/ewe-light.json")).unwrap();
+    std::fs::rename(&tmp, &path).unwrap();
+    // one coalesced callback, then quiet (our own read must not trigger another)
+    std::thread::sleep(SETTLE * 4);
+    let got = seen.lock().unwrap().clone();
+    assert_eq!(got, vec![Mode::Light], "got {got:?}");
+}

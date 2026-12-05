@@ -1,0 +1,16 @@
+[package]
+name = "ewe-tokens"
+description = "The ewe design tokens (v3): typed, read from theme-tokens.json and watched. No UI toolkit."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+notify = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }

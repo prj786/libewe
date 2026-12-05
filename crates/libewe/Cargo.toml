@@ -1,0 +1,17 @@
+[package]
+name = "libewe"
+description = "The ewe toolkit: iced with ewe's design system, app shell and desktop integration"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lib]
+name = "ewe"
+
+[dependencies]
+ewe-tokens = { workspace = true }
+iced = { workspace = true, features = ["wgpu", "tiny-skia", "wayland", "x11", "crisp", "thread-pool", "tokio", "advanced", "svg", "image", "canvas", "lazy", "markdown", "qr_code"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
