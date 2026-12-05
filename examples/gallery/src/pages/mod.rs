@@ -12,10 +12,12 @@ use ewe::widget::{NavGroup, NavItem};
 use crate::{Gallery, Message};
 
 mod buttons;
+mod calendar;
 pub mod focus;
 mod foundations;
 mod inputs;
 mod lists;
+pub mod overlays;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum Page {
@@ -25,10 +27,20 @@ pub enum Page {
     Inputs,
     Lists,
     Focus,
+    Overlays,
+    Calendar,
 }
 
 impl Page {
-    pub const ALL: &'static [Page] = &[Page::Foundations, Page::Buttons, Page::Inputs, Page::Lists, Page::Focus];
+    pub const ALL: &'static [Page] = &[
+        Page::Foundations,
+        Page::Buttons,
+        Page::Inputs,
+        Page::Lists,
+        Page::Focus,
+        Page::Overlays,
+        Page::Calendar,
+    ];
 
     /// The page's name in screenshots and `--page=`.
     pub fn slug(self) -> &'static str {
@@ -38,6 +50,8 @@ impl Page {
             Page::Inputs => "inputs",
             Page::Lists => "lists",
             Page::Focus => "focus",
+            Page::Overlays => "overlays",
+            Page::Calendar => "calendar",
         }
     }
 
@@ -54,6 +68,8 @@ static GROUPS: LazyLock<Vec<NavGroup<Page>>> = LazyLock::new(|| {
             NavItem::new(Page::Inputs, "Inputs", "text-cursor-input"),
             NavItem::new(Page::Lists, "Lists and settings", "list").badge("3"),
             NavItem::new(Page::Focus, "Keyboard focus", "keyboard"),
+            NavItem::new(Page::Overlays, "Menus and overlays", "layers-2"),
+            NavItem::new(Page::Calendar, "Calendar and pickers", "calendar"),
         ])
         .heading("Components"),
     ]
@@ -70,5 +86,7 @@ pub fn view<'a>(g: &'a Gallery, core: &'a Core) -> Element<'a, Message> {
         Page::Inputs => inputs::view(g, core),
         Page::Lists => lists::view(g, core),
         Page::Focus => focus::view(g, core),
+        Page::Overlays => overlays::view(g, core),
+        Page::Calendar => calendar::view(g, core),
     }
 }

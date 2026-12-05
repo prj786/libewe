@@ -206,7 +206,9 @@ impl<'a, Message: Clone + 'a> Dialog<'a, Message> {
         if self.danger { None } else { self.primary.as_ref().and_then(|(_, m)| m.clone()) }
     }
 
-    fn card(self) -> Element<'a, Message> {
+    /// The card; `modal` gives the default button focus as it opens (a
+    /// preview doesn't).
+    fn card(self, modal: bool) -> Element<'a, Message> {
         let t = theme::tokens();
         let s = &t.size;
         let tone = if self.danger { Tone::Danger } else { Tone::Accent };
@@ -246,10 +248,10 @@ impl<'a, Message: Clone + 'a> Dialog<'a, Message> {
         // focus: the first field when there is a body, else the primary
         // button — Cancel in a destructive dialog
         if let Some((label, m)) = self.secondary {
-            foot = foot.push(button(label).ghost().on_press(m).autofocus(!has_body && self.danger));
+            foot = foot.push(button(label).ghost().on_press(m).autofocus(modal && !has_body && self.danger));
         }
         if let Some((label, m)) = self.primary {
-            let b = button(label).on_press_maybe(m).autofocus(!has_body && !self.danger);
+            let b = button(label).on_press_maybe(m).autofocus(modal && !has_body && !self.danger);
             foot = foot.push(if self.danger { b.danger() } else { b.primary() });
         }
         col = col.push(foot);
@@ -259,7 +261,7 @@ impl<'a, Message: Clone + 'a> Dialog<'a, Message> {
 
 impl<'a, Message: Clone + 'a> From<Dialog<'a, Message>> for Element<'a, Message> {
     fn from(d: Dialog<'a, Message>) -> Self {
-        d.card()
+        d.card(false)
     }
 }
 
@@ -274,7 +276,7 @@ pub fn modal<'a, Message: Clone + 'a>(
         Some(d) => {
             let (esc, enter) = (d.escape(), d.enter());
             let focus_in = (!d.body.is_empty()).then(|| d.body_id.clone());
-            let scrim = container(focus::scope(d.card()))
+            let scrim = container(focus::scope(d.card(true)))
                 .center(Length::Fill)
                 .padding(t.size.space_lg)
                 .class(Container::Scrim);

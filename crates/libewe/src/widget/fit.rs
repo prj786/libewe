@@ -123,7 +123,9 @@ impl<Message> Widget<Message, Theme, Renderer> for FitColumn<'_, Message> {
             .zip(&mut tree.children)
             .map(|(child, t)| child.as_widget_mut().layout(t, renderer, &measure).size().width)
             .fold(0.0_f32, f32::max);
-        let width = (widest + pad.x()).max(self.min_width).max(limits.min().width).min(max_w);
+        // whole pixels: the widest child gets exactly its own width back, and a
+        // rounding hair less would make an ellipsis label truncate
+        let width = (widest + pad.x()).ceil().max(self.min_width).max(limits.min().width).min(max_w);
         let inner = (width - pad.x()).max(0.0);
 
         // 2. lay every child out at that width

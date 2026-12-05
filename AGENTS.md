@@ -61,9 +61,13 @@ ICED_TEST_BACKEND=tiny-skia cargo run -q -p libewe-gallery --bin ewe-shot -- --o
 ```
 
 Then **look at the PNGs** (`target/shots/<page>-{dark,light}-tiny-skia.png`)
-and compare with `view/<Name>.html` and the card. Overlays (tooltips, menus,
-popovers) need a pointer and do not appear in static shots — test their
-layout logic with `iced_test::Simulator` (`click`, `point_at`) instead.
+and compare with `view/<Name>.html` and the card. Overlays (menus, popovers,
+dialogs, sheets, toasts) open with steps before the shot: `ewe-shot --tag menu
+--click Options --key ArrowDown overlays` (`--click TEXT`, `--key NAME`,
+`--point X,Y`; buttons further down a long page need a tall `--height`).
+Shots render with Reduce motion, so nothing is caught mid-fade. Tooltips need
+a hover delay and don't show — test behaviour with `iced_test::Simulator`
+(`crates/libewe/tests/overlays.rs`).
 
 ## iced 0.14 facts that bite
 

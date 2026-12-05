@@ -8,17 +8,25 @@
 //! switches, fields and sliders without touching this file.
 
 use std::collections::HashMap;
+use std::path::PathBuf;
 
 use ewe::app::{App, Core};
 use ewe::iced::Task;
 use ewe::prelude::*;
-use ewe::widget::{ControlSize, app_shell, button, column, nav_order, nav_shortcuts, row, side_nav};
+use ewe::widget::calendar::{Date, Time};
+use ewe::widget::{
+    ControlSize, FileDrop, FileDropEvent, ToastEvent, Toasts, app_shell, button, column, file_drop_events, modal,
+    nav_order, nav_shortcuts, row, side_nav, toaster, with_sheet,
+};
 
 pub mod pages;
 #[cfg(test)]
 mod tests;
 
 pub use pages::Page;
+
+/// The gallery's "today": the design system's views are dated 17 September 2026.
+pub const TODAY: Date = ewe::widget::calendar::date(2026, 9, 17);
 
 /// Which tokens the gallery shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -39,6 +47,12 @@ pub enum Message {
     Slide(&'static str, f32),
     Press(&'static str),
     Scheme(Scheme),
+    /// Show one of the demo toasts (`pages::overlays::push_toast`).
+    PushToast(&'static str),
+    Toast(ToastEvent),
+    Date(&'static str, Date),
+    Time(&'static str, Time),
+    Drop(FileDropEvent),
 }
 
 #[derive(Default)]
@@ -50,6 +64,11 @@ pub struct Gallery {
     pub slides: HashMap<&'static str, f32>,
     pub last_press: Option<&'static str>,
     pub scheme: Scheme,
+    pub toasts: Toasts<Message>,
+    pub dates: HashMap<&'static str, Date>,
+    pub times: HashMap<&'static str, Time>,
+    pub drop: FileDrop,
+    pub dropped: Vec<PathBuf>,
 }
 
 impl Gallery {
@@ -65,6 +84,12 @@ impl Gallery {
     pub fn slide(&self, key: &str, default: f32) -> f32 {
         self.slides.get(key).copied().unwrap_or(default)
     }
+    pub fn date(&self, key: &str) -> Option<Date> {
+        self.dates.get(key).copied()
+    }
+    pub fn time(&self, key: &str) -> Time {
+        self.times.get(key).copied().unwrap_or(Time::midnight())
+    }
 
     /// A gallery with the demo state the screenshots show (switches on, a value
     /// typed, a slider part-way).
@@ -76,6 +101,10 @@ impl Gallery {
         g.texts.insert("name", "ewe-laptop".into());
         g.picks.insert("select", "Comfortable".into());
         g.slides.insert("volume", 64.0);
+        g.dates.insert("start", TODAY);
+        g.times.insert("from", ewe::widget::calendar::time(20, 0));
+        g.times.insert("to", ewe::widget::calendar::time(7, 0));
+        g.times.insert("alarm", ewe::widget::calendar::time(7, 30));
         g
     }
 
@@ -105,6 +134,24 @@ impl Gallery {
                 };
                 ewe::theme::set(tokens);
             }
+            Message::PushToast(k) => pages::overlays::push_toast(self, k),
+            Message::Toast(e) => {
+                // an action hands its message back: run it like any other
+                if let Some(m) = self.toasts.update(e) {
+                    self.update(m);
+                }
+            }
+            Message::Date(k, d) => {
+                self.dates.insert(k, d);
+            }
+            Message::Time(k, v) => {
+                self.times.insert(k, v);
+            }
+            Message::Drop(e) => {
+                if let Some(path) = self.drop.update(e) {
+                    self.dropped.push(path);
+                }
+            }
         }
     }
 
@@ -125,14 +172,19 @@ impl Gallery {
             .spacing(t.size.space_xxs)
             .into()
         };
-        app_shell(
+        let shell = app_shell(
             side_nav(pages::groups(), self.page, Message::Nav)
                 .brand("ewe Gallery")
                 .version(format!("libewe {}", ewe::app::TOOLKIT_VERSION))
                 .footer(switcher)
                 .compact(core.compact()),
             pages::view(self, core),
-        )
+        );
+        // window-level layers: a sheet at the edge, toasts at the bottom, a
+        // modal dialog over everything
+        let shell = with_sheet(shell, pages::overlays::sheet_for(self));
+        let shell = toaster(shell, &self.toasts, Message::Toast);
+        modal(shell, pages::overlays::dialog_for(self))
     }
 }
 
@@ -158,7 +210,11 @@ impl App for Gallery {
 
     /// Ctrl+1 … Ctrl+9 jump to the pages, in rail order.
     fn subscription(&self) -> Subscription<Message> {
-        nav_shortcuts(nav_order(pages::groups()), Message::Nav)
+        Subscription::batch([
+            nav_shortcuts(nav_order(pages::groups()), Message::Nav),
+            self.toasts.subscription().map(Message::Toast),
+            file_drop_events().map(Message::Drop),
+        ])
     }
 
     fn activate(&mut self, _core: &Core, args: ewe::app::Args) -> Task<Message> {

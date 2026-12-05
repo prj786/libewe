@@ -123,6 +123,17 @@ impl DateText {
     }
 }
 
+/// A date, in a `const` context too (`date(2026, 9, 17)`). Panics on an
+/// impossible date, like `jiff::civil::date`.
+pub const fn date(year: i16, month: i8, day: i8) -> Date {
+    jiff::civil::date(year, month, day)
+}
+
+/// A time of day, hours and minutes (`time(20, 0)`).
+pub const fn time(hour: i8, minute: i8) -> Time {
+    jiff::civil::time(hour, minute, 0, 0)
+}
+
 /// Today in the system's time zone.
 pub fn today() -> Date {
     jiff::ZonedDateTime::now().date()
