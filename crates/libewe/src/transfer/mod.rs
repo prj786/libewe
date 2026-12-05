@@ -538,6 +538,9 @@ pub fn start_drag(
 pub fn begin_drag(paths: Vec<PathBuf>, actions: Actions, icon: Option<DragIcon>) -> bool {
     mark_in_use();
     let seq = ask_handover();
+    if PRETEND_WORKER.load(Ordering::Relaxed) && !paths.is_empty() {
+        return true;
+    }
     match worker() {
         Some(w) if !paths.is_empty() => {
             w.send(wayland::Command::StartDrag { seq, window: None, paths, actions, icon, reply: None });
@@ -622,6 +625,23 @@ pub fn simulate_drop(window: window::Id, position: Point, payload: Payload, acti
 #[doc(hidden)]
 pub fn simulate_leave() {
     clear_hover();
+}
+
+/// Testing hook: pretend the worker reported this about the last drag out.
+#[doc(hidden)]
+pub fn simulate_handover(h: Handover) {
+    let last = HANDOVER.lock().map(|s| s.0).unwrap_or(0);
+    set_handover(last, h);
+}
+
+/// Testing hook: [`begin_drag`] pretends a worker took the request (and
+/// leaves it [`Handover::Pending`]) while this is on, so a widget's handover
+/// can be driven without a compositor.
+static PRETEND_WORKER: AtomicBool = AtomicBool::new(false);
+
+#[doc(hidden)]
+pub fn simulate_worker(present: bool) {
+    PRETEND_WORKER.store(present, Ordering::Relaxed);
 }
 
 #[cfg(test)]

@@ -6,6 +6,9 @@
 //! transfer-peer sink   [--size W H] [--prefer copy|move] [--once]   # a window that takes drops
 //! transfer-peer source [--size W H] [--actions copy,move,ask] PATH…  # a window that drags PATH… on press
 //! transfer-peer pointer --extent W H move X Y | press | release | click X Y | drag X0 Y0 X1 Y1 [--steps N] [--hold MS]
+//!                       [--button left|right]                       # which button press/release use
+//!                       [--chord]   # drag: right down, left down, right up — a start_drag the compositor refuses
+//!                       | flick X0 Y0 X1 Y1              # press; then the move and the release in one frame
 //! transfer-peer keyboard                                             # a virtual keyboard, kept alive
 //! ```
 //!
@@ -65,6 +68,7 @@ use wayland_protocols_wlr::virtual_pointer::v1::client::zwlr_virtual_pointer_man
 use wayland_protocols_wlr::virtual_pointer::v1::client::zwlr_virtual_pointer_v1::ZwlrVirtualPointerV1;
 
 const BTN_LEFT: u32 = 0x110;
+const BTN_RIGHT: u32 = 0x111;
 
 fn say(v: serde_json::Value) {
     println!("{v}");
@@ -193,6 +197,8 @@ fn pointer(args: &[String]) {
     let mut extent = (1280u32, 720u32);
     let mut steps = 20u32;
     let mut hold = 60u64;
+    let mut button = BTN_LEFT;
+    let mut chord = false;
     let mut rest: Vec<String> = Vec::new();
     let mut i = 0;
     while i < args.len() {
@@ -203,6 +209,14 @@ fn pointer(args: &[String]) {
             }
             "--steps" => {
                 steps = args[i + 1].parse().unwrap_or(20);
+                i += 2;
+            }
+            "--chord" => {
+                chord = true;
+                i += 1;
+            }
+            "--button" => {
+                button = if args[i + 1] == "right" { BTN_RIGHT } else { BTN_LEFT };
                 i += 2;
             }
             "--hold" => {
@@ -243,13 +257,13 @@ fn pointer(args: &[String]) {
             say(serde_json::json!({"ok": true, "moved": [num(&rest[1]), num(&rest[2])]}));
         }
         Some("press") => {
-            vp.button(now(start), BTN_LEFT, ButtonState::Pressed);
+            vp.button(now(start), button, ButtonState::Pressed);
             vp.frame();
             flush(&mut queue, &mut state);
             say(serde_json::json!({"ok": true, "pressed": true}));
         }
         Some("release") => {
-            vp.button(now(start), BTN_LEFT, ButtonState::Released);
+            vp.button(now(start), button, ButtonState::Released);
             vp.frame();
             flush(&mut queue, &mut state);
             say(serde_json::json!({"ok": true, "released": true}));
@@ -269,7 +283,10 @@ fn pointer(args: &[String]) {
             std::thread::sleep(Duration::from_millis(hold));
             say(serde_json::json!({"ok": true, "clicked": [x, y]}));
         }
-        Some("drag") if rest.len() >= 5 => {
+        Some("flick") if rest.len() >= 5 => {
+            // the press on its own (an app sees it where it happened), then
+            // one move and the release in a single frame: the button is up
+            // before the app under test can ask for a drag
             let (x0, y0, x1, y1) = (num(&rest[1]), num(&rest[2]), num(&rest[3]), num(&rest[4]));
             mv(&vp, x0, y0, start);
             flush(&mut queue, &mut state);
@@ -277,6 +294,34 @@ fn pointer(args: &[String]) {
             vp.button(now(start), BTN_LEFT, ButtonState::Pressed);
             vp.frame();
             flush(&mut queue, &mut state);
+            std::thread::sleep(Duration::from_millis(40));
+            vp.motion_absolute(now(start), x1.max(0.0) as u32, y1.max(0.0) as u32, extent.0, extent.1);
+            vp.button(now(start), BTN_LEFT, ButtonState::Released);
+            vp.frame();
+            flush(&mut queue, &mut state);
+            say(serde_json::json!({"ok": true, "flicked": [x0, y0, x1, y1]}));
+        }
+        Some("drag") if rest.len() >= 5 => {
+            let (x0, y0, x1, y1) = (num(&rest[1]), num(&rest[2]), num(&rest[3]), num(&rest[4]));
+            mv(&vp, x0, y0, start);
+            flush(&mut queue, &mut state);
+            std::thread::sleep(Duration::from_millis(hold));
+            if chord {
+                // the right button first: the implicit grab (and its serial)
+                // is the right press's, so a start_drag with the left press's
+                // serial is refused while the left button stays down
+                vp.button(now(start), BTN_RIGHT, ButtonState::Pressed);
+                vp.frame();
+                flush(&mut queue, &mut state);
+            }
+            vp.button(now(start), BTN_LEFT, ButtonState::Pressed);
+            vp.frame();
+            flush(&mut queue, &mut state);
+            if chord {
+                vp.button(now(start), BTN_RIGHT, ButtonState::Released);
+                vp.frame();
+                flush(&mut queue, &mut state);
+            }
             std::thread::sleep(Duration::from_millis(hold));
             for s in 1..=steps {
                 let t = s as f64 / steps as f64;
@@ -290,9 +335,10 @@ fn pointer(args: &[String]) {
             flush(&mut queue, &mut state);
             say(serde_json::json!({"ok": true, "dragged": [x0, y0, x1, y1], "steps": steps}));
         }
-        _ => say(
-            serde_json::json!({"ok": false, "error": "pointer move X Y | press | release | click X Y | drag X0 Y0 X1 Y1"}),
-        ),
+        _ => say(serde_json::json!({
+            "ok": false,
+            "error": "pointer move X Y | press | release | click X Y | drag X0 Y0 X1 Y1 | flick X0 Y0 X1 Y1",
+        })),
     }
     vp.destroy();
     flush(&mut queue, &mut state);

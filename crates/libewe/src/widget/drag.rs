@@ -44,7 +44,11 @@
 //! area's targets (a window floating over ours would otherwise swallow it:
 //! the pointer never leaves our bounds). An area without `on_drop_files`
 //! keeps the drag in-app and hands over only when the pointer leaves the
-//! window while the button is held. The other way round, a system drag
+//! window while the button is held. Either way the in-app drag stays alive
+//! until the compositor confirms it took the drag
+//! ([`crate::transfer::Handover::Started`]); when it could not start (no
+//! Wayland, the button already up) the drag goes on in-app, so a drag never
+//! vanishes under the pointer. The other way round, a system drag
 //! hovering the window — from Nautilus, a browser, another ewe window — lights
 //! the [`drop_target`] under it exactly like an in-app drag, and the drop
 //! reaches [`DragArea::on_drop_files`] with the target's key, the paths and
@@ -68,7 +72,7 @@ use iced::{Alignment, Event, Length, Padding, Point, Rectangle, Size, Vector, mo
 
 use crate::icon::icon;
 use crate::theme::{self, Container, Text as TextClass, Theme};
-use crate::transfer::{self, Action, Actions, Response};
+use crate::transfer::{self, Action, Actions, DragOutcome, Handover, Response};
 use crate::typography::Type;
 use crate::widget::badge::badge_count;
 use crate::widget::ellipsis::ellipsis;
@@ -577,6 +581,17 @@ impl<'a, K: DragKey, Message> DragArea<'a, K, Message> {
     }
 }
 
+/// Whether a files drag has been handed to the system.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Handing {
+    /// Not asked (yet).
+    No,
+    /// Asked; the in-app drag goes on until the compositor confirms.
+    Pending,
+    /// The system could not take it: the drag stays in-app for good.
+    Refused,
+}
+
 struct Active<K> {
     source: K,
     preview: Preview,
@@ -584,6 +599,9 @@ struct Active<K> {
     at: Point,
     /// The target under the pointer and whether it accepts.
     over: Option<(K, bool)>,
+    /// `on_drag(Some(..))` was sent (so `on_drag(None)` must follow).
+    announced: bool,
+    handing: Handing,
 }
 
 /// A system drag hovering the area, as last seen.
@@ -693,15 +711,58 @@ impl<'a, K: DragKey, Message> DragArea<'a, K, Message> {
         }
     }
 
-    /// The in-app drag left the window carrying files: hand it to the system
-    /// with the chip as its icon. True when the system took it.
-    fn hand_over(&mut self, tree: &mut Tree) -> bool {
-        let state = tree.state.downcast_ref::<AreaState<K>>();
-        let Some(d) = &state.drag else { return false };
+    /// Ask the system to take the in-app drag, with the chip as its icon. The
+    /// in-app drag goes on meanwhile: [`Self::settle_handover`] ends it when
+    /// the compositor confirms, or keeps it when the system could not start.
+    fn hand_over(&mut self, tree: &mut Tree) {
+        let state = tree.state.downcast_mut::<AreaState<K>>();
+        let Some(d) = state.drag.as_mut() else { return };
+        if d.handing != Handing::No {
+            return;
+        }
         let scale = transfer::likely_scale(self.window).ceil() as u32;
         let off = theme::tokens().size.space_s;
         let icon = transfer::icon::render(chip::<()>(&d.preview), scale, (-off, -off));
-        transfer::begin_drag(d.files.clone(), Actions::CopyOrMove, icon)
+        d.handing = if transfer::begin_drag(d.files.clone(), Actions::CopyOrMove, icon) {
+            Handing::Pending
+        } else {
+            Handing::Refused
+        };
+    }
+
+    /// What the worker says about a pending handover, on each redraw: the
+    /// system took the drag (end ours, quietly — the drop comes back through
+    /// `on_drop_files` or lands elsewhere), or it could not start (ours goes
+    /// on; it is announced now if it was not).
+    #[allow(clippy::too_many_arguments)]
+    fn settle_handover(
+        &mut self,
+        tree: &mut Tree,
+        layout: Layout<'_>,
+        renderer: &Renderer,
+        clipboard: &mut dyn Clipboard,
+        shell: &mut Shell<'_, Message>,
+        viewport: &Rectangle,
+    ) {
+        let state = tree.state.downcast_mut::<AreaState<K>>();
+        let Some(d) = state.drag.as_mut().filter(|d| d.handing == Handing::Pending) else { return };
+        match transfer::handover() {
+            Some(Handover::Pending) => {}
+            Some(Handover::Started) | Some(Handover::Ended(DragOutcome::Finished(_) | DragOutcome::Cancelled)) => {
+                let announced = d.announced;
+                self.finish_with(false, announced, tree, layout, renderer, clipboard, shell, viewport);
+            }
+            Some(Handover::Ended(DragOutcome::Unavailable)) | None => {
+                d.handing = Handing::Refused;
+                let (announced, key, at) = (d.announced, d.source.clone(), d.at);
+                d.announced = true;
+                if !announced && let Some(f) = &self.on_drag {
+                    shell.publish(f(Some(key)));
+                }
+                self.hover(tree, layout, renderer, at);
+                shell.request_redraw();
+            }
+        }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -715,12 +776,14 @@ impl<'a, K: DragKey, Message> DragArea<'a, K, Message> {
         shell: &mut Shell<'_, Message>,
         viewport: &Rectangle,
     ) {
-        self.finish_with(drop, true, tree, layout, renderer, clipboard, shell, viewport);
+        // `on_drag(None)` only after an `on_drag(Some(..))`
+        let announced = tree.state.downcast_ref::<AreaState<K>>().drag.as_ref().is_some_and(|d| d.announced);
+        self.finish_with(drop, announced, tree, layout, renderer, clipboard, shell, viewport);
     }
 
     /// End the in-app drag: a drop on the target under the pointer when
-    /// `drop`, `on_drag(None)` when `notify` (not after a handover that never
-    /// announced itself).
+    /// `drop`, `on_drag(None)` when `notify` (not after a drag that never
+    /// announced itself: one handed to the system as it began).
     #[allow(clippy::too_many_arguments)]
     fn finish_with(
         &mut self,
@@ -810,10 +873,11 @@ impl<'a, K: DragKey, Message: 'a> Widget<Message, Theme, Renderer> for DragArea<
                 self.system_sync(tree, layout, renderer, shell);
             }
         }
-        if self.on_drop_files.is_some()
-            && let Event::Window(window::Event::RedrawRequested(_)) = event
-        {
-            self.system_sync(tree, layout, renderer, shell);
+        if let Event::Window(window::Event::RedrawRequested(_)) = event {
+            if self.on_drop_files.is_some() {
+                self.system_sync(tree, layout, renderer, shell);
+            }
+            self.settle_handover(tree, layout, renderer, clipboard, shell, viewport);
         }
         if tree.state.downcast_ref::<AreaState<K>>().drag.is_some() {
             match event {
@@ -826,9 +890,9 @@ impl<'a, K: DragKey, Message: 'a> Widget<Message, Theme, Renderer> for DragArea<
                             .drag
                             .as_ref()
                             .is_some_and(|d| !d.files.is_empty());
-                        if left_window(layout.bounds(), p, carries) && self.hand_over(tree) {
-                            self.finish(false, tree, layout, renderer, clipboard, shell, viewport);
-                            return;
+                        if left_window(layout.bounds(), p, carries) {
+                            // the system takes it from here (once it confirms)
+                            self.hand_over(tree);
                         }
                     }
                     shell.request_redraw();
@@ -889,12 +953,29 @@ impl<'a, K: DragKey, Message: 'a> Widget<Message, Theme, Renderer> for DragArea<
                         return;
                     }
                     let carries = !files.is_empty();
-                    state.drag = Some(Active { source: key.clone(), preview, files, at: p, over: None });
+                    state.drag = Some(Active {
+                        source: key.clone(),
+                        preview,
+                        files,
+                        at: p,
+                        over: None,
+                        announced: false,
+                        handing: Handing::No,
+                    });
                     // an area that takes system drops sends a files drag to the
-                    // system at once: the drop comes back through one path
-                    if carries && self.on_drop_files.is_some() && self.hand_over(tree) {
-                        self.finish_with(false, false, tree, layout, renderer, clipboard, shell, viewport);
+                    // system at once: the drop comes back through one path. The
+                    // in-app drag goes on until the compositor confirms (a
+                    // redraw settles it), and stays if the system cannot take it
+                    if carries && self.on_drop_files.is_some() {
+                        self.hand_over(tree);
+                    }
+                    let state = tree.state.downcast_mut::<AreaState<K>>();
+                    if state.drag.as_ref().is_some_and(|d| d.handing == Handing::Pending) {
+                        shell.request_redraw();
                         return;
+                    }
+                    if let Some(d) = state.drag.as_mut() {
+                        d.announced = true;
                     }
                     if let Some(f) = &self.on_drag {
                         shell.publish(f(Some(key)));

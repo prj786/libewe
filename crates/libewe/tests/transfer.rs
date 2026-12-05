@@ -136,3 +136,140 @@ fn an_area_without_on_drop_files_ignores_system_drags() {
     let _ = transfer::take_drop(None);
     transfer::simulate_leave();
 }
+
+// ---------------------------------------------------------------------------
+// Handing a files drag to the system
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, PartialEq)]
+enum DragMsg {
+    Drag(Option<&'static str>),
+    Drop(ewe::widget::Dropped<&'static str>),
+    Files(FilesDropped<&'static str>),
+}
+
+/// A row carrying a file and a folder, in an area that takes system drops:
+/// a drag out is handed to the system the moment it begins.
+fn files_view(id: window::Id) -> Element<'static, DragMsg> {
+    use ewe::widget::drag_source;
+    let rows = column![
+        drag_source(list_row("report.pdf"), "report").preview("file-text", "report.pdf").files([PathBuf::from("/r")]),
+        container(list_row("Projects")).padding(40.0),
+        drop_target(list_row("Archive"), "Archive"),
+    ]
+    .spacing(0.0);
+    drag_area(container(rows).padding(0.0).width(400).height(400))
+        .window(Some(id))
+        .on_drag(DragMsg::Drag)
+        .on_drop(DragMsg::Drop)
+        .on_drop_files(DragMsg::Files)
+        .into()
+}
+
+fn drag_sim<'a>(el: impl Into<Element<'a, DragMsg>>) -> Simulator<'a, DragMsg, Theme, Renderer> {
+    static INIT: Once = Once::new();
+    INIT.call_once(|| {
+        ewe::theme::set(ewe::tokens::Tokens::ewe_dark().clone());
+    });
+    let settings = Settings {
+        fonts: ewe::font::FILES.iter().map(|f| Cow::Borrowed(*f)).collect(),
+        default_font: ewe::font::SANS,
+        ..Settings::default()
+    };
+    Simulator::with_settings(settings, el)
+}
+
+fn redraw_d(sim: &mut Simulator<'_, DragMsg, Theme, Renderer>) {
+    let _ = sim.simulate([Event::Window(window::Event::RedrawRequested(Instant::now()))]);
+}
+
+fn middle(sim: &mut Simulator<'_, DragMsg, Theme, Renderer>, text: &str) -> Point {
+    let b = sim.find(text).expect("the row").bounds();
+    Point::new(b.center_x(), b.center_y())
+}
+
+/// Press the file row and move far enough for a drag.
+fn begin(sim: &mut Simulator<'_, DragMsg, Theme, Renderer>) -> Point {
+    use ewe::iced::mouse;
+    let file = middle(sim, "report.pdf");
+    let away = Point::new(file.x, file.y + 60.0);
+    sim.point_at(file);
+    let _ = sim.simulate([Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))]);
+    sim.point_at(away);
+    let _ = sim.simulate([Event::Mouse(mouse::Event::CursorMoved { position: away })]);
+    away
+}
+
+#[test]
+fn a_handover_the_system_refuses_leaves_the_drag_in_app() {
+    use ewe::iced::mouse;
+    let _guard = LOCK.lock().unwrap();
+    transfer::simulate_worker(true);
+    let id = window::Id::unique();
+    let mut sim = drag_sim(files_view(id));
+    begin(&mut sim);
+    assert_eq!(transfer::handover(), Some(transfer::Handover::Pending), "asked for");
+    // while the compositor has not answered the drag is announced to no one
+    redraw_d(&mut sim);
+    // it could not start (the button was already up, say): the drag goes on
+    // in-app and is announced now
+    transfer::simulate_handover(transfer::Handover::Ended(transfer::DragOutcome::Unavailable));
+    redraw_d(&mut sim);
+    let archive = middle(&mut sim, "Archive");
+    sim.point_at(archive);
+    let _ = sim.simulate([Event::Mouse(mouse::Event::CursorMoved { position: archive })]);
+    let _ = sim.simulate([Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left))]);
+    transfer::simulate_worker(false);
+    let messages: Vec<DragMsg> = sim.into_messages().collect();
+    assert_eq!(
+        messages,
+        vec![
+            DragMsg::Drag(Some("report")),
+            DragMsg::Drop(ewe::widget::Dropped { source: "report", target: "Archive", copy: false }),
+            DragMsg::Drag(None),
+        ]
+    );
+}
+
+#[test]
+fn a_handover_the_system_took_ends_the_in_app_drag_quietly() {
+    use ewe::iced::mouse;
+    let _guard = LOCK.lock().unwrap();
+    transfer::simulate_worker(true);
+    let id = window::Id::unique();
+    let mut sim = drag_sim(files_view(id));
+    begin(&mut sim);
+    redraw_d(&mut sim);
+    transfer::simulate_handover(transfer::Handover::Started);
+    redraw_d(&mut sim);
+    // the pointer is the system's now; a late release here is nobody's drop
+    let archive = middle(&mut sim, "Archive");
+    sim.point_at(archive);
+    let _ = sim.simulate([Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left))]);
+    transfer::simulate_worker(false);
+    let messages: Vec<DragMsg> = sim.into_messages().collect();
+    assert!(messages.is_empty(), "never announced, never dropped in-app: {messages:?}");
+}
+
+#[test]
+fn a_release_while_the_handover_is_pending_is_an_in_app_drop() {
+    use ewe::iced::mouse;
+    let _guard = LOCK.lock().unwrap();
+    transfer::simulate_worker(true);
+    let id = window::Id::unique();
+    let mut sim = drag_sim(files_view(id));
+    begin(&mut sim);
+    // the compositor has not taken the pointer (it still reaches us): the
+    // drop is ours
+    let archive = middle(&mut sim, "Archive");
+    sim.point_at(archive);
+    let _ = sim.simulate([Event::Mouse(mouse::Event::CursorMoved { position: archive })]);
+    let _ = sim.simulate([Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left))]);
+    transfer::simulate_worker(false);
+    let messages: Vec<DragMsg> = sim.into_messages().collect();
+    assert_eq!(
+        messages,
+        vec![DragMsg::Drop(ewe::widget::Dropped { source: "report", target: "Archive", copy: false })],
+        "no on_drag pair: the drag was never announced"
+    );
+}

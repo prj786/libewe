@@ -176,6 +176,7 @@ fn area<'a>(g: &'a Gallery, core: &'a Core) -> Element<'a, Message> {
     .window(core.window)
     .on_drop_files(|d| Message::Transfer(Msg::Files(d)))
     .on_drop(|d| {
+        trace("in-app drop", &d);
         let verb = if d.copy { "Copied" } else { "Moved" };
         Message::Pick("transfer-in-app", format!("{verb} {} to {} (in-app drag)", d.source, d.target))
     })
