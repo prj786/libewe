@@ -421,7 +421,7 @@ where
                         .input_class(InputClass::Bare)
                         .width(Length::Fill),
                 );
-                frame(r.wrap(), cb.size)
+                frame(r, cb.size)
                     .grow(true)
                     .width(cb.width)
                     .padding(Padding::from([s.space_xxs, s.space_xs]))

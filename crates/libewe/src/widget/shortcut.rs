@@ -32,8 +32,10 @@ use iced::{Alignment, Event, Length, Padding, Pixels, Rectangle, Shadow, Size, V
 use super::button::{ControlSize, icon_button};
 use super::field::field;
 use super::input::{Look, frame};
+use super::ellipsis::ellipsis;
+use crate::focus::{Ring, focusable};
 use crate::theme::{self, Container, Text as TextClass, Theme, bg, color, outline};
-use crate::typography::{Type, styled};
+use crate::typography::Type;
 use crate::{Element, font};
 
 type Renderer = iced::Renderer;
@@ -380,9 +382,7 @@ impl<'a, Message: Clone + 'a> From<ShortcutRecorder<'a, Message>> for Element<'a
     fn from(r: ShortcutRecorder<'a, Message>) -> Self {
         let t = theme::tokens();
         let s = &t.size;
-        let hint = |words: &str, class: TextClass| {
-            styled(Type::Body, words.to_string()).class(class).wrapping(text::Wrapping::None).width(Length::Fill)
-        };
+        let hint = |words: &str, class: TextClass| ellipsis(words).style(Type::Body).class(class).width(Length::Fill);
         let mut content = row![].spacing(s.space_s).align_y(Alignment::Center).width(Length::Fill);
         if r.recording && !r.disabled {
             let dot = container(iced::widget::space())
@@ -442,14 +442,19 @@ impl<'a, Message: Clone + 'a> From<ShortcutRecorder<'a, Message>> for Element<'a
             boxed = boxed.on_press(start);
         }
 
-        let capture: Element<'a, Message> = Element::new(Capture {
+        let capture: Element<'a, Message> = focusable(Element::new(Capture {
             content: boxed.into(),
             recording: r.recording && !r.disabled,
             on_record: r.on_record,
             on_held: r.on_held,
             on_cancel: r.on_cancel,
             on_clear: r.on_clear,
-        });
+        }))
+        // Enter starts recording; while recording the recorder takes every key
+        .on_activate_maybe(if r.disabled { None } else { r.on_start })
+        .ring(Ring::Outside)
+        .radius(t.shape.primary)
+        .into();
         let width = r.width.unwrap_or(Length::Shrink);
         match (r.label, r.conflict) {
             (None, None) => capture,

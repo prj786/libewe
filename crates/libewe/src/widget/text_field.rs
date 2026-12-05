@@ -257,7 +257,9 @@ impl<'a, Message: Clone + 'a> From<TextField<'a, Message>> for Element<'a, Messa
             );
         }
         let mut button_at_end = false;
-        if let (Some(clear), false, false) = (f.clear, f.value.is_empty(), disabled || f.read_only) {
+        // a hint shown always (the launcher's Esc) stands in for the clear button
+        let always_hint = matches!(f.shortcut, Some((_, true)));
+        if let (Some(clear), false, false, false) = (f.clear, f.value.is_empty(), disabled || f.read_only, always_hint) {
             content = content.push(icon_button("x", "Clear").size(ControlSize::Sm).on_press(clear));
             button_at_end = true;
         }
@@ -278,7 +280,9 @@ impl<'a, Message: Clone + 'a> From<TextField<'a, Message>> for Element<'a, Messa
                 right: (m.padding_x - s.space_xs).max(0.0),
             });
         }
-        if let (Some((keys, always)), true, false) = (f.shortcut, f.value.is_empty(), disabled) {
+        if let (Some((keys, always)), false) = (f.shortcut, disabled)
+            && (always || f.value.is_empty())
+        {
             boxed = boxed.hint(keycaps(&keys), always);
         }
         if let Some(esc) = f.on_escape {
