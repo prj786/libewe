@@ -249,6 +249,17 @@ wizards): `window(header_bar(Self::NAME).action(icon_button(...)), content)`.
 yourself and give the list `width(Length::Fill).max_width(s.panel_md)`; see
 `examples/notes`.
 
+**Minimum and maximum sizes.** iced has no `min-width`; `bounded` is CSS's
+`min-width` / `max-width` (and heights) for anything. A tab chip that is as
+wide as its label, at least 96px and at most `panel-sm`, its label
+truncating at the maximum:
+
+```rust
+let chip = button(row![icon("folder"), ellipsis(title).width(Length::Fill), close].width(Length::Fill))
+    .width(Length::Fill);                    // Fill on every level down to the label
+bounded(chip).min_width(2.0 * s.control_2xl).max_width(s.panel_sm)
+```
+
 **Window-level layers** wrap the whole view, outermost last:
 
 ```rust

@@ -205,6 +205,17 @@ One: `tooltip(content, tip)`, where `tip` is a `&str`/`String` (a label) or
 itself (its label is its accessible name and tooltip). There is no other
 tooltip helper.
 
+## Minimum and maximum sizes
+
+iced has no `min-width` / `min-height`, and a container's `max_width` cannot
+say "as wide as the content, but at least". `bounded(content)` is the CSS
+pair for anything: `.min_width(px)`, `.max_width(px)`, `.min_height(px)`,
+`.max_height(px)` (from tokens). The content is measured shrunk, clamped
+(`min` wins, as in CSS), then laid out at that size; narrower than `min` it
+stays packed at the start, at `max` its `Fill` parts share what is left (a
+tab chip's `ellipsis` label truncates, its close button keeps its room —
+`Fill` on every level down to the label).
+
 ## The runtime's words
 
 - **Windows**: `App::view` is the main window; `App::view_window(core, window)`

@@ -1,17 +1,18 @@
 //! Content and layout widgets under `iced_test::Simulator`: the tree's keys,
 //! the split divider (drag, double-click, keys, collapse), the toolbar's
 //! overflow, the icon grid's cursor, drag and drop (sources onto targets,
-//! rows reordered), and an image moving from loading to ready or failed.
+//! rows reordered), an image moving from loading to ready or failed, and
+//! `bounded`'s CSS min-width / max-width.
 
 use std::borrow::Cow;
 use std::sync::Once;
 
 use ewe::iced::keyboard::{self, Key, Modifiers, key::Named};
-use ewe::iced::{Event, Point, Settings, Size, mouse};
+use ewe::iced::{Event, Length, Point, Settings, Size, mouse};
 use ewe::widget::image::{ImageLoaded, ImageSource, Images, decode};
 use ewe::widget::{
-    Dropped, button, column, container, drag_area, drag_source, drop_target, grid_tile, icon_grid, image, reorderable,
-    split, text, tool, toolbar, tree, tree_node,
+    Dropped, bounded, button, column, container, drag_area, drag_source, drop_target, ellipsis, grid_tile, icon_grid,
+    image, reorderable, row, split, text, tool, toolbar, tree, tree_node,
 };
 use ewe::{Element, Renderer, Theme};
 use iced_test::Simulator;
@@ -422,4 +423,53 @@ fn an_image_goes_from_loading_to_ready_or_failed() {
     assert!(images.get(&missing).is_failed());
     let mut s = sim(image(images.get(&missing)).square(64.0));
     assert!(s.find(off.as_str()).is_ok(), "the image-off glyph");
+}
+
+/// A tab chip as `bounded`'s docs build it: `Fill` on the way down to the
+/// label, a marker on each side of it ("<" an icon, ">" the close button).
+fn chip_strip(label: &str) -> Element<'_, Msg> {
+    let chip =
+        ewe::iced::widget::button(row![text("<"), ellipsis(label).width(Length::Fill), text(">")].width(Length::Fill))
+            .padding(0)
+            .width(Length::Fill)
+            .on_press(Msg::Press("chip"));
+    row![bounded(chip).min_width(96.0).max_width(200.0), text("after")].into()
+}
+
+#[test]
+fn bounded_is_as_wide_as_its_content_between_min_and_max() {
+    // short: the minimum, the close marker right after the label (as CSS packs it)
+    let mut s = sim(chip_strip("ab"));
+    let after = s.find("after").unwrap().bounds().x;
+    assert!((after - 96.0).abs() < 0.5, "at least 96: {after}");
+    let close = s.find(">").unwrap().bounds();
+    assert!(close.x + close.width < 48.0, "beside the label, not at the end: {close:?}");
+    // in between: as wide as the content, the close marker at its end
+    let mut s = sim(chip_strip("a label of some length"));
+    let after = s.find("after").unwrap().bounds().x;
+    assert!(after > 120.0 && after < 200.0, "its own width: {after}");
+    let close = s.find(">").unwrap().bounds();
+    assert!((close.x + close.width - after).abs() < 1.0, "{close:?} ends at {after}");
+    // long: the maximum; the label truncates and the close marker keeps its room
+    let mut s = sim(chip_strip("a label far too long to fit in two hundred pixels of a tab chip"));
+    let after = s.find("after").unwrap().bounds().x;
+    assert!((after - 200.0).abs() < 0.5, "at most 200: {after}");
+    let close = s.find(">").unwrap().bounds();
+    assert!(close.width > 1.0 && (close.x + close.width - 200.0).abs() < 1.0, "{close:?}");
+    // and it is still the button it wraps
+    let at = s.find("<").unwrap().bounds().center();
+    let _ = s.click(at);
+    assert_eq!(s.into_messages().collect::<Vec<_>>(), vec![Msg::Press("chip")]);
+}
+
+#[test]
+fn bounded_heights_work_the_same_way() {
+    let tall = |lines: usize| -> Element<'static, Msg> {
+        let col = column((0..lines).map(|i| text(format!("Line {i}")).into()));
+        column![bounded(col).min_height(60.0).max_height(120.0), text("below")].into()
+    };
+    let mut s = sim(tall(1));
+    assert!((s.find("below").unwrap().bounds().y - 60.0).abs() < 0.5, "a strut: at least 60");
+    let mut s = sim(tall(30));
+    assert!((s.find("below").unwrap().bounds().y - 120.0).abs() < 0.5, "at most 120");
 }
