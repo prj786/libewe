@@ -10,8 +10,17 @@
 //! text pipeline: an icon inside a primary button is `on-accent` with no extra
 //! code. Names are Lucide's (`chevron-down`, `circle-check`); the table is
 //! generated from the font (`tools/gen-lucide.py`), never typed in.
+//!
+//! The font has one stroke, which grows with the glyph: at 48px its lines are
+//! 4px, where the Icon card keeps 2px. [`vector_icon`] draws the file-kind
+//! icons as paths instead, with the card's stroke, or a `stroke_width` and an
+//! optional `fill` (ewe Files' grid).
 
 mod lucide;
+mod paths;
+mod vector;
+
+pub use vector::{VectorIcon, has_vector, vector_icon, vector_names};
 
 use iced::alignment;
 use iced::widget::{Text, text};

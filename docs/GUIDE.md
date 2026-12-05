@@ -224,7 +224,11 @@ ewe-gallery` (`--page=controls` opens a page).
 iced's own building blocks (`column!`, `row!`, `container`, `scrollable`,
 `text`, `text_editor` …) are re-exported from `ewe::widget` and already drawn
 with ewe's classes. Icons are Lucide names: `icon("folder-open")`; a name the
-bundled font lacks draws a question mark, so look at your screenshots.
+bundled font lacks draws a question mark, so look at your screenshots. The
+font has one stroke that grows with the glyph (4px lines at 48px); the file
+kinds also come as paths, with the Icon card's 2px line from 32px up or a
+stroke and fill of your own: `vector_icon("folder").px(36.0).stroke_width(1.5)
+.fill(Tone::Accent, 0.22)` (`ewe::icon::vector_names()` lists them).
 
 ## 5. Layout
 

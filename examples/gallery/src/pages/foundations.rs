@@ -1,4 +1,5 @@
-//! Foundations: colour roles, the type scale, icons.
+//! Foundations: colour roles, the type scale, icons (glyphs, and the file
+//! kinds as vector paths).
 
 use ewe::app::Core;
 use ewe::prelude::*;
@@ -28,6 +29,46 @@ fn swatch<'a>(name: &'static str, c: Rgba) -> Element<'a, Message> {
     ]
     .spacing(s.space_xxs)
     .into()
+}
+
+/// The file kinds as paths: the Icon card's 48px (2px lines, where the font's
+/// glyph has 4px ones), and ewe Files' tile (36px, stroke 1.5, folders filled
+/// with 22 % accent).
+fn vector_icons<'a>() -> Element<'a, Message> {
+    use ewe::icon::{vector_icon, vector_names};
+    let t = ewe::theme::tokens();
+    let s = &t.size;
+    let labelled = |e: Element<'a, Message>, text: &'a str| -> Element<'a, Message> {
+        column![e, caption(text).class(TextClass::Muted)].spacing(s.space_xs).align_x(Alignment::Center).into()
+    };
+    let tile = 2.0 * s.control_2xl * 0.375; // Files: 0.375 × the 96px tile
+    let kinds = ewe::iced::widget::row(
+        vector_names().map(|n| vector_icon(n).size(IconSize::Xxxl).class(TextClass::Secondary).into()),
+    )
+    .spacing(s.space_md)
+    .wrap()
+    .vertical_spacing(s.space_md);
+    let compare = row![
+        labelled(icon("folder").size(IconSize::Xxxl).class(TextClass::Accent).into(), "Font, 48px"),
+        labelled(vector_icon("folder").size(IconSize::Xxxl).class(TextClass::Accent).into(), "Paths, 48px"),
+        labelled(
+            vector_icon("folder").px(tile).stroke_width(1.5).fill(Tone::Accent, 0.22).class(TextClass::Accent).into(),
+            "Files tile",
+        ),
+        labelled(vector_icon("film").px(tile).stroke_width(1.5).class(TextClass::Tone(Tone::Info)).into(), "film"),
+        labelled(
+            vector_icon("archive").px(tile).stroke_width(1.5).class(TextClass::Tone(Tone::Warning)).into(),
+            "archive"
+        ),
+        labelled(vector_icon("file-text").px(tile).stroke_width(1.5).class(TextClass::Secondary).into(), "file-text"),
+    ]
+    .spacing(s.space_lg)
+    .align_y(Alignment::End);
+    container(column![kinds, compare].spacing(s.space_lg))
+        .padding(s.space_md)
+        .width(Length::Fill)
+        .class(Container::Card)
+        .into()
 }
 
 fn swatches<'a>(title: &'static str, roles: &[(&'static str, Rgba)]) -> Element<'a, Message> {
@@ -147,6 +188,8 @@ pub fn view<'a>(_g: &'a Gallery, _core: &'a Core) -> Element<'a, Message> {
             .width(Length::Fill)
             .class(Container::Card),
         )
+        .push(section_header("File kinds as paths").overline())
+        .push(vector_icons())
         .max_width(960.0)
         .into()
 }

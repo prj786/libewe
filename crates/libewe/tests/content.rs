@@ -473,3 +473,43 @@ fn bounded_heights_work_the_same_way() {
     let mut s = sim(tall(30));
     assert!((s.find("below").unwrap().bounds().y - 120.0).abs() < 0.5, "at most 120");
 }
+
+/// Draws `el` alone in a `w` × `h` frame and reads the pixels back.
+fn pixels<'a>(w: u32, h: u32, el: impl Into<Element<'a, Msg>>) -> ::image::RgbaImage {
+    let mut s = sim_sized(Size::new(w as f32, h as f32), el);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("shot");
+    // a missing file is written, not compared
+    assert!(s.snapshot(&ewe::theme::current()).unwrap().matches_image(&path).unwrap());
+    let png = std::fs::read_dir(dir.path()).unwrap().find_map(|e| e.ok()).expect("written").path();
+    ::image::open(png).unwrap().to_rgba8()
+}
+
+#[test]
+fn a_vector_icon_draws_its_paths_with_the_stroke_and_fill_asked_for() {
+    use ewe::icon::vector_icon;
+    use ewe::theme::{Text as TextClass, Tone};
+    // the folder on Lucide's grid: x 2‥22, y 3‥20; at 48px a unit is 2px
+    let folder = |fill: bool| -> Element<'static, Msg> {
+        let v = vector_icon("folder").px(48.0).class(TextClass::Accent);
+        if fill { v.fill(Tone::Accent, 0.22).into() } else { v.into() }
+    };
+    let plain = pixels(48, 48, folder(false));
+    let filled = pixels(48, 48, folder(true));
+    // the simulator draws at its scale factor: logical px → pixels
+    let k = plain.width() / 48;
+    let at = |img: &::image::RgbaImage, x: f32, y: f32| *img.get_pixel((x * k as f32) as u32, (y * k as f32) as u32);
+    let background = at(&plain, 0.5, 0.5);
+    // inside: the background, or the 22 % accent wash
+    assert_eq!(at(&plain, 24.0, 28.0), background, "no fill unless asked");
+    assert_ne!(at(&filled, 24.0, 28.0), background, "filled");
+    // the bottom edge (y 20 → 40px) is drawn, 2px thick by the Icon card
+    let accent = ewe::theme::color(ewe::theme::tokens().color.accent_text);
+    let near = |p: ::image::Rgba<u8>| {
+        let [r, g, b, _] = p.0;
+        let want = [accent.r, accent.g, accent.b].map(|c| (c * 255.0).round() as i32);
+        (r as i32 - want[0]).abs() + (g as i32 - want[1]).abs() + (b as i32 - want[2]).abs() < 40
+    };
+    assert!(near(at(&plain, 24.0, 40.0)), "the stroke: {:?}", at(&plain, 24.0, 40.0));
+    assert!(!near(at(&plain, 24.0, 41.5)), "and not 4px of it, as the font draws at 48px");
+}

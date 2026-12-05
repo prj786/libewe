@@ -134,7 +134,10 @@ a noun (`back(msg)`), or two closures in one setter.
   | Tabs | md, sm |
   | Tag, Kbd | sm, md (Tag) / sm, lg (Kbd) |
 
-- **`IconSize`** (`xs` 12 … `4xl` 64): icon-sized things — Icon, Spinner
+- **`IconSize`** (`xs` 12 … `4xl` 64): icon-sized things — Icon, Vector icon
+  (`vector_icon(name)`, the file kinds as paths: `.size(..)` or `.px(..)`,
+  `.class(Text)` for the stroke, `.stroke_width(units)` on Lucide's 24-unit
+  grid, `.fill(Tone, amount)` — data in setters, it has no callbacks), Spinner
   (`sm` … `2xl`), Progress ring (`xl` 24, `2xl` 32, `3xl` 48 default, `4xl`
   drawn at the card's 96px), App icon (`2xl` 32 default, `3xl` 48, `4xl` 64;
   `.px(..)` for another tile size).
