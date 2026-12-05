@@ -18,16 +18,21 @@
 //!
 //! One widget draws both: the 16px box or circle sits 1px below the top of
 //! the label so it centres on the first line, and the whole row — box, label
-//! and description — is the click target and shows the hover.
+//! and description — is the click target and shows the hover. Each is a Tab
+//! stop (Space or Enter toggles); the focus ring frames the box or circle only,
+//! as the cards draw it. Radio groups move the selection with the arrow keys.
 
 use iced::advanced::layout::{self, Layout};
-use iced::advanced::widget::{Operation, Tree, Widget};
+use iced::advanced::widget::operation::Focusable as _;
+use iced::advanced::widget::{Operation, Tree, Widget, tree};
 use iced::advanced::{Clipboard, Shell, mouse, renderer};
+use iced::keyboard::{self, Key, key::Named};
 use iced::widget::{column, text};
 use iced::{Event, Length, Point, Rectangle, Size, touch, window};
 
 use super::field::field;
 use super::marks::{Mark, draw_mark};
+use crate::focus::{self, Axis, Ring};
 use crate::theme::{self, Text as TextClass, Theme, bg, color, outline, rounded};
 use crate::typography::{Type, styled};
 use crate::Element;
@@ -76,11 +81,32 @@ struct Choice<'a, Message> {
     last: Option<bool>,
 }
 
+impl<'a, Message: Clone + 'a> Choice<'a, Message> {
+    fn indicator(&self, b: Rectangle, t: &ewe_tokens::Tokens) -> Rectangle {
+        Rectangle::new(Point::new(b.x, b.y + t.shape.border_1), Size::new(t.size.icon_md, t.size.icon_md))
+    }
+    fn radius(&self, t: &ewe_tokens::Tokens) -> f32 {
+        match self.kind {
+            Kind::Check { .. } => t.shape.slight,
+            Kind::Radio => t.shape.full,
+        }
+    }
+}
+
 impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Choice<'a, Message> {
+    fn tag(&self) -> tree::Tag {
+        tree::Tag::of::<focus::State>()
+    }
+    fn state(&self) -> tree::State {
+        tree::State::new(focus::State::default())
+    }
     fn children(&self) -> Vec<Tree> {
         vec![Tree::new(&self.content)]
     }
     fn diff(&self, tree: &mut Tree) {
+        if self.on_press.is_none() {
+            tree.state.downcast_mut::<focus::State>().unfocus();
+        }
         tree.diff_children(std::slice::from_ref(&self.content));
     }
     fn size(&self) -> Size<Length> {
@@ -101,7 +127,7 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Choice<'a, Me
     }
     fn update(
         &mut self,
-        _tree: &mut Tree,
+        tree: &mut Tree,
         event: &Event,
         layout: Layout<'_>,
         cursor: mouse::Cursor,
@@ -111,14 +137,36 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Choice<'a, Me
         _viewport: &Rectangle,
     ) {
         let over = cursor.is_over(layout.bounds());
+        let state = tree.state.downcast_mut::<focus::State>();
         match event {
-            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) | Event::Touch(touch::Event::FingerPressed { .. })
-                if over =>
+            Event::Mouse(mouse::Event::ButtonPressed(_)) | Event::Touch(touch::Event::FingerPressed { .. }) => {
+                // a pointer press focuses silently; a press elsewhere unfocuses
+                let was_visible = state.visible;
+                match (&self.on_press, over) {
+                    (Some(m), true) => {
+                        state.focused = true;
+                        state.visible = false;
+                        if matches!(event, Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) | Event::Touch(_)) {
+                            shell.publish(m.clone());
+                            shell.capture_event();
+                        }
+                    }
+                    _ if state.focused => state.unfocus(),
+                    _ => {}
+                }
+                if was_visible {
+                    shell.request_redraw();
+                }
+            }
+            Event::Keyboard(keyboard::Event::KeyPressed { key, .. })
+                if state.focused
+                    && !shell.is_event_captured()
+                    && (matches!(key, Key::Named(Named::Enter | Named::Space)) || matches!(key, Key::Character(c) if c == " ")) =>
             {
                 if let Some(m) = &self.on_press {
                     shell.publish(m.clone());
-                    shell.capture_event();
                 }
+                shell.capture_event();
             }
             Event::Window(window::Event::RedrawRequested(_)) => self.last = Some(over),
             _ => {}
@@ -143,12 +191,8 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Choice<'a, Me
         let disabled = self.on_press.is_none();
         let hovered = cursor.is_over(b) && !disabled;
         let (fill, line, mark) = paint(&t.color, self.on, hovered, self.error, disabled);
-        let side = t.size.icon_md;
-        let indicator = Rectangle::new(Point::new(b.x, b.y + t.shape.border_1), Size::new(side, side));
-        let radius = match self.kind {
-            Kind::Check { .. } => t.shape.slight,
-            Kind::Radio => t.shape.full,
-        };
+        let indicator = self.indicator(b, t);
+        let radius = self.radius(t);
         renderer.fill_quad(
             renderer::Quad { bounds: indicator, border: outline(line, t.shape.border_1, radius), ..renderer::Quad::default() },
             bg(fill),
@@ -177,6 +221,10 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Choice<'a, Me
                 }
             }
         }
+        let focus = tree.state.downcast_ref::<focus::State>();
+        if focus.focused && focus.visible && !disabled {
+            focus::draw_ring(renderer, theme, indicator, Ring::Outside, radius);
+        }
         if let Some(l) = layout.children().next() {
             self.content.as_widget().draw(&tree.children[0], renderer, theme, style, l, cursor, viewport);
         }
@@ -196,6 +244,9 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Choice<'a, Me
         }
     }
     fn operate(&mut self, tree: &mut Tree, layout: Layout<'_>, renderer: &Renderer, operation: &mut dyn Operation) {
+        if self.on_press.is_some() {
+            operation.focusable(None, layout.bounds(), tree.state.downcast_mut::<focus::State>());
+        }
         if let Some(l) = layout.children().next() {
             self.content.as_widget_mut().operate(&mut tree.children[0], l, renderer, operation);
         }
@@ -204,7 +255,10 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Choice<'a, Me
 
 /// Label (13/18) and description (`caption`, `text-muted`) for a check row.
 fn texts<'a, Message: 'a>(label: String, description: Option<String>, disabled: bool) -> Element<'a, Message> {
-    let mut col = column![styled(Type::Body, label).class(if disabled { TextClass::Disabled } else { TextClass::Primary })];
+    let mut col = column![];
+    if !label.is_empty() {
+        col = col.push(styled(Type::Body, label).class(if disabled { TextClass::Disabled } else { TextClass::Primary }));
+    }
     if let Some(d) = description {
         col = col.push(styled(Type::Caption, d).class(TextClass::Muted).wrapping(text::Wrapping::WordOrGlyph));
     }
@@ -240,7 +294,16 @@ pub fn checkbox<'a, Message>(label: impl Into<String>, checked: bool) -> Checkbo
     }
 }
 
+/// A checkbox whose label is set with [`Checkbox::label`] (or none).
+pub fn check<'a, Message>(checked: bool) -> Checkbox<'a, Message> {
+    checkbox(String::new(), checked)
+}
+
 impl<'a, Message: Clone + 'a> Checkbox<'a, Message> {
+    pub fn label(mut self, label: impl Into<String>) -> Self {
+        self.label = label.into();
+        self
+    }
     /// A line under the label (`caption`, `text-muted`) — also where a disabled
     /// option says why.
     pub fn description(mut self, d: impl Into<String>) -> Self {
@@ -305,6 +368,17 @@ pub fn radio<V: PartialEq, Message>(
 ) -> Radio<Message> {
     let is = selected.as_ref() == Some(&value);
     Radio { label: label.into(), description: None, selected: is, error: false, on_select: Some(on_select(value)) }
+}
+
+/// One radio button as an element (put several in a `focus::group`, or use
+/// [`radio_group`], which does).
+pub fn radio_button<'a, V: PartialEq, Message: Clone + 'a>(
+    label: impl Into<String>,
+    value: V,
+    selected: Option<V>,
+    on_select: impl Fn(V) -> Message + 'a,
+) -> Element<'a, Message> {
+    radio(label, value, selected, on_select).into()
 }
 
 impl<Message: Clone> Radio<Message> {
@@ -407,6 +481,9 @@ impl<'a, V: PartialEq + Clone, Message: Clone + 'a> From<RadioGroup<'a, V, Messa
         let t = theme::tokens();
         let invalid = g.error.is_some();
         let mut col = column![].spacing(t.size.space_s);
+        // arrows move the selection: the n-th Tab stop is the n-th enabled option
+        let stops: Vec<Message> =
+            g.options.iter().filter(|o| !o.disabled).map(|o| (g.on_select)(o.value.clone())).collect();
         for o in g.options {
             let mut r = radio(o.label, o.value, g.selected.clone(), &g.on_select).error(invalid).disabled(o.disabled);
             if let Some(d) = o.description {
@@ -414,7 +491,8 @@ impl<'a, V: PartialEq + Clone, Message: Clone + 'a> From<RadioGroup<'a, V, Messa
             }
             col = col.push(r);
         }
-        let mut f = field(col).width(Length::Shrink).error_maybe(g.error);
+        let grouped = focus::group(col).axis(Axis::Both).on_move(move |i| stops[i.min(stops.len().saturating_sub(1))].clone());
+        let mut f = field(grouped).width(Length::Shrink).error_maybe(g.error);
         if let Some(l) = g.label {
             f = f.label(l);
         }

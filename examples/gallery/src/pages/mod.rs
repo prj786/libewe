@@ -13,6 +13,7 @@ use crate::{Gallery, Message};
 
 mod buttons;
 pub mod controls;
+pub mod focus;
 mod foundations;
 mod inputs;
 mod lists;
@@ -24,11 +25,13 @@ pub enum Page {
     Buttons,
     Inputs,
     Lists,
+    Focus,
     Controls,
 }
 
 impl Page {
-    pub const ALL: &'static [Page] = &[Page::Foundations, Page::Buttons, Page::Inputs, Page::Lists, Page::Controls];
+    pub const ALL: &'static [Page] =
+        &[Page::Foundations, Page::Buttons, Page::Inputs, Page::Lists, Page::Focus, Page::Controls];
 
     /// The page's name in screenshots and `--page=`.
     pub fn slug(self) -> &'static str {
@@ -38,6 +41,7 @@ impl Page {
             Page::Inputs => "inputs",
             Page::Lists => "lists",
             Page::Controls => "controls",
+            Page::Focus => "focus",
         }
     }
 
@@ -53,6 +57,7 @@ static GROUPS: LazyLock<Vec<NavGroup<Page>>> = LazyLock::new(|| {
             NavItem::new(Page::Buttons, "Buttons", "mouse-pointer-click"),
             NavItem::new(Page::Inputs, "Inputs", "text-cursor-input"),
             NavItem::new(Page::Lists, "Lists and settings", "list").badge("3"),
+            NavItem::new(Page::Focus, "Keyboard focus", "keyboard"),
             NavItem::new(Page::Controls, "Form controls", "sliders-horizontal"),
         ])
         .heading("Components"),
@@ -70,5 +75,6 @@ pub fn view<'a>(g: &'a Gallery, core: &'a Core) -> Element<'a, Message> {
         Page::Inputs => inputs::view(g, core),
         Page::Lists => lists::view(g, core),
         Page::Controls => controls::view(g, core),
+        Page::Focus => focus::view(g, core),
     }
 }

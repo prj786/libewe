@@ -47,7 +47,11 @@ impl Activator {
 pub(crate) fn claim(id: &str, args: &Args) -> Claim {
     let name = bus_name(id);
     let (tx, rx) = mpsc::unbounded_channel();
+    // zbus's default name flags are AllowReplacement | ReplaceExisting |
+    // DoNotQueue: every new launch would silently take the name from the running
+    // one (seen in the nest, 2026-12-05). One instance means neither flag.
     let served = connection::Builder::session()
+        .map(|b| b.allow_name_replacements(false).replace_existing_names(false))
         .and_then(|b| b.name(name.as_str()))
         .and_then(|b| b.serve_at(PATH, Activator { tx }))
         .and_then(|b| b.build());

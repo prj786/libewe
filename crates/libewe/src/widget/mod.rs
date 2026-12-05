@@ -9,6 +9,7 @@
 //! re-exported here so an app needs one import.
 
 pub mod button;
+pub mod ellipsis;
 pub mod list;
 pub mod shell;
 
@@ -25,10 +26,13 @@ pub mod text_field;
 pub mod textarea;
 
 pub use button::{ButtonMetrics, ControlSize, Variant, button, icon_button, with_tooltip};
+pub use ellipsis::ellipsis;
 pub use list::{list, list_row, section_header};
-pub use shell::{NavGroup, NavItem, app_shell, header_bar, mark, nav_order, page, side_nav, window};
+pub use shell::{
+    NavGroup, NavItem, app_shell, header_bar, mark, nav_order, nav_shortcut, nav_shortcuts, page, side_nav, window,
+};
 
-pub use choice::{Checkbox, Radio, RadioGroup, RadioOption, checkbox, radio, radio_group};
+pub use choice::{Checkbox, Radio, RadioGroup, RadioOption, check, checkbox, radio, radio_button, radio_group};
 pub use field::{Field, field, helper_line};
 pub use input::FieldMetrics;
 pub use select::{Combobox, Select, combobox, select};

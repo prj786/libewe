@@ -16,9 +16,11 @@
 use iced::widget::{button as iced_button, column, container, row, rule, space, text};
 use iced::{Alignment, Length, Padding, Pixels};
 
+use crate::focus::{self, Ring, focusable};
 use crate::icon::icon;
 use crate::theme::{self, Button as BtnClass, Container, Text as TextClass};
 use crate::typography::{Type, apply};
+use crate::widget::ellipsis::ellipsis;
 use crate::{Element, font};
 
 /// Where a list well sits: inside a pane (`surface-overlay`, the app shell's
@@ -36,7 +38,8 @@ pub fn list<'a, Message: 'a>(rows: impl IntoIterator<Item = Element<'a, Message>
 }
 
 /// A list well with a placement and a choice of dividers (short lists may go
-/// without).
+/// without). Up and Down move keyboard focus between the rows (or the controls
+/// in them) once one is focused.
 pub fn list_in<'a, Message: 'a>(
     well: Well,
     dividers: bool,
@@ -56,7 +59,7 @@ pub fn list_in<'a, Message: 'a>(
         }
         col = col.push(r);
     }
-    container(col)
+    container(focus::group(col).axis(focus::Axis::Vertical))
         .padding(s.space_xs)
         .width(Length::Fill)
         .class(match well {
@@ -205,13 +208,10 @@ impl<'a, Message: Clone + 'a> From<ListRow<'a, Message>> for Element<'a, Message
             Lead::Element(e) => e,
         });
         let title_style = if r.active { Type::BodyStrong } else { Type::Body };
-        let mut texts = column![
-            apply(text(r.title), title_style).wrapping(text::Wrapping::None).class(muted(TextClass::Primary))
-        ]
-        .width(Length::Fill);
+        let mut texts =
+            column![ellipsis(r.title).style(title_style).class(muted(TextClass::Primary))].width(Length::Fill);
         if let Some(d) = r.description {
-            texts = texts
-                .push(apply(text(d), Type::Caption).wrapping(text::Wrapping::None).class(muted(TextClass::Muted)));
+            texts = texts.push(ellipsis(d).style(Type::Caption).class(muted(TextClass::Muted)));
         }
         // iced has no min-height: a zero-width strut of the minimum height sits
         // beside the content and the row centres on it.
@@ -226,12 +226,15 @@ impl<'a, Message: Clone + 'a> From<ListRow<'a, Message>> for Element<'a, Message
         }
         line = line.push(inner);
         let clickable = r.on_press.is_some() && !disabled;
-        iced_button(line)
+        let on_press = if disabled { None } else { r.on_press };
+        let btn = iced_button(line)
             .padding(Padding::from([pad_y, s.space_s]))
             .width(Length::Fill)
             .class(if clickable || r.selected { BtnClass::Row { selected: r.selected } } else { BtnClass::Plain })
-            .on_press_maybe(if disabled { None } else { r.on_press })
-            .into()
+            .on_press_maybe(on_press.clone());
+        // A clickable row is a Tab stop with the ring on its edge; a plain row
+        // is not (its trailing control is).
+        focusable(btn).on_activate_maybe(on_press).ring(Ring::Inside).radius(t.shape.secondary).into()
     }
 }
 

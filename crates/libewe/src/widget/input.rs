@@ -184,7 +184,7 @@ impl<'a, Message: Clone + 'a> Frame<'a, Message> {
         self
     }
     /// A click on the box that nothing inside took. Without one, the click
-    /// focuses the first focusable thing inside.
+    /// focuses the text input inside.
     pub fn on_press(mut self, message: Message) -> Self {
         self.on_press = Some(message);
         self
@@ -208,18 +208,32 @@ impl Operation for FocusWithin {
     }
 }
 
-/// Focus the first focusable thing in the visited subtree.
-struct FocusFirst(bool);
+/// Focus the first text input in the visited subtree (not a button beside it).
+/// A text input reports `text_input` and then `focusable` for itself.
+#[derive(Default)]
+struct FocusFirst {
+    text_next: bool,
+    done: bool,
+}
 
 impl Operation for FocusFirst {
     fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
         operate(self);
     }
+    fn text_input(
+        &mut self,
+        _id: Option<&iced::advanced::widget::Id>,
+        _bounds: Rectangle,
+        _state: &mut dyn iced::advanced::widget::operation::TextInput,
+    ) {
+        self.text_next = true;
+    }
     fn focusable(&mut self, _id: Option<&iced::advanced::widget::Id>, _bounds: Rectangle, state: &mut dyn Focusable) {
-        if !self.0 {
+        if self.text_next && !self.done {
             state.focus();
-            self.0 = true;
+            self.done = true;
         }
+        self.text_next = false;
     }
 }
 
@@ -331,7 +345,7 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Frame<'a, Mes
                 Some(m) => shell.publish(m.clone()),
                 None => {
                     let content_layout = layout.children().next().expect("content layout");
-                    let mut op = FocusFirst(false);
+                    let mut op = FocusFirst::default();
                     self.children[0].as_widget_mut().operate(&mut tree.children[0], content_layout, renderer, &mut op);
                 }
             }

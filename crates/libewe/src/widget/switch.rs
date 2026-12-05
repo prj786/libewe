@@ -18,10 +18,11 @@ use std::time::Instant;
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{Tree, Widget, tree};
 use iced::advanced::{Clipboard, Shell, mouse, renderer};
-use iced::widget::{button as iced_button, column, row, text};
+use iced::widget::{button as iced_button, column, mouse_area, row, text};
 use iced::{Alignment, Event, Length, Point, Rectangle, Size, touch, window};
 
 use super::marks::{Mark, draw_mark};
+use crate::focus::{Ring, focusable};
 use crate::icon::icon;
 use crate::theme::{self, Button as BtnClass, Text as TextClass, Theme, bg, color, outline, rounded};
 use crate::typography::{Type, styled};
@@ -65,12 +66,21 @@ pub struct Switch<'a, Message> {
     on: bool,
     on_toggle: Option<Box<dyn Fn(bool) -> Message + 'a>>,
     size: SwitchSize,
-    last: Option<bool>,
+    label: Option<String>,
 }
 
-/// A switch, on or off. Without [`Switch::on_toggle`] it is disabled.
+/// A switch, on or off: takes effect at once. A Tab stop; Space or Enter
+/// toggles. Without [`Switch::on_toggle`] it is disabled.
 pub fn switch<'a, Message>(on: bool) -> Switch<'a, Message> {
-    Switch { on, on_toggle: None, size: SwitchSize::Md, last: None }
+    Switch { on, on_toggle: None, size: SwitchSize::Md, label: None }
+}
+
+/// The track and thumb.
+struct Track<'a, Message> {
+    on: bool,
+    on_toggle: Option<Box<dyn Fn(bool) -> Message + 'a>>,
+    size: SwitchSize,
+    last: Option<bool>,
 }
 
 impl<'a, Message> Switch<'a, Message> {
@@ -84,6 +94,12 @@ impl<'a, Message> Switch<'a, Message> {
     }
     pub fn size(mut self, size: SwitchSize) -> Self {
         self.size = size;
+        self
+    }
+    /// A label after the switch; clicking it toggles too. (Settings rows use
+    /// [`switch_row`], label first.)
+    pub fn label(mut self, label: impl Into<String>) -> Self {
+        self.label = Some(label.into());
         self
     }
 }
@@ -128,7 +144,7 @@ impl State {
     }
 }
 
-impl<'a, Message> Widget<Message, Theme, Renderer> for Switch<'a, Message> {
+impl<'a, Message> Widget<Message, Theme, Renderer> for Track<'a, Message> {
     fn tag(&self) -> tree::Tag {
         tree::Tag::of::<State>()
     }
@@ -231,9 +247,23 @@ impl<'a, Message> Widget<Message, Theme, Renderer> for Switch<'a, Message> {
     }
 }
 
-impl<'a, Message: 'a> From<Switch<'a, Message>> for Element<'a, Message> {
+impl<'a, Message: Clone + 'a> From<Switch<'a, Message>> for Element<'a, Message> {
     fn from(s: Switch<'a, Message>) -> Self {
-        Element::new(s)
+        let t = theme::tokens();
+        let flipped = s.on_toggle.as_ref().map(|f| f(!s.on));
+        let track = Element::new(Track { on: s.on, on_toggle: s.on_toggle, size: s.size, last: None });
+        let control = focusable(track).on_activate_maybe(flipped.clone()).ring(Ring::Outside).radius(t.shape.full);
+        match s.label {
+            None => control.into(),
+            Some(l) => {
+                let words = styled(Type::Body, l).class(if flipped.is_some() { TextClass::Primary } else { TextClass::Disabled });
+                let words: Element<'a, Message> = match flipped {
+                    Some(m) => mouse_area(words).on_press(m).into(),
+                    None => words.into(),
+                };
+                row![control, words].spacing(t.size.space_s).align_y(Alignment::Center).into()
+            }
+        }
     }
 }
 
@@ -300,7 +330,7 @@ impl<'a, Message: Clone + 'a> From<SwitchRow<'a, Message>> for Element<'a, Messa
         }
         let mut sw = switch(r.on).size(r.size);
         sw.on_toggle = r.on_toggle;
-        iced_button(row![texts, sw].spacing(s.space_md).align_y(Alignment::Center))
+        iced_button(row![texts, Element::from(sw)].spacing(s.space_md).align_y(Alignment::Center))
             .padding(0)
             .width(Length::Fill)
             .on_press_maybe(press)
