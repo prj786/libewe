@@ -1,37 +1,5 @@
-//! Lucide icons drawn as vector paths, for the sizes where the font's one
-//! stroke is too heavy: a file manager's big kind icons.
-//!
-//! ```ignore
-//! use ewe::icon::{vector_icon, IconSize};
-//! use ewe::theme::{Text, Tone};
-//! // a folder tile as ewe Files 0.7 drew it: 36px, 1.5 stroke, a 22 % accent fill
-//! vector_icon("folder").px(36.0).stroke_width(1.5).fill(Tone::Accent, 0.22).class(Text::Accent)
-//! // the Icon card's default: from 32px up the line stays 2px
-//! vector_icon("file-text").size(IconSize::Xxxl).class(Text::Secondary)
-//! ```
-//!
-//! - **Stroke.** By default the Icon card's: up to 24px a 2-unit stroke on
-//!   Lucide's 24-unit grid that scales with the icon; from `icon-2xl` (32px)
-//!   up, 2px lines whatever the size (`bundle.css`, `.ewe-icon--2xl` and
-//!   larger: `vector-effect: non-scaling-stroke`). [`VectorIcon::stroke_width`]
-//!   sets Lucide's `stroke-width` instead, in grid units, scaling with the
-//!   icon like CSS `stroke-width` on the SVG (1.5 at 36px draws 2.25px lines).
-//!   Round caps and joins, as Lucide draws.
-//! - **Fill.** None by default — the Icon card says never to fill Lucide
-//!   icons. [`VectorIcon::fill`] exists for ewe Files' grid, whose folders
-//!   were filled with `color-mix(in srgb, var(--accent) 22%, transparent)`
-//!   (`files.css`, `.fm-tile .fm-icon.folder .icon`): the tone's solid colour
-//!   at that share, inside each shape, painted before its stroke as SVG does.
-//! - **Colour.** The stroke takes a text role, as [`super::icon`] does
-//!   (`Inherit`: the surrounding text colour).
-//! - **Names.** The set is [`super::vector_names`] (the file kinds:
-//!   `folder`, `folder-open`, `file`, `file-text`, `file-code`,
-//!   `file-spreadsheet`, `file-question-mark`, `image`, `film`, `music`, `code`,
-//!   `archive`, `table`, `presentation`, `type`, `disc`, `terminal`,
-//!   `package`, `app-window`). Any other name draws the font's glyph at the
-//!   same size and colour (no stroke or fill control), so nothing goes blank.
-//! - **Cost.** Paths are parsed once per process; each icon keeps its
-//!   geometry until its size or colours change.
+//! Lucide icons drawn as vector paths ([`VectorIcon`]): the widget, and a
+//! small reader of SVG path data.
 
 use std::cell::Cell;
 use std::sync::OnceLock;
@@ -64,7 +32,40 @@ pub(crate) enum Shape {
     Rect { x: f32, y: f32, width: f32, height: f32, rx: f32 },
 }
 
-/// A Lucide icon drawn as paths. Build with [`vector_icon`].
+/// A Lucide icon drawn as paths, for the sizes where the font's one stroke
+/// is too heavy: a file manager's big kind icons. Build with [`vector_icon`].
+///
+/// ```ignore
+/// use ewe::icon::{vector_icon, IconSize};
+/// use ewe::theme::{Text, Tone};
+/// // a folder tile as ewe Files 0.7 drew it: 36px, 1.5 stroke, a 22 % accent fill
+/// vector_icon("folder").px(36.0).stroke_width(1.5).fill(Tone::Accent, 0.22).class(Text::Accent)
+/// // the Icon card's default: from 32px up the line stays 2px
+/// vector_icon("file-text").size(IconSize::Xxxl).class(Text::Secondary)
+/// ```
+///
+/// - **Stroke.** By default the Icon card's: up to 24px a 2-unit stroke on
+///   Lucide's 24-unit grid that scales with the icon; from `icon-2xl` (32px)
+///   up, 2px lines whatever the size (`bundle.css`, `.ewe-icon--2xl` and
+///   larger: `vector-effect: non-scaling-stroke`). [`VectorIcon::stroke_width`]
+///   sets Lucide's `stroke-width` instead, in grid units, scaling with the
+///   icon like CSS `stroke-width` on the SVG (1.5 at 36px draws 2.25px lines).
+///   Round caps and joins, as Lucide draws.
+/// - **Fill.** None by default — the Icon card says never to fill Lucide
+///   icons. [`VectorIcon::fill`] exists for ewe Files' grid, whose folders
+///   were filled with `color-mix(in srgb, var(--accent) 22%, transparent)`
+///   (`files.css`, `.fm-tile .fm-icon.folder .icon`): the tone's solid colour
+///   at that share, inside each shape, painted before its stroke as SVG does.
+/// - **Colour.** The stroke takes a text role, as [`icon`] does
+///   (`Inherit`: the surrounding text colour).
+/// - **Names.** The set is [`vector_names`] (the file kinds:
+///   `folder`, `folder-open`, `file`, `file-text`, `file-code`,
+///   `file-spreadsheet`, `file-question-mark`, `image`, `film`, `music`, `code`,
+///   `archive`, `table`, `presentation`, `type`, `disc`, `terminal`,
+///   `package`, `app-window`). Any other name draws the font's glyph at the
+///   same size and colour (no stroke or fill control), so nothing goes blank.
+/// - **Cost.** Paths are parsed once per process; each icon keeps its
+///   geometry until its size or colours change.
 #[derive(Debug, Clone, Copy)]
 pub struct VectorIcon {
     /// The index into the path table; `None` draws `glyph`.
@@ -120,7 +121,7 @@ impl VectorIcon {
     }
     /// Lucide's `stroke-width`, in units of the 24-unit grid: it scales with
     /// the icon (1.5 at 36px is a 2.25px line). Without it, the Icon card's
-    /// stroke (see the [module](self) docs).
+    /// stroke (see [`VectorIcon`]).
     pub fn stroke_width(mut self, units: f32) -> Self {
         self.stroke = Some(units.max(0.0));
         self
