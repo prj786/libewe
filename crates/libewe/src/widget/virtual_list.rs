@@ -1006,6 +1006,17 @@ mod tests {
     }
 
     #[test]
+    fn rows_hover_with_the_list_row_cards_surface_hover() {
+        // the List row card and the FilePicker grid both say `surface-hover`
+        // (ewe Files 0.7's stylesheet used `glass-hover`; the card wins, and on
+        // a glass surface the Glass card remaps the role for the whole subtree)
+        for theme in [Theme::ewe_dark(), Theme::ewe_light()] {
+            let hover = button::Catalog::style(&theme, &BtnClass::Row { selected: false }, button::Status::Hovered);
+            assert_eq!(hover.background, Some(Background::Color(color(theme.colors().surface_hover))));
+        }
+    }
+
+    #[test]
     fn the_state_clamps_and_answers_iced_scroll_operations() {
         let mut s = State { geometry: rows(100, 320.0), ..State::default() };
         assert!(s.set_offset(100.0));
