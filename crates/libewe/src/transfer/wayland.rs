@@ -268,6 +268,53 @@ fn settled(selected: DndAction, fallback: Action) -> Action {
     }
 }
 
+/// What a drag icon's `wl_shm` buffer and surface take.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct IconGeometry {
+    width: i32,
+    height: i32,
+    stride: i32,
+    /// The whole buffer, in bytes.
+    bytes: usize,
+    /// Device pixels per logical pixel (`wl_surface.set_buffer_scale`).
+    scale: i32,
+    /// The hotspot in surface (logical) coordinates.
+    hotspot: (i32, i32),
+}
+
+/// The most an icon may be: a chip, not a wallpaper (also keeps every product
+/// below inside an `i32`, which is what the protocol carries).
+const MAX_ICON_BYTES: u64 = 64 * 1024 * 1024;
+
+/// The buffer geometry of `icon` for a window at `window_scale` (none: not
+/// known), or `None` when the icon is empty, short of pixels or too large.
+/// The icon's own scale wins when it says one (it was drawn at it); the
+/// window's is used when it says none. A buffer whose size is not a multiple
+/// of the scale cannot be shown at it (the protocol wants whole logical
+/// pixels), so it shows at 1.
+fn icon_geometry(icon: &DragIcon, window_scale: Option<f32>) -> Option<IconGeometry> {
+    if icon.width == 0 || icon.height == 0 {
+        return None;
+    }
+    let bytes = u64::from(icon.width).checked_mul(u64::from(icon.height))?.checked_mul(4)?;
+    if bytes > MAX_ICON_BYTES || bytes > icon.rgba.len() as u64 {
+        return None;
+    }
+    let (width, height) = (i32::try_from(icon.width).ok()?, i32::try_from(icon.height).ok()?);
+    let stride = width.checked_mul(4)?;
+    let own = i32::try_from(icon.scale).ok().filter(|s| *s >= 1);
+    let scale = match own {
+        Some(s) => s,
+        None => window_scale
+            .filter(|s| s.is_finite() && *s >= 1.0)
+            .and_then(|s| i32::try_from(s.ceil() as i64).ok())
+            .unwrap_or(1),
+    };
+    let scale = if width % scale == 0 && height % scale == 0 { scale } else { 1 };
+    let hotspot = (icon.hotspot.0 / scale, icon.hotspot.1 / scale);
+    Some(IconGeometry { width, height, stride, bytes: bytes as usize, scale, hotspot })
+}
+
 fn set_nonblocking(fd: &impl AsRawFd) -> bool {
     // SAFETY: the pipe owns the descriptor and outlives this borrow.
     let fd = unsafe { BorrowedFd::borrow_raw(fd.as_raw_fd()) };
@@ -544,13 +591,9 @@ impl State {
 
     /// A `wl_shm` surface with the icon, scaled for the window it starts from.
     fn make_icon(&mut self, icon: DragIcon, window: Option<window::Id>) -> Option<IconSurface> {
-        let (w, h) = (icon.width as i32, icon.height as i32);
-        if w <= 0 || h <= 0 || icon.rgba.len() < (w * h * 4) as usize {
-            return None;
-        }
-        let stride = w * 4;
-        let mut pool = SlotPool::new((stride * h) as usize, &self.shm).ok()?;
-        let (buffer, canvas) = pool.create_buffer(w, h, stride, wl_shm::Format::Argb8888).ok()?;
+        let g = icon_geometry(&icon, window.map(scale_of))?;
+        let mut pool = SlotPool::new(g.bytes, &self.shm).ok()?;
+        let (buffer, canvas) = pool.create_buffer(g.width, g.height, g.stride, wl_shm::Format::Argb8888).ok()?;
         // straight RGBA in, premultiplied ARGB8888 (little-endian: B G R A) out
         for (dst, src) in canvas.as_chunks_mut::<4>().0.iter_mut().zip(icon.rgba.as_chunks::<4>().0) {
             let a = src[3] as u32;
@@ -560,20 +603,16 @@ impl State {
             dst[2] = pm(src[0]);
             dst[3] = a as u8;
         }
-        // the icon says how many device pixels it has per logical pixel; the
-        // window's scale wins when the icon was drawn for it
-        let scale = window.map(|w| scale_of(w).ceil() as i32).filter(|s| *s >= 1).unwrap_or(icon.scale.max(1) as i32);
-        let scale = if icon.scale as i32 == scale || icon.scale == 0 { scale } else { icon.scale as i32 };
         let surface = self.compositor.create_surface(&self.qh);
-        surface.set_buffer_scale(scale);
-        let (hx, hy) = (icon.hotspot.0 / scale, icon.hotspot.1 / scale);
+        surface.set_buffer_scale(g.scale);
+        let (hx, hy) = g.hotspot;
         if surface.version() >= 5 {
             buffer.attach_to(&surface).ok()?;
             surface.offset(-hx, -hy);
         } else {
             surface.attach(Some(buffer.wl_buffer()), -hx, -hy);
         }
-        surface.damage_buffer(0, 0, w, h);
+        surface.damage_buffer(0, 0, g.width, g.height);
         surface.commit();
         Some(IconSurface { surface, _buffer: buffer, _pool: pool })
     }
@@ -947,5 +986,26 @@ mod tests {
         assert_eq!(settled(DndAction::empty(), Action::Copy), Action::Copy);
         assert_eq!(dnd_actions(Actions::CopyOrMove), DndAction::Copy | DndAction::Move);
         assert_eq!(dnd(Action::Move), DndAction::Move);
+    }
+
+    fn icon(width: u32, height: u32, scale: u32, pixels: usize) -> DragIcon {
+        DragIcon { width, height, rgba: vec![0; pixels * 4], hotspot: (8, 6), scale }
+    }
+
+    #[test]
+    fn the_icon_geometry_is_checked_and_whole_at_its_scale() {
+        let g = icon_geometry(&icon(40, 20, 2, 800), None).expect("a 2x icon");
+        assert_eq!((g.width, g.height, g.stride, g.bytes, g.scale), (40, 20, 160, 3200, 2));
+        assert_eq!(g.hotspot, (4, 3), "the hotspot is in logical pixels");
+        // the icon says no scale: the window's, rounded up
+        assert_eq!(icon_geometry(&icon(40, 20, 0, 800), Some(1.5)).map(|g| g.scale), Some(2));
+        assert_eq!(icon_geometry(&icon(40, 20, 0, 800), None).map(|g| g.scale), Some(1));
+        // a size that is not a multiple of the scale shows at 1
+        assert_eq!(icon_geometry(&icon(41, 20, 2, 820), None).map(|g| (g.scale, g.hotspot)), Some((1, (8, 6))));
+        // empty, short of pixels, or absurd: none (and no overflow on the way)
+        assert_eq!(icon_geometry(&icon(0, 20, 1, 0), None), None);
+        assert_eq!(icon_geometry(&icon(40, 20, 1, 799), None), None);
+        assert_eq!(icon_geometry(&icon(u32::MAX, u32::MAX, 1, 16), None), None);
+        assert_eq!(icon_geometry(&icon(65536, 65536, 1, 16), None), None, "4 GiB: over the cap, not a wrap");
     }
 }
