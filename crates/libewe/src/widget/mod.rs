@@ -37,7 +37,7 @@ pub use calendar::{Calendar, Date, DateText, Time, Weekday, calendar};
 pub use drop_zone::{
     DropState, FileDrop, FileDropEvent, FileDropZone, FileRow, file_drop_events, file_drop_zone, file_row,
 };
-pub use datetime::{DatePicker, HourCycle, Segment, TimeField, date_picker, time_field};
+pub use datetime::{DatePicker, HourCycle, TimeSegment, TimeField, date_picker, time_field};
 pub use dialog::{Dialog, DialogSize, Sheet, SheetSide, alert_dialog, dialog, modal, sheet, with_sheet};
 pub use menu::{ContextMenu, Menu, MenuButton, MenuItem, context_menu, menu, menu_button, menu_item};
 pub use toast::{Toast, ToastEvent, ToastId, Toasts, toast, toaster};

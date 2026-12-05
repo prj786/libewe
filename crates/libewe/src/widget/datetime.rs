@@ -257,7 +257,7 @@ pub enum HourCycle {
 
 /// A time field's segments.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum Segment {
+pub enum TimeSegment {
     #[default]
     Hours,
     Minutes,
@@ -270,7 +270,7 @@ pub struct TimeField<'a, Message> {
     value: Time,
     on_change: Option<Box<dyn Fn(Time) -> Message + 'a>>,
     cycle: HourCycle,
-    editing: Option<Segment>,
+    editing: Option<TimeSegment>,
     error: bool,
     width: Option<f32>,
     text: &'static DateText,
@@ -292,7 +292,7 @@ impl<'a, Message> TimeField<'a, Message> {
         self
     }
     /// Start editing `segment` (previews: the accent fill on it).
-    pub fn editing(mut self, segment: Segment) -> Self {
+    pub fn editing(mut self, segment: TimeSegment) -> Self {
         self.editing = Some(segment);
         self
     }
@@ -311,19 +311,19 @@ impl<'a, Message> TimeField<'a, Message> {
         self
     }
 
-    fn segments(&self) -> Vec<Segment> {
+    fn segments(&self) -> Vec<TimeSegment> {
         match self.cycle {
-            HourCycle::H23 => vec![Segment::Hours, Segment::Minutes],
-            HourCycle::H12 => vec![Segment::Hours, Segment::Minutes, Segment::Period],
+            HourCycle::H23 => vec![TimeSegment::Hours, TimeSegment::Minutes],
+            HourCycle::H12 => vec![TimeSegment::Hours, TimeSegment::Minutes, TimeSegment::Period],
         }
     }
 
-    fn label(&self, seg: Segment, v: Time) -> String {
+    fn label(&self, seg: TimeSegment, v: Time) -> String {
         match (seg, self.cycle) {
-            (Segment::Hours, HourCycle::H23) => format!("{:02}", v.hour()),
-            (Segment::Hours, HourCycle::H12) => format!("{:02}", (v.hour() + 11) % 12 + 1),
-            (Segment::Minutes, _) => format!("{:02}", v.minute()),
-            (Segment::Period, _) => (if v.hour() < 12 { self.text.am } else { self.text.pm }).to_string(),
+            (TimeSegment::Hours, HourCycle::H23) => format!("{:02}", v.hour()),
+            (TimeSegment::Hours, HourCycle::H12) => format!("{:02}", (v.hour() + 11) % 12 + 1),
+            (TimeSegment::Minutes, _) => format!("{:02}", v.minute()),
+            (TimeSegment::Period, _) => (if v.hour() < 12 { self.text.am } else { self.text.pm }).to_string(),
         }
     }
 }
@@ -337,14 +337,14 @@ impl<'a, Message: 'a> From<TimeField<'a, Message>> for Element<'a, Message> {
 #[derive(Debug, Default)]
 struct TimeState {
     focus: focus::State,
-    segment: Segment,
+    segment: TimeSegment,
     /// The first digit typed into the segment.
     typed: Option<i8>,
     /// The time as edited (the app's value until it changes).
     value: Option<Time>,
     seen: Option<Time>,
-    /// Segment boxes and the separator, relative to the field.
-    boxes: Vec<(Segment, Rectangle)>,
+    /// TimeSegment boxes and the separator, relative to the field.
+    boxes: Vec<(TimeSegment, Rectangle)>,
     separator: Rectangle,
     hovered: bool,
 }
@@ -372,9 +372,9 @@ impl<Message> TimeField<'_, Message> {
     fn step(&self, state: &mut TimeState, shell: &mut Shell<'_, Message>, by: i8) {
         let v = state.value.unwrap_or(self.value);
         let next = match state.segment {
-            Segment::Hours => with(v, v.hour() + by, v.minute()),
-            Segment::Minutes => with(v, v.hour(), v.minute() + by),
-            Segment::Period => with(v, v.hour() + 12, v.minute()),
+            TimeSegment::Hours => with(v, v.hour() + by, v.minute()),
+            TimeSegment::Minutes => with(v, v.hour(), v.minute() + by),
+            TimeSegment::Period => with(v, v.hour() + 12, v.minute()),
         };
         state.typed = None;
         self.set(state, shell, next);
@@ -384,7 +384,7 @@ impl<Message> TimeField<'_, Message> {
         let v = state.value.unwrap_or(self.value);
         let pm = v.hour() >= 12;
         match state.segment {
-            Segment::Hours => {
+            TimeSegment::Hours => {
                 let (max_first, to_hour): (i8, Box<dyn Fn(i8) -> i8>) = match self.cycle {
                     HourCycle::H23 => (2, Box::new(|h| h)),
                     // 12 → 0 or 12, 1…11 → AM or PM as now
@@ -405,10 +405,10 @@ impl<Message> TimeField<'_, Message> {
                 state.typed = if done { None } else { Some(d) };
                 self.set(state, shell, with(v, to_hour(h), v.minute()));
                 if done {
-                    state.segment = Segment::Minutes;
+                    state.segment = TimeSegment::Minutes;
                 }
             }
-            Segment::Minutes => {
+            TimeSegment::Minutes => {
                 let (m, done) = match state.typed {
                     None if d > 5 => (d, true),
                     None => (d, false),
@@ -417,10 +417,10 @@ impl<Message> TimeField<'_, Message> {
                 state.typed = if done { None } else { Some(d) };
                 self.set(state, shell, with(v, v.hour(), m));
                 if done && self.cycle == HourCycle::H12 {
-                    state.segment = Segment::Period;
+                    state.segment = TimeSegment::Period;
                 }
             }
-            Segment::Period => {}
+            TimeSegment::Period => {}
         }
     }
 }
@@ -516,7 +516,7 @@ impl<Message> Widget<Message, Theme, Renderer> for TimeField<'_, Message> {
         let state = tree.state.downcast_mut::<TimeState>();
         let bounds = layout.bounds();
         let segs = self.segments();
-        let index = |s: Segment| segs.iter().position(|x| *x == s).unwrap_or(0);
+        let index = |s: TimeSegment| segs.iter().position(|x| *x == s).unwrap_or(0);
         match event {
             Event::Mouse(mouse::Event::CursorMoved { .. } | mouse::Event::CursorLeft) => {
                 let over = cursor.is_over(bounds);
@@ -532,7 +532,7 @@ impl<Message> Widget<Message, Theme, Renderer> for TimeField<'_, Message> {
                         .boxes
                         .iter()
                         .find(|(_, r)| local.x >= r.x && local.x <= r.x + r.width)
-                        .map_or(Segment::Hours, |(s, _)| *s);
+                        .map_or(TimeSegment::Hours, |(s, _)| *s);
                     state.focus = focus::State { focused: true, visible: false };
                     state.typed = None;
                     shell.capture_event();
@@ -573,7 +573,7 @@ impl<Message> Widget<Message, Theme, Renderer> for TimeField<'_, Message> {
                         let c = c.to_lowercase();
                         if let Some(d) = c.chars().next().and_then(|ch| ch.to_digit(10)) {
                             self.digit(state, shell, d as i8);
-                        } else if state.segment == Segment::Period
+                        } else if state.segment == TimeSegment::Period
                             && (c.starts_with(&self.text.am[..1].to_lowercase())
                                 || c.starts_with(&self.text.pm[..1].to_lowercase()))
                         {

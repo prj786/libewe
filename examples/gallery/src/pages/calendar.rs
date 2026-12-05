@@ -7,7 +7,7 @@ use ewe::prelude::*;
 use ewe::theme::{Container, Text as TextClass};
 use ewe::widget::calendar::{Date, ENGLISH};
 use ewe::widget::{
-    DropState, HourCycle, Segment, calendar, column, container, date_picker, file_drop_zone, file_row, page, row,
+    DropState, HourCycle, TimeSegment, calendar, column, container, date_picker, file_drop_zone, file_row, page, row,
     section_header, time_field,
 };
 
@@ -69,8 +69,8 @@ pub fn view<'a>(g: &'a Gallery, _core: &'a Core) -> Element<'a, Message> {
     let time = |k: &'static str| g.time(k);
     let times = row![
         shown(time_field(time("from")).on_change(|v| Message::Time("from", v)).width(120.0), "Default"),
-        shown(time_field(time("alarm")).editing(Segment::Hours).width(120.0), "Editing hours"),
-        shown(time_field(time("alarm")).editing(Segment::Minutes).width(120.0), "Editing minutes"),
+        shown(time_field(time("alarm")).editing(TimeSegment::Hours).width(120.0), "Editing hours"),
+        shown(time_field(time("alarm")).editing(TimeSegment::Minutes).width(120.0), "Editing minutes"),
         shown(
             time_field(time("from")).hour_cycle(HourCycle::H12).on_change(|v| Message::Time("from", v)),
             "12-hour",
