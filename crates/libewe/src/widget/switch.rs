@@ -329,13 +329,7 @@ impl<'a, Message: Clone + 'a> From<SwitchRow<'a, Message>> for Element<'a, Messa
             .padding(0)
             .width(Length::Fill)
             .on_press_maybe(press)
-            .class(BtnClass::custom(|th: &Theme, _| iced_button::Style {
-                text_color: color(th.colors().text_primary),
-                background: None,
-                border: iced::Border::default(),
-                shadow: iced::Shadow::default(),
-                snap: true,
-            }))
+            .class(BtnClass::Plain)
             .into()
     }
 }

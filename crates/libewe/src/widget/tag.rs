@@ -17,7 +17,7 @@ use iced::{Alignment, Length, Padding, Pixels};
 
 use crate::focus::{Ring, focusable};
 use crate::icon::icon;
-use crate::theme::{self, Button as BtnClass, Theme, bg, color, rounded};
+use crate::theme::{self, Button as BtnClass};
 use crate::widget::size::ControlSize;
 use crate::{Element, font};
 
@@ -94,54 +94,25 @@ impl<'a, Message: Clone + 'a> From<Tag<'a, Message>> for Element<'a, Message> {
         );
         let removable = tg.on_remove.is_some();
         if let Some(m) = tg.on_remove {
-            let (selected, disabled) = (tg.selected, tg.disabled);
-            let on_remove = (!disabled).then_some(m);
+            let on_remove = (!tg.disabled).then_some(m);
             let remove = iced_button(icon("x").px(glyph))
                 .padding(0)
                 .width(s.line_md)
                 .height(s.line_md)
                 .on_press_maybe(on_remove.clone())
-                .class(BtnClass::custom(move |th: &Theme, status| {
-                    let c = th.colors();
-                    let full = th.tokens().shape.full;
-                    let rest = if disabled {
-                        c.text_disabled
-                    } else if selected {
-                        c.accent_text
-                    } else {
-                        c.text_secondary
-                    };
-                    let (fill, fg) = match status {
-                        iced_button::Status::Hovered | iced_button::Status::Pressed => (Some(c.surface_pressed), c.text_primary),
-                        _ => (None, rest),
-                    };
-                    iced_button::Style {
-                        background: fill.map(bg),
-                        text_color: color(fg),
-                        border: rounded(full),
-                        ..iced_button::Style::default()
-                    }
-                }));
+                .class(BtnClass::TagRemove { selected: tg.selected });
             // its own Tab stop: "Remove linux-zen"
             content = content.push(focusable(remove).on_activate_maybe(on_remove).ring(Ring::Outside).radius(t.shape.full));
         }
         let right = if removable { s.space_xxs } else { pad };
-        // A tag with nothing to press (a chosen value) must still look at rest,
-        // not disabled — iced calls a button without a message disabled.
-        let (selected, disabled, idle) = (tg.selected, tg.disabled, tg.on_press.is_none());
-        let on_press = if disabled { None } else { tg.on_press };
+        // a tag with nothing to press (a chosen value) still looks at rest
+        let on_press = if tg.disabled { None } else { tg.on_press };
         let pill = iced_button(container(content).center_y(Length::Fill))
             .padding(Padding { top: 0.0, right, bottom: 0.0, left: pad })
             .height(h)
             .width(Length::Shrink)
             .on_press_maybe(on_press.clone())
-            .class(BtnClass::custom(move |th: &Theme, status| {
-                let status = match status {
-                    iced_button::Status::Disabled if idle && !disabled => iced_button::Status::Active,
-                    s => s,
-                };
-                <Theme as iced_button::Catalog>::style(th, &BtnClass::Tag { selected }, status)
-            }));
+            .class(BtnClass::Tag { selected: tg.selected, disabled: tg.disabled });
         focusable(pill).on_activate_maybe(on_press).ring(Ring::Outside).radius(t.shape.full).into()
     }
 }

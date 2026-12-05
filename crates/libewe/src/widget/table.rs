@@ -30,12 +30,12 @@
 
 use iced::alignment::Horizontal;
 use iced::widget::{Column, Row, button as iced_button, checkbox, container, row, rule, space, text};
-use iced::{Alignment, Length, Padding, Pixels, border};
+use iced::{Alignment, Length, Padding, Pixels};
 
 use crate::focus::{Ring, focusable};
 use crate::icon::{self, icon};
 use crate::widget::ellipsis::ellipsis;
-use crate::theme::{self, Button as BtnClass, Container, Divider, Text as TextClass, Theme, bg, color};
+use crate::theme::{self, Button as BtnClass, Container, Divider, Text as TextClass, Theme, color};
 use crate::typography::Type;
 use crate::{Element, font};
 
@@ -333,15 +333,7 @@ impl<'a, Message: Clone + 'a> From<Table<'a, Message>> for Element<'a, Message> 
                     let b = iced_button(label)
                     .padding(0)
                     .on_press(m.clone())
-                    .class(BtnClass::custom(move |th: &Theme, status| {
-                        let c = th.colors();
-                        let fg = match (class, status) {
-                            (_, iced_button::Status::Hovered | iced_button::Status::Pressed) => c.text_primary,
-                            (TextClass::Primary, _) => c.text_primary,
-                            _ => c.text_muted,
-                        };
-                        iced_button::Style { text_color: color(fg), ..iced_button::Style::default() }
-                    }));
+                    .class(BtnClass::TableHeader { sorted: sorted.is_some() });
                     focusable(b).on_activate(m).ring(Ring::Outside).radius(t.shape.slight).into()
                 }
                 _ => container(label)
@@ -353,14 +345,7 @@ impl<'a, Message: Clone + 'a> From<Table<'a, Message>> for Element<'a, Message> 
             };
             head = head.push(cell_box(content, col.width, col.align));
         }
-        let head = container(head).width(Length::Fill).class(Container::custom(move |th: &Theme| container::Style {
-            background: Some(bg(th.colors().surface_base)),
-            border: iced::Border {
-                radius: border::Radius { top_left: inner, top_right: inner, bottom_right: 0.0, bottom_left: 0.0 },
-                ..iced::Border::default()
-            },
-            ..container::Style::default()
-        }));
+        let head = container(head).width(Length::Fill).class(Container::TableHead);
 
         let mut body = Column::new().width(Length::Fill).push(head).push(rule::horizontal(bw).class(Divider::Subtle));
         let n = tb.rows.len();
@@ -391,30 +376,11 @@ impl<'a, Message: Clone + 'a> From<Table<'a, Message>> for Element<'a, Message> 
             }
             let last = i + 1 == n;
             let bottom = if last { inner } else { 0.0 };
-            let selected = r.selected;
-            let clickable = r.on_press.is_some();
             let row_button = iced_button(line)
-                    .padding(0)
-                    .width(Length::Fill)
-                    .on_press_maybe(r.on_press.clone())
-                    .class(BtnClass::custom(move |th: &Theme, status| {
-                        let c = th.colors();
-                        let fill = match status {
-                            _ if selected => Some(c.accent_subtle),
-                            iced_button::Status::Hovered if clickable => Some(c.surface_hover),
-                            iced_button::Status::Pressed if clickable => Some(c.surface_pressed),
-                            _ => None,
-                        };
-                        iced_button::Style {
-                            background: fill.map(bg),
-                            text_color: color(c.text_primary),
-                            border: iced::Border {
-                                radius: border::Radius { top_left: 0.0, top_right: 0.0, bottom_right: bottom, bottom_left: bottom },
-                                ..iced::Border::default()
-                            },
-                            ..iced_button::Style::default()
-                        }
-                    }));
+                .padding(0)
+                .width(Length::Fill)
+                .on_press_maybe(r.on_press.clone())
+                .class(BtnClass::TableRow { selected: r.selected, clickable: r.on_press.is_some(), last });
             // a clickable row is a Tab stop, ringed on its edge like a list row
             body = body.push(focusable(row_button).on_activate_maybe(r.on_press).ring(Ring::Inside).radius(bottom));
             if rows.peek().is_some() {

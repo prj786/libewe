@@ -411,12 +411,8 @@ impl<'a, Message: Clone + 'a> From<SplitButton<'a, Message>> for Element<'a, Mes
         let enabled = sb.on_press.is_some() || sb.on_menu.is_some();
         let arrow_content: Element<'a, Message> = if variant == Variant::Primary && enabled {
             row![
-                container(space().width(t.shape.border_1).height(Length::Fill)).class(Container::custom(|th: &Theme| {
-                    iced::widget::container::Style {
-                        background: Some(bg(th.colors().on_accent.with_alpha(0.3))),
-                        ..iced::widget::container::Style::default()
-                    }
-                })),
+                container(space().width(t.shape.border_1).height(Length::Fill))
+                    .class(Container::fill(t.color.on_accent.with_alpha(0.3))),
                 chevron
             ]
             .into()

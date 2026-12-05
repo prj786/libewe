@@ -15,7 +15,7 @@ use iced::{Alignment, Padding, Pixels};
 use crate::focus::{Ring, focusable};
 use crate::icon::icon;
 use crate::widget::ellipsis::ellipsis;
-use crate::theme::{self, Button as BtnClass, Text as TextClass, Theme, bg, color, rounded};
+use crate::theme::{self, Button as BtnClass, Text as TextClass};
 use crate::{Element, font};
 
 /// A breadcrumb. Build with [`breadcrumb`].
@@ -49,21 +49,7 @@ impl<'a, Message: Clone + 'a> From<Breadcrumb<Message>> for Element<'a, Message>
             let item = iced_button(label(l, iced::font::Weight::Normal))
                     .padding(pad)
                     .on_press_maybe(m.clone())
-                    .class(BtnClass::custom(|th: &Theme, status| {
-                        let c = th.colors();
-                        let (fill, fg) = match status {
-                            iced_button::Status::Hovered | iced_button::Status::Pressed => {
-                                (Some(c.surface_hover), c.text_primary)
-                            }
-                            _ => (None, c.text_secondary),
-                        };
-                        iced_button::Style {
-                            background: fill.map(bg),
-                            text_color: color(fg),
-                            border: rounded(th.tokens().shape.slight),
-                            ..iced_button::Style::default()
-                        }
-                    }));
+                    .class(BtnClass::Crumb);
             r = r.push(focusable(item).on_activate_maybe(m).ring(Ring::Outside).radius(t.shape.slight));
             r = r.push(icon("chevron-right").px(s.icon_sm).class(TextClass::Muted));
         }

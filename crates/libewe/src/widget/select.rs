@@ -30,7 +30,7 @@ use super::button::ControlSize;
 use super::field::{FieldProps, field_props};
 use super::input::{Look, frame};
 use crate::icon::{codepoint, icon};
-use crate::theme::{self, Button as BtnClass, Container, Text as TextClass, TextField as InputClass, Theme, color, outline, rounded};
+use crate::theme::{self, Button as BtnClass, Container, Text as TextClass, TextField as InputClass, Theme, color, outline};
 use crate::typography::{Type, styled};
 use crate::{Element, font};
 
@@ -334,16 +334,7 @@ fn input_tag<'a, Message: Clone + 'a>(label: String, on_remove: Message) -> Elem
         .width(s.line_xs)
         .height(s.line_xs)
         .on_press(on_remove)
-        .class(BtnClass::custom(|th: &Theme, status| {
-            let c = th.colors();
-            let hot = matches!(status, iced_button::Status::Hovered | iced_button::Status::Pressed);
-            iced_button::Style {
-                background: hot.then(|| theme::bg(c.surface_pressed)),
-                text_color: color(if hot { c.text_primary } else { c.text_secondary }),
-                border: rounded(th.tokens().shape.full),
-                ..iced_button::Style::default()
-            }
-        }));
+        .class(BtnClass::TagRemove { selected: false });
     container(
         row![styled(Type::Caption, label).font(font::sans(iced::font::Weight::Medium)).wrapping(text::Wrapping::None), remove]
             .spacing(s.space_xxs)

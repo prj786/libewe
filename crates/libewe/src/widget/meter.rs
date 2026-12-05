@@ -16,7 +16,7 @@ use iced::widget::{Column, Row, container, row, space, text};
 use iced::{Alignment, Length, Pixels, border};
 
 use crate::icon::icon;
-use crate::theme::{self, Container, Text as TextClass, Theme, bg};
+use crate::theme::{self, Container, Text as TextClass};
 use crate::typography::{Type, apply};
 use crate::{Element, font};
 
@@ -168,16 +168,8 @@ fn segment_color(c: &ewe_tokens::Colors, i: usize) -> ewe_tokens::Rgba {
     [c.accent, c.info, c.success, c.warning][i % 4]
 }
 
-fn fill_box<'a, Message: 'a>(width: Length, h: f32, radius: border::Radius, paint: impl Fn(&ewe_tokens::Colors) -> ewe_tokens::Rgba + 'a) -> Element<'a, Message> {
-    container(space().width(Length::Fill).height(h))
-        .width(width)
-        .height(h)
-        .class(Container::custom(move |th: &Theme| container::Style {
-            background: Some(bg(paint(th.colors()))),
-            border: iced::Border { radius, ..iced::Border::default() },
-            ..container::Style::default()
-        }))
-        .into()
+fn fill_box<'a, Message: 'a>(width: Length, h: f32, radius: border::Radius, color: ewe_tokens::Rgba) -> Element<'a, Message> {
+    container(space().width(Length::Fill).height(h)).width(width).height(h).class(Container::fill_rounded(color, radius)).into()
 }
 
 impl<'a, Message: 'a> From<Meter<'a>> for Element<'a, Message> {
@@ -225,7 +217,7 @@ impl<'a, Message: 'a> From<Meter<'a>> for Element<'a, Message> {
                     continue;
                 }
                 let radius = if i == 0 { round_left } else { border::Radius::default() };
-                r = r.push(fill_box(Length::FillPortion(portions(sf).0.max(1)), h, radius, move |c| segment_color(c, i)));
+                r = r.push(fill_box(Length::FillPortion(portions(sf).0.max(1)), h, radius, segment_color(&t.color, i)));
             }
             if used < 1.0 {
                 r = r.push(space().width(Length::FillPortion(portions(used).1.max(1))).height(h));
@@ -244,7 +236,7 @@ impl<'a, Message: 'a> From<Meter<'a>> for Element<'a, Message> {
                 let (a, b) = portions(part);
                 let mut inner = Row::new().height(h);
                 if a > 0 {
-                    inner = inner.push(fill_box(Length::FillPortion(a), h, radius, fill));
+                    inner = inner.push(fill_box(Length::FillPortion(a), h, radius, fill(&t.color)));
                 }
                 if b > 0 {
                     inner = inner.push(space().width(Length::FillPortion(b)).height(h));
@@ -253,11 +245,7 @@ impl<'a, Message: 'a> From<Meter<'a>> for Element<'a, Message> {
                     container(inner)
                         .width(Length::FillPortion(1))
                         .height(h)
-                        .class(Container::custom(move |th: &Theme| container::Style {
-                            background: Some(bg(th.colors().surface_hover)),
-                            border: iced::Border { radius, ..iced::Border::default() },
-                            ..container::Style::default()
-                        })),
+                        .class(Container::fill_rounded(t.color.surface_hover, radius)),
                 );
             }
             r.width(Length::Fill).into()
@@ -265,7 +253,7 @@ impl<'a, Message: 'a> From<Meter<'a>> for Element<'a, Message> {
             let (a, b) = portions(f);
             let mut r = Row::new().height(h);
             if a > 0 {
-                r = r.push(fill_box(Length::FillPortion(a), h, border::radius(full), fill));
+                r = r.push(fill_box(Length::FillPortion(a), h, border::radius(full), fill(&t.color)));
             }
             if b > 0 {
                 r = r.push(space().width(Length::FillPortion(b)).height(h));
@@ -276,18 +264,13 @@ impl<'a, Message: 'a> From<Meter<'a>> for Element<'a, Message> {
         let mut col = Column::new().spacing(s.space_xs).width(Length::Fill).push(head).push(track);
         if breakdown {
             let swatch = |i: Option<usize>| -> Element<'a, Message> {
+                let c = &t.color;
+                let color = match i {
+                    Some(i) => segment_color(c, i),
+                    None => c.surface_hover,
+                };
                 container(space().width(s.space_s).height(s.space_s))
-                    .class(Container::custom(move |th: &Theme| {
-                        let c = th.colors();
-                        container::Style {
-                            background: Some(bg(match i {
-                                Some(i) => segment_color(c, i),
-                                None => c.surface_hover,
-                            })),
-                            border: theme::rounded(th.tokens().shape.border_2),
-                            ..container::Style::default()
-                        }
-                    }))
+                    .class(Container::fill_rounded(color, t.shape.border_2))
                     .into()
             };
             let entry = |sw: Element<'a, Message>, label: String| -> Element<'a, Message> {

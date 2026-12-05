@@ -22,12 +22,12 @@ use std::f32::consts::PI;
 
 use iced::widget::canvas::{LineCap, LineJoin, Path, Stroke};
 use iced::widget::{Column, button as iced_button, container, row, rule, text};
-use iced::{Alignment, Length, Padding, Point, Vector, border};
+use iced::{Alignment, Length, Padding, Point, Vector};
 
 use crate::focus::{Ring, focusable};
 use crate::icon::icon;
 use crate::motion::{self, Speed};
-use crate::theme::{self, Button as BtnClass, Container, Divider, Text as TextClass, Theme, bg, color};
+use crate::theme::{self, Button as BtnClass, Container, Divider, Text as TextClass, Theme, color};
 use crate::typography::{Type, apply};
 use crate::Element;
 
@@ -123,29 +123,15 @@ impl<'a, Message: Clone + 'a> From<Accordion<'a, Message>> for Element<'a, Messa
             head = head.push(apply(text(item.title), Type::BodyStrong).class(TextClass::Primary).width(Length::Fill));
             head = head.push(chevron(item.open));
             // the trigger's hover follows the container's rounded corners
-            let top = if i == 0 { inner } else { 0.0 };
-            let bottom = if i + 1 == n && !item.open { inner } else { 0.0 };
-            let radius = border::Radius { top_left: top, top_right: top, bottom_right: bottom, bottom_left: bottom };
+            let (first, last) = (i == 0, i + 1 == n && !item.open);
+            let (top, bottom) = (if first { inner } else { 0.0 }, if last { inner } else { 0.0 });
             let toggle = a.on_toggle.as_ref().map(|f| f(i, !item.open));
             let trigger = iced_button(container(head).center_y(Length::Fill))
                     .padding(Padding::from([0.0, side]))
                     .height(s.control_xl)
                     .width(Length::Fill)
                     .on_press_maybe(toggle.clone())
-                    .class(BtnClass::custom(move |th: &Theme, status| {
-                        let c = th.colors();
-                        let fill = match status {
-                            iced_button::Status::Hovered => Some(c.surface_hover),
-                            iced_button::Status::Pressed => Some(c.surface_pressed),
-                            _ => None,
-                        };
-                        iced_button::Style {
-                            background: fill.map(bg),
-                            text_color: color(c.text_primary),
-                            border: iced::Border { radius, ..iced::Border::default() },
-                            ..iced_button::Style::default()
-                        }
-                    }));
+                    .class(BtnClass::AccordionTrigger { first, last });
             // the ring on the trigger's edge (`outline-offset: -1px`)
             col = col.push(focusable(trigger).on_activate_maybe(toggle).ring(Ring::Inside).radius(top.max(bottom)));
             if item.open {

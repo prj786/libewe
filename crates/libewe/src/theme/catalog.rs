@@ -18,6 +18,12 @@ use ewe_tokens::Rgba;
 /// A boxed style function: the escape hatch every class has.
 pub type StyleFn<'a, S, St> = Box<dyn Fn(&Theme, St) -> S + 'a>;
 
+/// Top corners rounded by `top`, bottom corners by `bottom` (rows inside a
+/// rounded card).
+fn corners(top: f32, bottom: f32) -> border::Radius {
+    border::Radius { top_left: top, top_right: top, bottom_right: bottom, bottom_left: bottom }
+}
+
 fn mix_toward(base: Rgba, toward: Rgba, amount: f32) -> Rgba {
     // The CSS mixes in OKLab; an sRGB mix is close enough at 12–24 % and keeps
     // this crate free of a colour-science dependency.
@@ -61,12 +67,26 @@ pub enum Button<'a> {
     Segment { selected: bool, accent: bool },
     /// A tab label (the underline is drawn by the Tabs widget).
     Tab { selected: bool },
-    /// An interactive card.
-    Card,
+    /// An interactive card (`selected`: `accent-subtle` with an `accent-text` outline).
+    Card { selected: bool },
     /// A text link (`quiet` = secondary text, underlined by the widget).
     Link { quiet: bool },
-    /// A tag chip (`selected` = filter on).
-    Tag { selected: bool },
+    /// A tag chip (`selected` = filter on). A tag with nothing to press (a
+    /// chosen value) still looks at rest; only `disabled` draws it disabled.
+    Tag { selected: bool, disabled: bool },
+    /// The 18px round `x` that removes a tag (also inside an input).
+    TagRemove { selected: bool },
+    /// A breadcrumb item: `text-secondary`, `surface-hover` on hover.
+    Crumb,
+    /// An accordion trigger: `surface-hover` / `surface-pressed`, its corners
+    /// following the card's (`first`: top; `last`: bottom, while closed).
+    AccordionTrigger { first: bool, last: bool },
+    /// A sortable table header: `text-muted`, `text-primary` when hovered or sorted.
+    TableHeader { sorted: bool },
+    /// A table row: `accent-subtle` when selected, `surface-hover` and
+    /// `surface-pressed` when `clickable`; the `last` row rounds its bottom
+    /// corners into the card's.
+    TableRow { selected: bool, clickable: bool, last: bool },
     /// No chrome at all: for custom content that only needs a click.
     Plain,
     Custom(StyleFn<'a, button::Style, button::Status>),
@@ -191,12 +211,16 @@ impl button::Catalog for Theme {
                 (true, _) | (false, Hovered | Pressed) => base(None, None, c.text_primary, s.slight),
                 (false, Active) => base(None, None, c.text_secondary, s.slight),
             },
-            Button::Card => match status {
-                Hovered => base(Some(c.surface_hover), Some(c.border_subtle), c.text_primary, s.rounded),
-                Pressed => base(Some(c.surface_pressed), Some(c.border_subtle), c.text_primary, s.rounded),
-                Disabled => base(Some(c.surface_raised), Some(c.border_subtle), c.text_disabled, s.rounded),
-                Active => base(Some(c.surface_raised), Some(c.border_subtle), c.text_primary, s.rounded),
-            },
+            Button::Card { selected } => {
+                let text = if status == Disabled { c.text_disabled } else { c.text_primary };
+                let (fill, line) = match (selected, status) {
+                    (true, _) => (c.accent_subtle, c.accent_text),
+                    (false, Hovered) => (c.surface_hover, c.border_subtle),
+                    (false, Pressed) => (c.surface_pressed, c.border_subtle),
+                    (false, Active | Disabled) => (c.surface_raised, c.border_subtle),
+                };
+                base(Some(fill), Some(line), text, s.rounded)
+            }
             Button::Link { quiet } => {
                 let text = match (quiet, status) {
                     (_, Disabled) => c.text_disabled,
@@ -207,13 +231,57 @@ impl button::Catalog for Theme {
                 };
                 base(None, None, text, s.border_2)
             }
-            Button::Tag { selected } => match (selected, status) {
-                (_, Disabled) => base(None, Some(c.border_subtle), c.text_disabled, s.full),
-                (true, _) => base(Some(c.accent_subtle), Some(c.accent_text), c.accent_text, s.full),
-                (false, Hovered) => base(Some(c.surface_hover), Some(c.border_strong), c.text_primary, s.full),
-                (false, Pressed) => base(Some(c.surface_pressed), Some(c.border_strong), c.text_primary, s.full),
-                (false, Active) => base(None, Some(c.border_strong), c.text_secondary, s.full),
+            Button::Tag { selected, disabled } => {
+                // iced calls a button without a message disabled; a tag is
+                // disabled only when it says so
+                let status = if status == Disabled && !disabled { Active } else { status };
+                match (selected, status) {
+                    (_, Disabled) => base(None, Some(c.border_subtle), c.text_disabled, s.full),
+                    (true, _) => base(Some(c.accent_subtle), Some(c.accent_text), c.accent_text, s.full),
+                    (false, Hovered) => base(Some(c.surface_hover), Some(c.border_strong), c.text_primary, s.full),
+                    (false, Pressed) => base(Some(c.surface_pressed), Some(c.border_strong), c.text_primary, s.full),
+                    (false, Active) => base(None, Some(c.border_strong), c.text_secondary, s.full),
+                }
+            }
+            Button::TagRemove { selected } => match status {
+                Disabled => base(None, None, c.text_disabled, s.full),
+                Hovered | Pressed => base(Some(c.surface_pressed), None, c.text_primary, s.full),
+                Active => base(None, None, if *selected { c.accent_text } else { c.text_secondary }, s.full),
             },
+            Button::Crumb => match status {
+                Hovered | Pressed => base(Some(c.surface_hover), None, c.text_primary, s.slight),
+                Active | Disabled => base(None, None, c.text_secondary, s.slight),
+            },
+            Button::AccordionTrigger { first, last } => {
+                let inner = s.rounded - bw;
+                let (top, bottom) = (if *first { inner } else { 0.0 }, if *last { inner } else { 0.0 });
+                let fill = match status {
+                    Hovered => Some(c.surface_hover),
+                    Pressed => Some(c.surface_pressed),
+                    Active | Disabled => None,
+                };
+                button::Style {
+                    border: Border { radius: corners(top, bottom), ..Border::default() },
+                    ..base(fill, None, c.text_primary, 0.0)
+                }
+            }
+            Button::TableHeader { sorted } => {
+                let text = if *sorted || matches!(status, Hovered | Pressed) { c.text_primary } else { c.text_muted };
+                button::Style { text_color: color(text), ..button::Style::default() }
+            }
+            Button::TableRow { selected, clickable, last } => {
+                let fill = match status {
+                    _ if *selected => Some(c.accent_subtle),
+                    Hovered if *clickable => Some(c.surface_hover),
+                    Pressed if *clickable => Some(c.surface_pressed),
+                    _ => None,
+                };
+                let bottom = if *last { s.rounded - bw } else { 0.0 };
+                button::Style {
+                    border: Border { radius: corners(0.0, bottom), ..Border::default() },
+                    ..base(fill, None, c.text_primary, 0.0)
+                }
+            }
             Button::Plain => button::Style {
                 background: None,
                 text_color: color(c.text_primary),
@@ -292,6 +360,11 @@ pub enum Container<'a> {
     ListRaised,
     /// A card.
     Card,
+    /// A card's surface in a state: `selected` (`accent-subtle`, `accent-text`
+    /// outline) or `disabled` (`text-disabled`).
+    CardState { selected: bool, disabled: bool },
+    /// A table's header band: `surface-base`, its top corners following the card's.
+    TableHead,
     /// A sunken well (code, previews).
     Sunken,
     /// Menus and dropdowns: `surface-overlay`, `rounded`, `shadow-float`.
@@ -320,14 +393,26 @@ pub enum Container<'a> {
     Header,
     /// The track of a progress bar or slider drawn by hand.
     Track,
-    /// A filled area in an arbitrary role colour (swatches, previews).
-    Fill(Rgba),
+    /// A solid fill in one colour, no outline, rounded by `radius` (lines,
+    /// bars, indicators, dots, swatches). Build with [`Container::fill`].
+    Fill { color: Rgba, radius: border::Radius },
     Custom(Box<dyn Fn(&Theme) -> container::Style + 'a>),
 }
 
 impl<'a> Container<'a> {
     pub fn custom(f: impl Fn(&Theme) -> container::Style + 'a) -> Self {
         Container::Custom(Box::new(f))
+    }
+
+    /// A square solid fill in `color` (read it from the tokens: a role,
+    /// possibly with an alpha).
+    pub fn fill(color: Rgba) -> Self {
+        Container::Fill { color, radius: border::Radius::default() }
+    }
+
+    /// A solid fill rounded by `radius` (a token, or per-corner radii).
+    pub fn fill_rounded(color: Rgba, radius: impl Into<border::Radius>) -> Self {
+        Container::Fill { color, radius: radius.into() }
     }
 }
 
@@ -393,7 +478,25 @@ impl container::Catalog for Theme {
             }
             Container::Header => surf(c.surface_base, None, 0.0, none),
             Container::Track => surf(c.surface_hover, None, s.full, none),
-            Container::Fill(fill) => surf(*fill, None, s.primary, none),
+            Container::CardState { selected, disabled } => {
+                let (fill, line) = if *selected { (c.accent_subtle, c.accent_text) } else { (c.surface_raised, c.border_subtle) };
+                container::Style {
+                    background: Some(bg(fill)),
+                    border: outline(line, bw, s.rounded),
+                    text_color: Some(color(if *disabled { c.text_disabled } else { c.text_primary })),
+                    ..container::Style::default()
+                }
+            }
+            Container::TableHead => container::Style {
+                background: Some(bg(c.surface_base)),
+                border: Border { radius: corners(s.rounded - bw, 0.0), ..Border::default() },
+                ..container::Style::default()
+            },
+            Container::Fill { color: fill, radius } => container::Style {
+                background: Some(bg(*fill)),
+                border: Border { radius: *radius, ..rounded(0.0) },
+                ..container::Style::default()
+            },
             Container::Custom(f) => f(self),
         }
     }

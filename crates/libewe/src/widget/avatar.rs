@@ -231,11 +231,7 @@ impl<'a, Message: 'a> From<Avatar<'a>> for Element<'a, Message> {
         if a.ring {
             container(face)
                 .padding(sh.border_2)
-                .class(Container::custom(move |th: &Theme| container::Style {
-                    background: Some(bg(th.colors().surface_base)),
-                    border: rounded(radius + th.tokens().shape.border_2),
-                    ..container::Style::default()
-                }))
+                .class(Container::fill_rounded(t.color.surface_base, radius + sh.border_2))
                 .into()
         } else {
             face

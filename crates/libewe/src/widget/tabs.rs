@@ -19,7 +19,7 @@ use iced::{Alignment, Length, Padding, Pixels};
 
 use crate::focus::{self, Axis, Ring, focusable};
 use crate::icon::icon;
-use crate::theme::{self, Button as BtnClass, Container, Divider, Theme, Tone, bg, rounded};
+use crate::theme::{self, Button as BtnClass, Container, Divider, Tone};
 use crate::widget::badge::badge_count;
 use crate::widget::size::ControlSize;
 use crate::{Element, font};
@@ -124,11 +124,7 @@ impl<'a, Id: Clone + PartialEq + 'a, Message: Clone + 'a> From<Tabs<'a, Id, Mess
                 .class(BtnClass::Tab { selected });
             let button = focusable(button).on_activate_maybe(msg).ring(Ring::Outside).radius(t.shape.slight);
             let indicator = container(space().width(Length::Fill).height(bar)).width(Length::Fill).height(bar).class(
-                Container::custom(move |th: &Theme| container::Style {
-                    background: selected.then(|| bg(th.colors().accent)),
-                    border: rounded(th.tokens().shape.border_2),
-                    ..container::Style::default()
-                }),
+                if selected { Container::fill_rounded(t.color.accent, t.shape.border_2) } else { Container::Transparent },
             );
             list = list.push(column![button, indicator].width(Length::Shrink));
         }
