@@ -156,6 +156,7 @@ fn text_fields(g: &Gallery) -> Element<'_, Message> {
         cell("Error", text_field("Placeholder", g.text("tf-error")).invalid(true).on_input(input("tf-error")), w),
         cell("Disabled", text_field::<Message>("Placeholder", "").disabled(true), w),
         cell("Read-only", text_field("", g.text("tf-ro")).read_only(true).on_input(input("tf-ro")), w),
+        cell("Borderless", text_field("Placeholder", g.text("tf-bare")).borderless(true).on_input(input("tf-bare")), w),
     ]);
     let labelled = row![
         text_field("ewe-laptop", g.text("device"))
@@ -237,6 +238,15 @@ fn search_fields(g: &Gallery) -> Element<'_, Message> {
                 w,
             ),
             cell("Disabled", search_field::<Message>("Search", "").disabled(true), w),
+            cell(
+                "Borderless · lg, a filter in a toolbar",
+                search_field("Filter", g.text("search-bare"))
+                    .size(ControlSize::Lg)
+                    .borderless(true)
+                    .on_input(input("search-bare"))
+                    .on_clear(clear("search-bare")),
+                w,
+            ),
         ]),
         cell(
             "Launcher · xl · 40px",

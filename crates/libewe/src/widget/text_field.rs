@@ -12,7 +12,16 @@
 //!     .shortcut(["Ctrl", "K"])
 //!     .on_input(Msg::Query)
 //!     .on_clear(Msg::ClearQuery)            // the x button and Esc
+//! // a sunken well in a toolbar: no outline until focused
+//! search_field("Filter", &self.filter).size(ControlSize::Lg).borderless(true)
 //! ```
+//!
+//! **Borderless** is not in the Text field or Search field card (their box
+//! always has a 1px `border-strong` outline). It is ewe Files' filter and
+//! path field (`files.css`, `.fm-filter`): `surface-sunken` with a
+//! transparent outline at rest and on hover, the `focus-ring` outline while
+//! focused and the `danger` one on an error, as the card's states have it —
+//! for a field that sits among other sunken wells (a path bar, a view switch).
 
 use iced::widget::{row, text, text_input};
 use iced::{Alignment, Length, Padding, Pixels, keyboard};
@@ -45,6 +54,7 @@ pub struct TextField<'a, Message> {
     read_only: bool,
     disabled: bool,
     mono: bool,
+    borderless: bool,
     id: Option<iced::widget::Id>,
     width: Length,
     props: FieldProps,
@@ -70,6 +80,7 @@ pub fn text_field<'a, Message>(placeholder: impl Into<String>, value: impl Into<
         read_only: false,
         disabled: false,
         mono: false,
+        borderless: false,
         id: None,
         width: Length::Fill,
         props: FieldProps::default(),
@@ -156,6 +167,13 @@ impl<'a, Message: Clone + 'a> TextField<'a, Message> {
         self.mono = mono;
         self
     }
+    /// A sunken well with no outline until it is focused (`focus-ring`) or
+    /// in error (`danger`); no hover outline. Not in the Text field card:
+    /// ewe Files' filter and path field (see the [module](self) docs).
+    pub fn borderless(mut self, borderless: bool) -> Self {
+        self.borderless = borderless;
+        self
+    }
     pub fn id(mut self, id: impl Into<iced::widget::Id>) -> Self {
         self.id = Some(id.into());
         self
@@ -230,8 +248,13 @@ impl<'a, Message: Clone + 'a> From<TextField<'a, Message>> for Element<'a, Messa
         }
 
         let invalid = f.props.shows_error();
-        let mut boxed =
-            frame(content, f.size).look(Look { error: invalid, read_only: f.read_only, disabled, ..Look::default() });
+        let mut boxed = frame(content, f.size).look(Look {
+            error: invalid,
+            read_only: f.read_only,
+            disabled,
+            borderless: f.borderless,
+            ..Look::default()
+        });
         if button_at_end {
             // `.ewe-input .ewe-iconbtn { margin-right: -space-xs }`
             boxed = boxed.padding(Padding {
@@ -337,6 +360,12 @@ impl<'a, Message: Clone + 'a> SearchField<'a, Message> {
     }
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.inner = self.inner.disabled(disabled);
+        self
+    }
+    /// A sunken well with no outline until focused: see
+    /// [`TextField::borderless`].
+    pub fn borderless(mut self, borderless: bool) -> Self {
+        self.inner = self.inner.borderless(borderless);
         self
     }
     pub fn id(mut self, id: impl Into<iced::widget::Id>) -> Self {

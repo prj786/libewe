@@ -99,7 +99,9 @@ it (`one_tooltip_takes_a_plain_label_or_a_rich_tip`).
 
 ## iced 0.14 facts that bite
 
-- No min-height: put a `space().height(h)` strut in a row (see `widget/list.rs`).
+- No min-height (or min-width): put a `space().height(h)` strut in a row (see
+  `widget/list.rs`), or wrap the content in `widget::bounded(..)` with
+  `.min_width` / `.max_width` / `.min_height` / `.max_height` (CSS's four).
   Never give a spacer a `Fixed(0)` side (`.width(0)`, `.height(0)`):
   `Row`/`Column::push` silently drop such children (`Size::is_void`,
   iced_widget 0.14.2) — leave the unused side `Shrink`.

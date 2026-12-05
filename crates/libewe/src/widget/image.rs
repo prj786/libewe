@@ -26,7 +26,10 @@
 //!   returns a `Task` that decodes on one of a few shared worker threads
 //!   (at most four), so a folder of photos never blocks a frame. EXIF
 //!   orientation is applied. SVG is not decoded here (draw it with
-//!   [`crate::widget::app_icon()`] or iced's `svg`).
+//!   [`crate::widget::app_icon()`] or iced's `svg`). [`Images::get`] says
+//!   `Loading` for anything not ready, asked for or not; [`Images::state`]
+//!   says `None` for a source nobody asked for, so a view can draw a glyph
+//!   (not a skeleton) and ask only once.
 //! - **Thumbnails:** [`ImageSource::thumbnail`] first reads the freedesktop
 //!   thumbnail cache (`~/.cache/thumbnails/{normal,large}/<md5 of the URI>.png`,
 //!   checked against the file's `Thumb::MTime`), **read only** — libewe never
@@ -310,13 +313,32 @@ impl Images {
         }
     }
 
-    /// What `source` shows now: `Loading` until it was asked for and arrived.
+    /// What `source` shows now, for [`image()`]: `Loading` until it was asked
+    /// for and arrived — also for a source nobody asked for ([`Images::state`]
+    /// tells the two apart).
     pub fn get(&self, source: &ImageSource) -> ImageState {
-        match self.entries.get(source) {
-            Some((Entry::Ready(d), _)) => ImageState::Ready(d.handle.clone()),
-            Some((Entry::Failed, _)) => ImageState::Failed,
-            Some((Entry::Loading, _)) | None => ImageState::Loading,
-        }
+        self.state(source).unwrap_or(ImageState::Loading)
+    }
+
+    /// Where `source` stands: `None` when nobody asked for it (or it was let
+    /// go to stay in budget, or forgotten) — ask with [`Images::load`];
+    /// `Some(Loading)` while it is on its way; `Some(Ready)` or
+    /// `Some(Failed)` once it arrived. A list that draws a glyph until the
+    /// thumbnail is ready asks only for `None` and never shows a skeleton.
+    ///
+    /// ```ignore
+    /// match self.images.state(&src) {
+    ///     Some(ImageState::Ready(h)) => image(h).into(),
+    ///     None => { wanted.push(src); glyph.into() }   // ask once (in update)
+    ///     Some(_) => glyph.into(),                      // on its way, or failed
+    /// }
+    /// ```
+    pub fn state(&self, source: &ImageSource) -> Option<ImageState> {
+        self.entries.get(source).map(|(entry, _)| match entry {
+            Entry::Ready(d) => ImageState::Ready(d.handle.clone()),
+            Entry::Failed => ImageState::Failed,
+            Entry::Loading => ImageState::Loading,
+        })
     }
 
     /// The decoded picture, with its size.
@@ -745,6 +767,26 @@ mod tests {
         assert!(images.get(&sb).is_ready());
         assert!(images.get(&sa).is_loading(), "evicted: asking again would decode again");
         assert_eq!(images.bytes(), 256);
+    }
+
+    #[test]
+    fn state_tells_never_asked_from_on_its_way() {
+        let dir = tempfile::tempdir().unwrap();
+        let (a, gone) = (dir.path().join("a.png"), dir.path().join("gone.png"));
+        png(&a, 4, 4);
+        let mut images = Images::new();
+        let (sa, sg) = (ImageSource::thumbnail(&a, ThumbSize::Normal), ImageSource::file(&gone));
+        assert_eq!(images.state(&sa), None, "nobody asked");
+        assert!(images.get(&sa).is_loading(), "`get` still draws a skeleton for it");
+        assert!(images.begin(&sa));
+        assert_eq!(images.state(&sa), Some(ImageState::Loading), "asked, on its way");
+        images.update(ImageLoaded { source: sa.clone(), result: decode(&sa) });
+        assert!(images.state(&sa).is_some_and(|s| s.is_ready()));
+        assert!(images.begin(&sg));
+        images.update(ImageLoaded { source: sg.clone(), result: decode(&sg) });
+        assert_eq!(images.state(&sg), Some(ImageState::Failed), "asked, and it failed: don't ask again");
+        images.forget(&a);
+        assert_eq!(images.state(&sa), None, "forgotten: ask again");
     }
 
     #[test]

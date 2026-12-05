@@ -1,11 +1,12 @@
-//! Layout: cards, key–value lists, accordions, tabs and tables.
+//! Layout: cards, key–value lists, accordions, tabs, tables, and `bounded`
+//! (CSS min-width / max-width).
 
 use ewe::app::Core;
 use ewe::prelude::*;
 use ewe::theme::{Container, Text as TextClass};
 use ewe::widget::{
-    ControlSize, Sort, accordion, accordion_item, badge, button, card, cell, column, container, key_value, kv, page,
-    row, section_header, tab, table, table_column, table_row, tabs, toggler,
+    ControlSize, Sort, accordion, accordion_item, badge, bounded, button, card, cell, column, container, ellipsis,
+    key_value, kv, page, row, section_header, tab, table, table_column, table_row, tabs, toggler,
 };
 
 use crate::{Gallery, Message};
@@ -221,6 +222,42 @@ fn tab_lists<'a>(g: &'a Gallery) -> Element<'a, Message> {
     .into()
 }
 
+/// Chips as a file manager's tabs draw them: at least 2 × `control-2xl`, as
+/// wide as the label, at most `panel-sm` — where the label truncates and the
+/// close glyph keeps its room.
+fn bounded_chips<'a>() -> Element<'a, Message> {
+    let t = ewe::theme::tokens();
+    let s = &t.size;
+    let chip = |label: &'a str| -> Element<'a, Message> {
+        let inner = row![
+            icon("folder").class(TextClass::Secondary),
+            ellipsis(label).style(Type::Body).width(Length::Fill),
+            icon("x").size(IconSize::Sm).class(TextClass::Muted),
+        ]
+        .spacing(s.space_xs)
+        .align_y(Alignment::Center)
+        .width(Length::Fill);
+        let boxed = container(inner)
+            .padding(Padding { top: 0.0, right: s.space_xs, bottom: 0.0, left: s.space_s })
+            .height(s.control_md)
+            .center_y(s.control_md)
+            .width(Length::Fill)
+            .class(Container::Card);
+        bounded(boxed).min_width(2.0 * s.control_2xl).max_width(s.panel_sm).into()
+    };
+    column![
+        row![
+            chip("home"),
+            chip("Documents and drafts"),
+            chip("A folder whose name is much too long for one tab, so it truncates")
+        ]
+        .spacing(s.space_xxs),
+        cap("bounded(..).min_width(2 × control-2xl).max_width(panel-sm): short, as wide as the label, truncated"),
+    ]
+    .spacing(s.space_s)
+    .into()
+}
+
 const APPS: [(&str, &str, &str, &str, u32, bool); 4] = [
     ("Firefox", "globe", "130.0-1", "extra", 238, false),
     ("kitty", "terminal", "0.36.4-1", "extra", 31, true),
@@ -324,6 +361,8 @@ pub fn view<'a>(g: &'a Gallery, _core: &'a Core) -> Element<'a, Message> {
         .push(tab_lists(g))
         .push(section_header("Table").overline())
         .push(packages(g))
+        .push(section_header("Bounded").overline())
+        .push(bounded_chips())
         .max_width(960.0)
         .into()
 }
