@@ -28,7 +28,8 @@ button("Install").primary().on_press(Msg::Install)
 | `on_press(msg)` | — | things that act: Button, Icon button, Group item, Split button (main part), Card, List row, Table row, Link, Tag, Menu item |
 | `on_toggle(f)` | `bool`, the state asked for | Switch, Switch row, Checkbox; Accordion gets `(index, open)` |
 | `on_change(f)` | the new value | value controls: Slider, Segmented control, Radio, Radio group, Tabs, Select, Combobox, Number stepper, Date picker, Time field, Calendar, Accent picker, Shortcut recorder |
-| `on_select(f)` | the item picked | a list that picks one of its items: Side nav (`Id`), Step indicator (`index`), Table row checkboxes (`index, checked`; header box: `on_select_all(checked)`) |
+| `on_select(f)` | the item picked | a list that picks one of its items: Side nav (`Id`), Step indicator (`index`), Table row checkboxes (`index, checked`; header box: `on_select_all(checked)`), Virtual list and grid (a `selection::Pick`: the click or key with its modifiers, for `Selection::apply`) |
+| `on_activate(f)` | the item opened (`index`) | a list whose items open: Virtual list and grid (Enter, a double click); `focus::focusable` (`msg`: Enter/Space on one control) |
 | `on_input(f)` / `on_submit(msg)` | text / — | text entry, as in iced: Text field, Search field, Combobox (`on_input` only) |
 | `on_close(msg)` | — | whatever has a close: Dialog, Sheet, Popover, Toast (preview), Inline alert; and Select/Combobox menus closing |
 | `on_clear(msg)` | — | a clear (`x`) button: Text field, Search field (also its first Esc), Shortcut recorder |
@@ -42,6 +43,12 @@ drop zone's choose button), `on_custom` (the accent picker's custom swatch),
 `on_reset` (the shortcut recorder's recording), `on_paste` / `on_escape` (a
 text field), `on_action` (a textarea, as iced's text editor).
 
+A virtual list draws its rows itself from `|index| -> Element` and reports
+picks with the modifiers held; rows get no `on_press` (see
+`widget::virtual_list`). The **selection model** is `ewe::selection::Selection`
+— anchor, cursor (`focus()`), `apply(Pick)` — the one place Ctrl/Shift
+semantics live; a table's checkbox column feeds it `set(i, checked)`.
+
 Never: a callback hidden in an adjective (`copyable(msg)`, `clearable(msg)`),
 a noun (`back(msg)`), or two closures in one setter.
 
@@ -51,6 +58,9 @@ a noun (`back(msg)`), or two closures in one setter.
   `Dialog::primary_action` / `secondary_action`, `Toast::action`,
   `Breadcrumb::item`, `TextField::trailing_action(icon, label, msg)`,
   `Combobox::chosen(values, on_remove)`.
+- **Tasks are functions**: `virtual_list::scroll_to(id, index)`,
+  `focus::to(id)` / `focus::reveal()`, `app::exit()`, and
+  `Core::open_window(spec)` / `Core::close_window(id)` (they need the core).
 - **Layers and subscriptions are functions**, not builders:
   `toaster(content, &toasts, Msg::Toast)`, `Toasts::view(on_event)`,
   `nav_shortcuts(order, on_select)` (a `Subscription`), `modal(base, dialog)`,
@@ -79,8 +89,10 @@ a noun (`back(msg)`), or two closures in one setter.
   (`sm` … `2xl`), Progress ring (`xl` 24, `2xl` 32, `3xl` 48 default, `4xl`
   drawn at the card's 96px).
 - Kept on their own because they are neither: `AvatarSize` (six steps, 24 …
-  96px), `DialogSize` (widths). Row height is `Density` (List rows), not a
-  size; Table says `dense()`; Card and Empty state say `compact()`.
+  96px), `DialogSize` (widths). Row height is `Density` (List rows and the
+  Virtual list — a row with a description is `Tall`; `row_height(px)` for the
+  rest), not a size; a Virtual grid takes `cell(Size)` and `gap(px)`; Table
+  says `dense()`; Card and Empty state say `compact()`.
 
 `widget::size` documents the table in code; a new component adds its row there
 and here.
@@ -123,6 +135,22 @@ One: `tooltip(content, tip)`, where `tip` is a `&str`/`String` (a label) or
 `tip("Title").description(..).shortcut([..])`. An Icon button carries one by
 itself (its label is its accessible name and tooltip). There is no other
 tooltip helper.
+
+## The runtime's words
+
+- **Windows**: `App::view` is the main window; `App::view_window(core, window)`
+  (default: `view`) draws any other, matching on `window.kind`;
+  `App::window_title`, `window_opened`, `window_closed` follow the same
+  pattern. `Core::open_window(WindowSpec::new("properties"))` is the only way
+  to open one (the runtime frames it); `core.windows` lists them, the main one
+  first. Sizes are remembered per kind (`Settings::remember_windows`,
+  `WindowSpec::remember`).
+- **Shortcuts**: `App::shortcuts()` returns `Shortcuts::new([Shortcut::new("Ctrl+F",
+  Msg::Find).label(..)])`; `.global()` fires while a field has the key; the
+  map's `keys_for(&msg)` feeds `menu_item(..).shortcut(..)` and
+  `tip(..).shortcut(..)`; `Shortcut::kbd()` is the caps. Super is refused.
+  The combination type is `shortcuts::Keys` (= `widget::Shortcut`, the
+  recorder's value).
 
 ## Paint and words
 

@@ -462,7 +462,12 @@ fn move_focus<Message>(
 }
 
 /// Which focusable (in tree order) has focus.
-fn focused_index<Message>(content: &mut Element<'_, Message>, tree: &mut Tree, layout: Layout<'_>, renderer: &Renderer) -> Option<usize> {
+fn focused_index<Message>(
+    content: &mut Element<'_, Message>,
+    tree: &mut Tree,
+    layout: Layout<'_>,
+    renderer: &Renderer,
+) -> Option<usize> {
     let mut survey = Survey::default();
     operate_child(content, tree, layout, renderer, &mut survey);
     survey.focused
@@ -586,7 +591,12 @@ impl<T> Operation<T> for ScrollNth {
 
 /// Scroll the focused control into view inside `content`, now. Returns whether
 /// anything scrolled.
-fn reveal_in<Message>(content: &mut Element<'_, Message>, tree: &mut Tree, layout: Layout<'_>, renderer: &Renderer) -> bool {
+fn reveal_in<Message>(
+    content: &mut Element<'_, Message>,
+    tree: &mut Tree,
+    layout: Layout<'_>,
+    renderer: &Renderer,
+) -> bool {
     let mut find = FindFocused::default();
     operate_child(content, tree, layout, renderer, &mut find);
     let Some((nth, delta)) = find.plan() else { return false };
@@ -999,8 +1009,16 @@ mod tests {
         assert_eq!(seen.delta_to_show(at(250.0, 32.0)), Some(Vector::ZERO), "in view: nothing to do");
         assert_eq!(seen.delta_to_show(at(150.0, 32.0)), Some(Vector::new(0.0, -50.0)), "above: scroll up to its top");
         assert_eq!(seen.delta_to_show(at(600.0, 32.0)), Some(Vector::new(0.0, 132.0)), "below: its bottom to the edge");
-        assert_eq!(seen.delta_to_show(at(300.0, 500.0)), Some(Vector::new(0.0, 100.0)), "taller than the view: show its top");
-        assert_eq!(seen.delta_to_show(Rectangle::new(iced::Point::new(10.0, 50.0), Size::new(10.0, 10.0))), None, "not inside");
+        assert_eq!(
+            seen.delta_to_show(at(300.0, 500.0)),
+            Some(Vector::new(0.0, 100.0)),
+            "taller than the view: show its top"
+        );
+        assert_eq!(
+            seen.delta_to_show(Rectangle::new(iced::Point::new(10.0, 50.0), Size::new(10.0, 10.0))),
+            None,
+            "not inside"
+        );
 
         let mut find = FindFocused { seen: vec![seen, seen], focused: Some((at(600.0, 32.0), 2)) };
         assert_eq!(find.plan(), Some((1, Vector::new(0.0, 132.0))), "the innermost scrollable before it");

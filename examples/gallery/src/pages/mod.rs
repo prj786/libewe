@@ -14,6 +14,7 @@ use crate::{Gallery, Message};
 mod buttons;
 mod calendar;
 pub mod controls;
+pub mod data;
 mod display;
 mod feedback;
 pub mod focus;
@@ -37,6 +38,7 @@ pub enum Page {
     Controls,
     Overlays,
     Calendar,
+    Data,
 }
 
 impl Page {
@@ -52,6 +54,7 @@ impl Page {
         Page::Controls,
         Page::Overlays,
         Page::Calendar,
+        Page::Data,
     ];
 
     /// The page's name in screenshots and `--page=`.
@@ -68,6 +71,7 @@ impl Page {
             Page::Focus => "focus",
             Page::Overlays => "overlays",
             Page::Calendar => "calendar",
+            Page::Data => "data",
         }
     }
 
@@ -90,6 +94,7 @@ static GROUPS: LazyLock<Vec<NavGroup<Page>>> = LazyLock::new(|| {
             NavItem::new(Page::Focus, "Keyboard focus", "keyboard"),
             NavItem::new(Page::Overlays, "Menus and overlays", "layers-2"),
             NavItem::new(Page::Calendar, "Calendar and pickers", "calendar"),
+            NavItem::new(Page::Data, "Data at scale", "database"),
         ])
         .heading("Components"),
     ]
@@ -112,5 +117,6 @@ pub fn view<'a>(g: &'a Gallery, core: &'a Core) -> Element<'a, Message> {
         Page::Focus => focus::view(g, core),
         Page::Overlays => overlays::view(g, core),
         Page::Calendar => calendar::view(g, core),
+        Page::Data => data::view(g, core),
     }
 }

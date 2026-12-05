@@ -10,10 +10,12 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-use ewe::app::{App, Core};
-use ewe::iced::Task;
+use ewe::app::{App, Core, Window, WindowSpec};
 use ewe::iced::widget::{combo_box, text_editor};
+use ewe::iced::{Task, window};
 use ewe::prelude::*;
+use ewe::selection::{Pick, Selection};
+use ewe::shortcuts::{Shortcut, Shortcuts};
 use ewe::widget::calendar::{Date, Time};
 use ewe::widget::{
     ControlSize, FileDrop, FileDropEvent, ToastEvent, Toasts, app_shell, button, column, file_drop_events, modal,
@@ -25,6 +27,8 @@ mod controls_tests;
 pub mod pages;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_data;
 #[cfg(test)]
 mod tests_display;
 
@@ -60,6 +64,15 @@ pub enum Message {
     Date(&'static str, Date),
     Time(&'static str, Time),
     Drop(FileDropEvent),
+    /// The data page's lists: a click or key on `"rows"` or `"cells"`.
+    Select(&'static str, Pick),
+    /// Enter or a double click on an item of the data page's lists.
+    Activate(&'static str, usize),
+    /// Scroll the data page's list to a row.
+    ScrollTo(usize),
+    OpenWindow,
+    CloseWindow(window::Id),
+    Quit,
 }
 
 #[derive(Default)]
@@ -81,6 +94,11 @@ pub struct Gallery {
     pub times: HashMap<&'static str, Time>,
     pub drop: FileDrop,
     pub dropped: Vec<PathBuf>,
+    /// The data page's selections.
+    pub rows: Selection,
+    pub cells: Selection,
+    /// The last item opened on the data page: `(which list, index)`.
+    pub opened: Option<(&'static str, usize)>,
 }
 
 impl Gallery {
@@ -118,6 +136,9 @@ impl Gallery {
         g.times.insert("from", ewe::widget::calendar::time(20, 0));
         g.times.insert("to", ewe::widget::calendar::time(7, 0));
         g.times.insert("alarm", ewe::widget::calendar::time(7, 30));
+        g.rows.click(2, ewe::selection::Modifiers::empty());
+        g.rows.click(4, ewe::selection::Modifiers::SHIFT);
+        g.cells.click(7, ewe::selection::Modifiers::empty());
         g
     }
 
@@ -171,7 +192,17 @@ impl Gallery {
                     self.dropped.push(path);
                 }
             }
+            Message::Select(k, p) => {
+                self.selection_mut(k).apply(p);
+            }
+            Message::Activate(k, i) => self.opened = Some((k, i)),
+            // handled by the runtime side (`App::update`): tasks
+            Message::ScrollTo(_) | Message::OpenWindow | Message::CloseWindow(_) | Message::Quit => {}
         }
+    }
+
+    fn selection_mut(&mut self, key: &str) -> &mut Selection {
+        if key == "cells" { &mut self.cells } else { &mut self.rows }
     }
 
     pub fn view<'a>(&'a self, core: &'a Core) -> Element<'a, Message> {
@@ -208,6 +239,15 @@ impl Gallery {
     }
 }
 
+/// The gallery's shortcut map (the data page lists it).
+pub fn shortcuts() -> Shortcuts<Message> {
+    Shortcuts::new([
+        Shortcut::new("Ctrl+N", Message::OpenWindow).label("Open a second window"),
+        Shortcut::new("Ctrl+L", Message::ScrollTo(pages::data::JUMP_TO)).label("Jump to row 50 000"),
+        Shortcut::new("Ctrl+Q", Message::Quit).label("Quit").global(),
+    ])
+}
+
 impl App for Gallery {
     type Message = Message;
     const ID: &'static str = "ewe-gallery";
@@ -219,13 +259,38 @@ impl App for Gallery {
         (Gallery::demo(page), Task::none())
     }
 
-    fn update(&mut self, _core: &Core, message: Message) -> Task<Message> {
-        Gallery::update(self, message);
-        Task::none()
+    fn update(&mut self, core: &Core, message: Message) -> Task<Message> {
+        match message {
+            Message::ScrollTo(i) => ewe::widget::virtual_list::scroll_to(pages::data::LIST_ID, i),
+            Message::OpenWindow => core.open_window(WindowSpec::new("second")),
+            Message::CloseWindow(id) => core.close_window(id),
+            Message::Quit => ewe::app::exit(),
+            m => {
+                Gallery::update(self, m);
+                Task::none()
+            }
+        }
     }
 
     fn view<'a>(&'a self, core: &'a Core) -> Element<'a, Message> {
         Gallery::view(self, core)
+    }
+
+    /// The second window (`WindowSpec::new("second")`): no rail, a header bar.
+    fn view_window<'a>(&'a self, core: &'a Core, window: &'a Window) -> Element<'a, Message> {
+        match window.kind.as_str() {
+            "second" => pages::data::window_view(self, core, window),
+            _ => self.view(core),
+        }
+    }
+
+    fn window_title(&self, _core: &Core, window: &Window) -> String {
+        format!("{} — {}", Self::NAME, window.kind)
+    }
+
+    /// Ctrl+N opens a second window, Ctrl+L jumps the data list, Ctrl+Q quits.
+    fn shortcuts(&self) -> Shortcuts<Message> {
+        shortcuts()
     }
 
     /// Ctrl+1 … Ctrl+9 jump to the pages, in rail order.

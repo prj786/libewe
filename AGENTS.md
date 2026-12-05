@@ -13,8 +13,8 @@ what is specific to this repo.
 |---|---|
 | `crates/ewe-tokens/` | the v3 design tokens, typed; reads + watches `~/.config/quickshell/theme-tokens.json`; no UI toolkit |
 | `crates/ewe-desktop/` | desktop integration, no UI toolkit: `ewe.conf` (read by dotted key, watched, written only through `ewe-conf set`), app state (`$XDG_STATE_HOME/<app-id>/`), XDG, desktop entries, icon theme, default apps (`mimeapps.list`, read only), open, `recently-used.xbel`, portals, notifications, Fluent i18n, panic → journal; libewe wraps it as `ewe::{desktop,dialog,notify,i18n}` |
-| `crates/libewe/` (lib `ewe`) | the toolkit: `theme` (Theme + every iced Catalog), `font`, `icon`, `typography`, `widget/*` (components), `app` (runtime); `API.md` is the builder vocabulary every component follows |
-| `examples/gallery/` | `ewe-gallery` (every component, a real app) and `ewe-shot` (headless PNGs) |
+| `crates/libewe/` (lib `ewe`) | the toolkit: `theme` (Theme + every iced Catalog), `font`, `icon`, `typography`, `widget/*` (components; `virtual_list` for data at scale), `focus` (Tab order, ring, scroll into view), `selection` (the selection model), `shortcuts` (the shortcut map), `app` (runtime: windows, remembered sizes, shortcuts); `API.md` is the builder vocabulary every component follows |
+| `examples/gallery/` | `ewe-gallery` (every component, a real app) and `ewe-shot` (headless PNGs); its `data` page is the 100 000-row list, the grid, the shortcut map and a second window |
 | `assets/fonts/` | Geist/Geist Mono static instances + Lucide.ttf (generated, see `tools/`) |
 | `tools/` | `gen-defaults.sh` (built-in schemes from the real `ewe-theme`), `gen-lucide.py`, `font-instance.py` |
 
@@ -122,3 +122,37 @@ it (`one_tooltip_takes_a_plain_label_or_a_rich_tip`).
   two lets every new process steal the name (`app/single.rs` clears them).
 - The regular sheep mark's strokes vanish below ~48px; use the bold cut
   (`widget::shell::mark(size, true, …)`) for brand marks in rails and headers.
+- **Widget operations never relayout or redraw.** After `widget::operate(..)`
+  (a `scroll_to`, a focus task) iced draws with the layout it has. A widget
+  whose layout depends on state an operation changed (the virtual list's
+  offset) checks for the difference on `Event::Window(RedrawRequested)` and
+  calls `shell.invalidate_layout()` there — `UserInterface::update` relayouts
+  before the draw. Operations also run in order with `Outcome::Chain` (two
+  passes: find, then act — `focus::reveal`).
+- **A `scrollable` reports its children unscrolled** to operations: the
+  content layout sits at the scrollable's origin and `translation` is the
+  scroll; focusables inside report bounds in that space. `iced_selector`
+  subtracts the translation for everything after a scrollable (and never adds
+  it back). A widget that lays its children out already scrolled (the virtual
+  list builds rows at their drawn position) must report `Vector::ZERO` as its
+  translation or `Simulator::click` lands on the wrong row.
+- **Building children in `layout`** (a virtual list, iced's `responsive`):
+  `Widget::layout` takes `&mut self`, so rows can be built there and kept in
+  the widget; their trees live in `tree.children`, kept by index so a row that
+  stays visible keeps its state; `diff` must then be a no-op and `children()`
+  empty. `overlay::from_children` needs the rows and the layout children 1:1.
+- **An iced `button` without `on_press` has `Status::Disabled`** whatever the
+  class says: a row that is selected but not itself clickable (its list
+  handles clicks) must have a `(selected, Disabled)` arm in the catalog, or
+  the fill disappears.
+- **`keyboard::listen` / `on_key_press` only see keys no widget captured**;
+  `text_input` captures what it uses (characters, its own Ctrl+A/C/V/X,
+  arrows, Delete) and lets the rest through — so Ctrl+F reaches the shortcut
+  map while typing, Delete does not. `event::listen_with` gets both with the
+  `Status`, which is how `Shortcut::global` works.
+- **`iced::daemon`** has no window of its own: the runtime opens the main
+  window in `boot` with `window::open`, learns every window from
+  `window::events()` (`Opened`, `Closed`, `Resized`) and quits with
+  `iced::exit()` when the last closes. `window::is_maximized(id)` is a `Task`,
+  so the remembered size is written only once that answer says "not
+  maximized".

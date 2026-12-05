@@ -259,9 +259,27 @@ impl Selection {
             return;
         }
         let end = index + count;
-        let shift = |i: usize| if i < index { Some(i) } else if i < end { None } else { Some(i - count) };
+        let shift = |i: usize| {
+            if i < index {
+                Some(i)
+            } else if i < end {
+                None
+            } else {
+                Some(i - count)
+            }
+        };
         self.items = self.items.iter().filter_map(|i| shift(*i)).collect();
-        let keep = |i: Option<usize>| i.and_then(|i| if i < index { Some(i) } else if i < end { Some(index) } else { Some(i - count) });
+        let keep = |i: Option<usize>| {
+            i.map(|i| {
+                if i < index {
+                    i
+                } else if i < end {
+                    index
+                } else {
+                    i - count
+                }
+            })
+        };
         self.focus = keep(self.focus);
         self.anchor = keep(self.anchor);
     }

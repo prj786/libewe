@@ -42,20 +42,20 @@
 use std::any::Any;
 
 use iced::advanced::layout::{Layout, Limits, Node};
+use iced::advanced::mouse::{Click, click};
 use iced::advanced::renderer::{self, Quad, Renderer as _};
 use iced::advanced::widget::operation::scrollable::{AbsoluteOffset, RelativeOffset};
 use iced::advanced::widget::operation::{Focusable as FocusableState, Operation, Scrollable as ScrollableState};
 use iced::advanced::widget::{self, Id, Tree, tree};
-use iced::advanced::mouse::{Click, click};
 use iced::advanced::{Clipboard, Shell, Widget, overlay};
 use iced::keyboard::{self, Key, Modifiers, key::Named};
 use iced::widget::{button, scrollable};
 use iced::{Background, Border, Event, Length, Point, Rectangle, Size, Task, Vector, border, mouse, touch, window};
 
-pub use crate::widget::list::Density;
 use crate::focus::{self, Ring};
 use crate::selection::{Pick, Selection, Step};
 use crate::theme::{self, Button as BtnClass, Theme, color};
+pub use crate::widget::list::Density;
 use crate::{Element, Renderer};
 
 /// What one wheel "line" scrolls, in pixels — iced's own step, so the wheel
@@ -116,10 +116,7 @@ impl Geometry {
     /// The cell of item `i`, relative to the list's origin, unscrolled.
     fn rect(&self, i: usize) -> Rectangle {
         let (row, col) = (i / self.cols, i % self.cols);
-        Rectangle::new(
-            Point::new(self.x0 + col as f32 * self.pitch.width, row as f32 * self.pitch.height),
-            self.cell,
-        )
+        Rectangle::new(Point::new(self.x0 + col as f32 * self.pitch.width, row as f32 * self.pitch.height), self.cell)
     }
 
     /// The item under a point relative to the list's origin, unscrolled.
@@ -424,12 +421,8 @@ impl<'a, Message: Clone + 'a> VirtualList<'a, Message> {
         }
         let s = &theme::tokens().size;
         let (thumb_w, margin, track_w, min_thumb) = (s.space_xs, s.space_xxs, s.space_s, s.control_lg);
-        let track = Rectangle {
-            x: bounds.x + bounds.width - track_w,
-            y: bounds.y,
-            width: track_w,
-            height: bounds.height,
-        };
+        let track =
+            Rectangle { x: bounds.x + bounds.width - track_w, y: bounds.y, width: track_w, height: bounds.height };
         let run = (bounds.height - 2.0 * margin).max(0.0);
         let thumb_h = (run * g.viewport.height / g.content_height).max(min_thumb).min(run);
         let travel = run - thumb_h;
@@ -571,7 +564,9 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for VirtualList<'
                 let hovered = if over_bar || !self.enabled() {
                     None
                 } else {
-                    cursor.position_in(bounds).and_then(|p| state.geometry.index_at(Point::new(p.x, p.y + state.offset)))
+                    cursor
+                        .position_in(bounds)
+                        .and_then(|p| state.geometry.index_at(Point::new(p.x, p.y + state.offset)))
                 };
                 if hovered != state.hovered || over_bar != state.bar_hovered {
                     state.hovered = hovered;
@@ -579,7 +574,9 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for VirtualList<'
                     shell.request_redraw();
                 }
             }
-            Event::Mouse(mouse::Event::WheelScrolled { delta }) if cursor.is_over(bounds) && !shell.is_event_captured() => {
+            Event::Mouse(mouse::Event::WheelScrolled { delta })
+                if cursor.is_over(bounds) && !shell.is_event_captured() =>
+            {
                 let dy = match delta {
                     mouse::ScrollDelta::Lines { y, .. } => -y * WHEEL_LINE,
                     mouse::ScrollDelta::Pixels { y, .. } => -y,
@@ -726,9 +723,11 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for VirtualList<'
             if self.on_select.is_some()
                 && state.drag.is_none()
                 && !state.bar_hovered
-                && let Some(i) = cursor.position_in(bounds).and_then(|p| g.index_at(Point::new(p.x, p.y + state.offset)))
-                && let Some(bg) = button::Catalog::style(theme, &BtnClass::Row { selected: false }, button::Status::Hovered)
-                    .background
+                && let Some(i) =
+                    cursor.position_in(bounds).and_then(|p| g.index_at(Point::new(p.x, p.y + state.offset)))
+                && let Some(bg) =
+                    button::Catalog::style(theme, &BtnClass::Row { selected: false }, button::Status::Hovered)
+                        .background
             {
                 renderer.fill_quad(
                     Quad {
@@ -775,7 +774,8 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for VirtualList<'
                         is_vertical_scrollbar_disabled: false,
                     }
                 };
-                let rail = scrollable::Catalog::style(theme, &<Theme as scrollable::Catalog>::default(), status).vertical_rail;
+                let rail =
+                    scrollable::Catalog::style(theme, &<Theme as scrollable::Catalog>::default(), status).vertical_rail;
                 if active {
                     // the track shows on hover: 8px `surface-hover`
                     renderer.fill_quad(
@@ -815,7 +815,10 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for VirtualList<'
         match inner {
             Some(i) => i,
             None if self.enabled()
-                && cursor.position_in(bounds).and_then(|p| state.geometry.index_at(Point::new(p.x, p.y + state.offset))).is_some() =>
+                && cursor
+                    .position_in(bounds)
+                    .and_then(|p| state.geometry.index_at(Point::new(p.x, p.y + state.offset)))
+                    .is_some() =>
             {
                 mouse::Interaction::Pointer
             }
@@ -944,7 +947,12 @@ mod tests {
         assert_eq!(s.offset, s.geometry.max_offset() / 2.0);
         ScrollableState::scroll_to(&mut s, AbsoluteOffset { x: None, y: Some(64.0) });
         assert_eq!(s.offset, 64.0);
-        ScrollableState::scroll_by(&mut s, AbsoluteOffset { x: 0.0, y: 32.0 }, Rectangle::default(), Rectangle::default());
+        ScrollableState::scroll_by(
+            &mut s,
+            AbsoluteOffset { x: 0.0, y: 32.0 },
+            Rectangle::default(),
+            Rectangle::default(),
+        );
         assert_eq!(s.offset, 96.0);
     }
 }

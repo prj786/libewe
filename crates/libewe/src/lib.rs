@@ -15,8 +15,11 @@
 //!   Enter/Space, arrow-key groups, scrolling the focused control into view.
 //! - [`selection`]: which items are selected, the anchor and the cursor; how
 //!   clicks and keys change them.
-//! - [`app`]: the runtime — window, app id, single instance, `--version`, live
-//!   theme, the app shell (rail, header, pane).
+//! - [`shortcuts`]: the app's shortcut map, dispatched by the runtime, shown
+//!   as key caps.
+//! - [`app`]: the runtime — windows (more than one), remembered sizes, app id,
+//!   single instance, `--version`, live theme, shortcuts, the app shell (rail,
+//!   header, pane).
 //! - [`desktop`]: `ewe.conf` (read, follow, write through `ewe-conf`), app
 //!   state, XDG, desktop entries, icons, default apps, open, recent files.
 //! - [`dialog`]: open / save through the portal — the shell's own picker.
@@ -37,6 +40,7 @@ pub mod icon;
 pub mod motion;
 pub mod notify;
 pub mod selection;
+pub mod shortcuts;
 pub mod theme;
 pub mod typography;
 pub mod widget;

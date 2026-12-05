@@ -65,7 +65,11 @@ fn rows<'a>(len: usize, sel: &Selection) -> Element<'a, Msg> {
 
 /// Plain text rows (`list_row` uses `ellipsis`, which the selector cannot read).
 fn plain<'a>(len: usize, sel: &Selection) -> Element<'a, Msg> {
-    virtual_list(len, |i| text(format!("Row {i}")).into()).selection(sel).on_select(Msg::Pick).on_activate(Msg::Open).into()
+    virtual_list(len, |i| text(format!("Row {i}")).into())
+        .selection(sel)
+        .on_select(Msg::Pick)
+        .on_activate(Msg::Open)
+        .into()
 }
 
 fn picks(sim: Sim<'_>) -> Vec<Pick> {
@@ -115,7 +119,10 @@ fn end_jumps_to_the_last_row_and_keeps_it_in_view() {
 fn arrows_select_shift_extends_and_page_keys_jump() {
     use Named::*;
     let none = Modifiers::empty();
-    let sel = drive(1000, &[(ArrowDown, none), (ArrowDown, none), (ArrowDown, Modifiers::SHIFT), (ArrowDown, Modifiers::SHIFT)]);
+    let sel = drive(
+        1000,
+        &[(ArrowDown, none), (ArrowDown, none), (ArrowDown, Modifiers::SHIFT), (ArrowDown, Modifiers::SHIFT)],
+    );
     assert_eq!(sel.selected().collect::<Vec<_>>(), vec![1, 2, 3]);
     assert_eq!(sel.focus(), Some(3));
     assert_eq!(sel.anchor(), Some(1));
@@ -134,7 +141,8 @@ fn arrows_select_shift_extends_and_page_keys_jump() {
 fn ctrl_arrows_move_the_cursor_alone_and_space_toggles() {
     use Named::*;
     let none = Modifiers::empty();
-    let sel = drive(100, &[(ArrowDown, none), (ArrowDown, Modifiers::CTRL), (ArrowDown, Modifiers::CTRL), (Space, none)]);
+    let sel =
+        drive(100, &[(ArrowDown, none), (ArrowDown, Modifiers::CTRL), (ArrowDown, Modifiers::CTRL), (Space, none)]);
     assert_eq!(sel.selected().collect::<Vec<_>>(), vec![0, 2]);
     assert_eq!(sel.focus(), Some(2));
 }
@@ -224,7 +232,9 @@ fn a_grid_moves_by_rows_and_columns() {
             .into()
     };
     // 600px wide: 5 columns (5 × 96 + 4 × 8 = 512)
-    for (k, m) in [(Named::ArrowRight, none), (Named::ArrowRight, none), (Named::ArrowDown, none), (Named::ArrowLeft, none)] {
+    for (k, m) in
+        [(Named::ArrowRight, none), (Named::ArrowRight, none), (Named::ArrowDown, none), (Named::ArrowLeft, none)]
+    {
         let mut s = sim(cells(&sel));
         s.tap_key(named(Named::Tab));
         s.simulate([press(named(k), m)]);
