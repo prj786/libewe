@@ -8,13 +8,20 @@
 //! The iced building blocks (`column`, `row`, `container`, `scrollable`, …) are
 //! re-exported here so an app needs one import.
 
+pub mod anchor;
 pub mod button;
+mod fit;
+mod keys;
 pub mod list;
+pub mod menu;
 pub mod shell;
 
 pub use button::{ButtonMetrics, ControlSize, Variant, button, icon_button, with_tooltip};
 pub use list::{list, list_row, section_header};
 pub use shell::{NavGroup, NavItem, app_shell, header_bar, mark, nav_order, page, side_nav, window};
+
+pub use anchor::{Placement, Trigger};
+pub use menu::{ContextMenu, Menu, MenuButton, MenuItem, context_menu, menu, menu_button, menu_item};
 
 pub use iced::widget::{
     Column, Row, Space, Stack, checkbox, column, combo_box, container, keyed_column, lazy,

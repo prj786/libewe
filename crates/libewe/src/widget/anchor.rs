@@ -1,0 +1,738 @@
+//! Anchored overlays: the machinery under Menu buttons, Context menus,
+//! Popovers and the Date picker (`Menu` and `Popover` cards, "Behavior").
+//!
+//! An [`Anchored`] widget draws its *target* in place (a button, a field, any
+//! content) and, while open, an overlay next to it. Overlays are real iced
+//! overlays: they are drawn above everything, escape scrollables and are not
+//! clipped by them, and get events first.
+//!
+//! - **Placement:** `space-xs` from the anchor, below it by default, start
+//!   aligned; it flips above (or to the other side) when it would leave the
+//!   window, and is clamped `space-xs` inside the window edges ([`place`]).
+//! - **Closing:** Esc, a click outside, or — for menus and pickers — any
+//!   message the content publishes (choosing an item closes the whole menu).
+//! - **Open state** is either the widget's own (a trigger that toggles it, a
+//!   right-click) or the app's (`with_popover(anchor, Some(popover))`).
+
+use std::time::Instant;
+
+use iced::advanced::layout::{self, Layout};
+use iced::advanced::widget::{Operation, Tree, tree};
+use iced::advanced::{Clipboard, Overlay, Shell, Widget, mouse, overlay, renderer};
+use iced::keyboard::{self, key};
+use iced::{Background, Color, Event, Length, Point, Rectangle, Size, Vector};
+
+use crate::Element;
+use crate::theme::{self, Theme, outline};
+use crate::widget::menu::{self, BuiltMenu, MenuOverlay};
+use iced::Renderer;
+
+/// Where an anchored overlay opens before it flips to stay inside the window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Placement {
+    /// Under the anchor, start-aligned (menus, popovers, pickers). The default.
+    #[default]
+    Below,
+    /// Above the anchor (a menu from a bottom bar).
+    Above,
+    /// To the right, top-aligned (submenus).
+    Right,
+    /// To the left, top-aligned.
+    Left,
+}
+
+/// The top-left corner of an overlay of `size` next to `anchor` inside a
+/// `window`, `gap` away from the anchor and at least `margin` from the edges.
+/// Flips to the opposite side when the preferred one has no room and the other
+/// has more.
+pub fn place(anchor: Rectangle, size: Size, window: Size, placement: Placement, gap: f32, margin: f32) -> Point {
+    let below = anchor.y + anchor.height + gap;
+    let above = anchor.y - gap - size.height;
+    let right = anchor.x + anchor.width + gap;
+    let left = anchor.x - gap - size.width;
+    let room_below = window.height - margin - below;
+    let room_above = anchor.y - gap - margin;
+    let room_right = window.width - margin - right;
+    let room_left = anchor.x - gap - margin;
+
+    let (x, y) = match placement {
+        Placement::Below | Placement::Above => {
+            let fits_below = room_below >= size.height;
+            let fits_above = room_above >= size.height;
+            let y = match placement {
+                Placement::Below if fits_below || (!fits_above && room_below >= room_above) => below,
+                Placement::Below => above,
+                _ if fits_above || (!fits_below && room_above > room_below) => above,
+                _ => below,
+            };
+            // start-aligned; end-aligned when that would cross the right edge
+            let x = if anchor.x + size.width <= window.width - margin {
+                anchor.x
+            } else {
+                anchor.x + anchor.width - size.width
+            };
+            (x, y)
+        }
+        Placement::Right | Placement::Left => {
+            let fits_right = room_right >= size.width;
+            let fits_left = room_left >= size.width;
+            let x = match placement {
+                Placement::Right if fits_right || (!fits_left && room_right >= room_left) => right,
+                Placement::Right => left,
+                _ if fits_left || (!fits_right && room_left > room_right) => left,
+                _ => right,
+            };
+            let y = if anchor.y + size.height <= window.height - margin {
+                anchor.y
+            } else {
+                anchor.y + anchor.height - size.height
+            };
+            (x, y)
+        }
+    };
+    let max_x = (window.width - margin - size.width).max(margin);
+    let max_y = (window.height - margin - size.height).max(margin);
+    Point::new(x.clamp(margin, max_x), y.clamp(margin, max_y))
+}
+
+/// What opens a menu or a popover: any element that publishes `()` when
+/// pressed. [`Button`](crate::widget::button::Button) and
+/// [`IconButton`](crate::widget::button::IconButton) convert directly (their
+/// `on_press` is set for you); for anything else, build an `Element<'a, ()>`
+/// that publishes `()`.
+pub struct Trigger<'a>(pub(crate) Element<'a, ()>);
+
+impl<'a> From<Element<'a, ()>> for Trigger<'a> {
+    fn from(e: Element<'a, ()>) -> Self {
+        Trigger(e)
+    }
+}
+
+impl<'a> From<crate::widget::button::Button<'a, ()>> for Trigger<'a> {
+    fn from(b: crate::widget::button::Button<'a, ()>) -> Self {
+        Trigger(b.on_press(()).into())
+    }
+}
+
+impl<'a> From<crate::widget::button::IconButton<'a, ()>> for Trigger<'a> {
+    fn from(b: crate::widget::button::IconButton<'a, ()>) -> Self {
+        Trigger(b.on_press(()).into())
+    }
+}
+
+// ---------------------------------------------------------------------------
+// State
+// ---------------------------------------------------------------------------
+
+/// One menu level's keyboard and pointer state (0 = the menu, 1 = its open
+/// submenu, …). Indices are item indices (not rows).
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub(crate) struct Level {
+    pub highlight: Option<usize>,
+    /// The highlight came from the keyboard: draw the focus ring.
+    pub keyboard: bool,
+    /// The item whose submenu is open.
+    pub sub: Option<usize>,
+    /// The pointer rests on a submenu item since…
+    pub hover: Option<(usize, Instant)>,
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct State {
+    pub open: bool,
+    /// Where a context menu was asked for (content coordinates).
+    pub at: Point,
+    pub levels: Vec<Level>,
+}
+
+impl State {
+    fn reset_levels(&mut self) {
+        self.levels.clear();
+        self.levels.push(Level::default());
+    }
+}
+
+/// How an overlay closes: the app's state (publish `on_close`) or the widget's.
+pub(crate) struct Closer<'b, Message> {
+    pub controlled: bool,
+    pub on_close: Option<&'b Message>,
+}
+
+impl<Message> Clone for Closer<'_, Message> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<Message> Copy for Closer<'_, Message> {}
+
+impl<Message: Clone> Closer<'_, Message> {
+    pub fn close(&self, state: &mut State, shell: &mut Shell<'_, Message>) {
+        if !self.controlled {
+            state.open = false;
+        }
+        state.levels.clear();
+        if let Some(m) = self.on_close {
+            shell.publish(m.clone());
+        }
+        shell.invalidate_layout();
+        shell.request_redraw();
+    }
+}
+
+// ---------------------------------------------------------------------------
+// The widget
+// ---------------------------------------------------------------------------
+
+pub(crate) enum Target<'a, Message> {
+    /// Publishing `()` toggles the widget's own open state.
+    Toggle(Element<'a, ()>),
+    /// App content; the app says when the overlay is open.
+    Plain(Element<'a, Message>),
+    /// App content; a right-click inside opens the overlay at the pointer.
+    Context(Element<'a, Message>),
+}
+
+pub(crate) enum Content<'a, Message> {
+    Menu(BuiltMenu<'a, Message>),
+    Plain(Element<'a, Message>),
+}
+
+pub(crate) struct Anchored<'a, Message> {
+    pub target: Target<'a, Message>,
+    pub content: Option<Content<'a, Message>>,
+    /// `Some(open)`: the app decides.
+    pub controlled: Option<bool>,
+    pub on_open: Option<Message>,
+    pub on_close: Option<Message>,
+    pub placement: Placement,
+    pub gap: f32,
+    /// Menus and pickers: a message from inside closes the overlay.
+    pub close_on_message: bool,
+    /// A click outside closes (a popover with a form closes only with Esc).
+    pub dismiss_outside: bool,
+    /// Draw a focus ring of this radius round the target while open (fields).
+    pub ring_when_open: Option<f32>,
+}
+
+impl<'a, Message> Anchored<'a, Message> {
+    pub fn new(target: Target<'a, Message>, content: Option<Content<'a, Message>>) -> Self {
+        Anchored {
+            target,
+            content,
+            controlled: None,
+            on_open: None,
+            on_close: None,
+            placement: Placement::Below,
+            gap: theme::tokens().size.space_xs,
+            close_on_message: false,
+            dismiss_outside: true,
+            ring_when_open: None,
+        }
+    }
+
+    fn is_open(&self, state: &State) -> bool {
+        self.content.is_some() && self.controlled.unwrap_or(state.open)
+    }
+}
+
+impl<'a, Message: Clone + 'a> From<Anchored<'a, Message>> for Element<'a, Message> {
+    fn from(a: Anchored<'a, Message>) -> Self {
+        Element::new(a)
+    }
+}
+
+fn content_tree<Message>(c: &Content<'_, Message>) -> Tree {
+    match c {
+        Content::Menu(m) => menu::tree_of(m),
+        Content::Plain(e) => Tree::new(e),
+    }
+}
+
+/// Copy everything but the messages from a sub-shell into `to`.
+pub(crate) fn forward<A, B>(from: &Shell<'_, A>, to: &mut Shell<'_, B>) {
+    if from.is_event_captured() {
+        to.capture_event();
+    }
+    to.request_redraw_at(from.redraw_request());
+    if from.is_layout_invalid() {
+        to.invalidate_layout();
+    }
+    if from.are_widgets_invalid() {
+        to.invalidate_widgets();
+    }
+    to.request_input_method(from.input_method());
+}
+
+/// Update a `()` element; true when it published (was pressed).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn update_unit<Message>(
+    el: &mut Element<'_, ()>,
+    tree: &mut Tree,
+    event: &Event,
+    layout: Layout<'_>,
+    cursor: mouse::Cursor,
+    renderer: &Renderer,
+    clipboard: &mut dyn Clipboard,
+    shell: &mut Shell<'_, Message>,
+    viewport: &Rectangle,
+) -> bool {
+    let mut units = Vec::new();
+    {
+        let mut local = Shell::new(&mut units);
+        el.as_widget_mut().update(tree, event, layout, cursor, renderer, clipboard, &mut local, viewport);
+        forward(&local, shell);
+    }
+    !units.is_empty()
+}
+
+fn is_key(event: &Event, named: key::Named) -> bool {
+    matches!(event, Event::Keyboard(keyboard::Event::KeyPressed { key: keyboard::Key::Named(k), .. }) if *k == named)
+}
+
+impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Anchored<'a, Message> {
+    fn tag(&self) -> tree::Tag {
+        tree::Tag::of::<State>()
+    }
+
+    fn state(&self) -> tree::State {
+        tree::State::new(State::default())
+    }
+
+    fn children(&self) -> Vec<Tree> {
+        let target = match &self.target {
+            Target::Toggle(e) => Tree::new(e),
+            Target::Plain(e) | Target::Context(e) => Tree::new(e),
+        };
+        let mut v = vec![target];
+        if let Some(c) = &self.content {
+            v.push(content_tree(c));
+        }
+        v
+    }
+
+    fn diff(&self, tree: &mut Tree) {
+        if tree.children.is_empty() {
+            tree.children = self.children();
+            return;
+        }
+        match &self.target {
+            Target::Toggle(e) => tree.children[0].diff(e),
+            Target::Plain(e) | Target::Context(e) => tree.children[0].diff(e),
+        }
+        match &self.content {
+            None => tree.children.truncate(1),
+            Some(c) => {
+                if tree.children.len() < 2 {
+                    tree.children.push(content_tree(c));
+                } else {
+                    match c {
+                        Content::Menu(m) => menu::diff_tree(&mut tree.children[1], m),
+                        Content::Plain(e) => tree.children[1].diff(e),
+                    }
+                }
+            }
+        }
+    }
+
+    fn size(&self) -> Size<Length> {
+        match &self.target {
+            Target::Toggle(e) => e.as_widget().size(),
+            Target::Plain(e) | Target::Context(e) => e.as_widget().size(),
+        }
+    }
+
+    fn size_hint(&self) -> Size<Length> {
+        match &self.target {
+            Target::Toggle(e) => e.as_widget().size_hint(),
+            Target::Plain(e) | Target::Context(e) => e.as_widget().size_hint(),
+        }
+    }
+
+    fn layout(&mut self, tree: &mut Tree, renderer: &Renderer, limits: &layout::Limits) -> layout::Node {
+        let t = &mut tree.children[0];
+        match &mut self.target {
+            Target::Toggle(e) => e.as_widget_mut().layout(t, renderer, limits),
+            Target::Plain(e) | Target::Context(e) => e.as_widget_mut().layout(t, renderer, limits),
+        }
+    }
+
+    fn operate(&mut self, tree: &mut Tree, layout: Layout<'_>, renderer: &Renderer, operation: &mut dyn Operation) {
+        let t = &mut tree.children[0];
+        match &mut self.target {
+            Target::Toggle(e) => e.as_widget_mut().operate(t, layout, renderer, operation),
+            Target::Plain(e) | Target::Context(e) => e.as_widget_mut().operate(t, layout, renderer, operation),
+        }
+    }
+
+    fn update(
+        &mut self,
+        tree: &mut Tree,
+        event: &Event,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        renderer: &Renderer,
+        clipboard: &mut dyn Clipboard,
+        shell: &mut Shell<'_, Message>,
+        viewport: &Rectangle,
+    ) {
+        let Tree { state, children, .. } = tree;
+        let state = state.downcast_mut::<State>();
+        let has_content = self.content.is_some();
+        match &mut self.target {
+            Target::Toggle(e) => {
+                let pressed =
+                    update_unit(e, &mut children[0], event, layout, cursor, renderer, clipboard, shell, viewport);
+                if pressed && has_content && self.controlled.is_none() {
+                    state.open = !state.open;
+                    if state.open {
+                        state.reset_levels();
+                        if let Some(m) = &self.on_open {
+                            shell.publish(m.clone());
+                        }
+                    } else {
+                        state.levels.clear();
+                        if let Some(m) = &self.on_close {
+                            shell.publish(m.clone());
+                        }
+                    }
+                    shell.capture_event();
+                    shell.invalidate_layout();
+                    shell.request_redraw();
+                }
+            }
+            Target::Plain(e) => {
+                e.as_widget_mut().update(&mut children[0], event, layout, cursor, renderer, clipboard, shell, viewport);
+            }
+            Target::Context(e) => {
+                e.as_widget_mut().update(&mut children[0], event, layout, cursor, renderer, clipboard, shell, viewport);
+                let right = matches!(event, Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Right)));
+                if right
+                    && has_content
+                    && !shell.is_event_captured()
+                    && let Some(p) = cursor.position_over(layout.bounds())
+                {
+                    state.open = true;
+                    state.at = p;
+                    state.reset_levels();
+                    if let Some(m) = &self.on_open {
+                        shell.publish(m.clone());
+                    }
+                    shell.capture_event();
+                    shell.invalidate_layout();
+                    shell.request_redraw();
+                }
+            }
+        }
+    }
+
+    fn mouse_interaction(
+        &self,
+        tree: &Tree,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+        renderer: &Renderer,
+    ) -> mouse::Interaction {
+        let t = &tree.children[0];
+        match &self.target {
+            Target::Toggle(e) => e.as_widget().mouse_interaction(t, layout, cursor, viewport, renderer),
+            Target::Plain(e) | Target::Context(e) => e.as_widget().mouse_interaction(t, layout, cursor, viewport, renderer),
+        }
+    }
+
+    fn draw(
+        &self,
+        tree: &Tree,
+        renderer: &mut Renderer,
+        theme: &Theme,
+        style: &renderer::Style,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+    ) {
+        use iced::advanced::Renderer as _;
+        let t = &tree.children[0];
+        match &self.target {
+            Target::Toggle(e) => e.as_widget().draw(t, renderer, theme, style, layout, cursor, viewport),
+            Target::Plain(e) | Target::Context(e) => e.as_widget().draw(t, renderer, theme, style, layout, cursor, viewport),
+        }
+        if let Some(radius) = self.ring_when_open
+            && self.is_open(tree.state.downcast_ref::<State>())
+        {
+            let tk = theme.tokens();
+            renderer.fill_quad(
+                renderer::Quad {
+                    bounds: layout.bounds(),
+                    border: outline(tk.color.focus_ring, tk.shape.field_border_width, radius),
+                    ..renderer::Quad::default()
+                },
+                Background::Color(Color::TRANSPARENT),
+            );
+        }
+    }
+
+    fn overlay<'b>(
+        &'b mut self,
+        tree: &'b mut Tree,
+        layout: Layout<'b>,
+        renderer: &Renderer,
+        viewport: &Rectangle,
+        translation: Vector,
+    ) -> Option<overlay::Element<'b, Message, Theme, Renderer>> {
+        let open = self.is_open(tree.state.downcast_ref::<State>());
+        let Tree { state, children, .. } = tree;
+        let state = state.downcast_mut::<State>();
+        let (target_tree, rest) = children.split_at_mut(1);
+        let target_tree = &mut target_tree[0];
+
+        if !open {
+            return match &mut self.target {
+                Target::Toggle(e) => e
+                    .as_widget_mut()
+                    .overlay(target_tree, layout, renderer, viewport, translation)
+                    .map(|inner| overlay::Element::new(Box::new(UnitOverlay { inner }))),
+                Target::Plain(e) | Target::Context(e) => {
+                    e.as_widget_mut().overlay(target_tree, layout, renderer, viewport, translation)
+                }
+            };
+        }
+
+        let anchor = match self.target {
+            Target::Context(_) => Rectangle::new(state.at + translation, Size::ZERO),
+            _ => layout.bounds() + translation,
+        };
+        let gap = if matches!(self.target, Target::Context(_)) { 0.0 } else { self.gap };
+        let closer = Closer { controlled: self.controlled.is_some(), on_close: self.on_close.as_ref() };
+        let content_tree = &mut rest[0];
+        if state.levels.is_empty() {
+            state.levels.push(Level::default());
+        }
+        match self.content.as_mut()? {
+            Content::Menu(m) => Some(overlay::Element::new(Box::new(MenuOverlay::new(
+                m,
+                content_tree,
+                state,
+                closer,
+                0,
+                anchor,
+                self.placement,
+                gap,
+            )))),
+            Content::Plain(e) => Some(overlay::Element::new(Box::new(PlainOverlay {
+                content: e,
+                tree: content_tree,
+                state,
+                closer,
+                anchor,
+                placement: self.placement,
+                gap,
+                close_on_message: self.close_on_message,
+                dismiss_outside: self.dismiss_outside,
+            }))),
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Overlays
+// ---------------------------------------------------------------------------
+
+/// Any content next to an anchor (popovers, the date picker's calendar).
+struct PlainOverlay<'a, 'b, Message> {
+    content: &'b mut Element<'a, Message>,
+    tree: &'b mut Tree,
+    state: &'b mut State,
+    closer: Closer<'b, Message>,
+    anchor: Rectangle,
+    placement: Placement,
+    gap: f32,
+    close_on_message: bool,
+    dismiss_outside: bool,
+}
+
+impl<Message: Clone> Overlay<Message, Theme, Renderer> for PlainOverlay<'_, '_, Message> {
+    fn layout(&mut self, renderer: &Renderer, bounds: Size) -> layout::Node {
+        let margin = theme::tokens().size.space_xs;
+        let max = Size::new((bounds.width - 2.0 * margin).max(0.0), (bounds.height - 2.0 * margin).max(0.0));
+        let node = self.content.as_widget_mut().layout(self.tree, renderer, &layout::Limits::new(Size::ZERO, max));
+        let at = place(self.anchor, node.size(), bounds, self.placement, self.gap, margin);
+        node.move_to(at)
+    }
+
+    fn draw(&self, renderer: &mut Renderer, theme: &Theme, style: &renderer::Style, layout: Layout<'_>, cursor: mouse::Cursor) {
+        let bounds = layout.bounds();
+        self.content.as_widget().draw(self.tree, renderer, theme, style, layout, cursor, &bounds);
+    }
+
+    fn operate(&mut self, layout: Layout<'_>, renderer: &Renderer, operation: &mut dyn Operation) {
+        self.content.as_widget_mut().operate(self.tree, layout, renderer, operation);
+    }
+
+    fn update(
+        &mut self,
+        event: &Event,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        renderer: &Renderer,
+        clipboard: &mut dyn Clipboard,
+        shell: &mut Shell<'_, Message>,
+    ) {
+        let bounds = layout.bounds();
+        if is_key(event, key::Named::Escape) {
+            self.closer.close(self.state, shell);
+            shell.capture_event();
+            return;
+        }
+        if let Event::Mouse(mouse::Event::ButtonPressed(button)) = event
+            && !cursor.is_over(bounds)
+        {
+            if self.dismiss_outside {
+                self.closer.close(self.state, shell);
+                // a left click outside is spent closing; a right click goes
+                // on, so a context menu elsewhere can open at once
+                if *button != mouse::Button::Right {
+                    shell.capture_event();
+                }
+            }
+            return;
+        }
+        let mut messages = Vec::new();
+        let published = {
+            let mut local = Shell::new(&mut messages);
+            self.content.as_widget_mut().update(self.tree, event, layout, cursor, renderer, clipboard, &mut local, &bounds);
+            forward(&local, shell);
+            !local.is_empty()
+        };
+        for m in messages {
+            shell.publish(m);
+        }
+        if published && self.close_on_message {
+            // the content already spoke; close without a second message
+            let quiet = Closer { controlled: self.closer.controlled, on_close: None };
+            if !self.closer.controlled {
+                quiet.close(self.state, shell);
+            }
+        }
+        if matches!(event, Event::Mouse(mouse::Event::ButtonPressed(_))) && cursor.is_over(bounds) {
+            shell.capture_event();
+        }
+    }
+
+    fn mouse_interaction(&self, layout: Layout<'_>, cursor: mouse::Cursor, renderer: &Renderer) -> mouse::Interaction {
+        let bounds = layout.bounds();
+        let i = self.content.as_widget().mouse_interaction(self.tree, layout, cursor, &bounds, renderer);
+        if i == mouse::Interaction::None && cursor.is_over(bounds) { mouse::Interaction::Idle } else { i }
+    }
+
+    fn overlay<'c>(
+        &'c mut self,
+        layout: Layout<'c>,
+        renderer: &Renderer,
+    ) -> Option<overlay::Element<'c, Message, Theme, Renderer>> {
+        let bounds = layout.bounds();
+        self.content.as_widget_mut().overlay(self.tree, layout, renderer, &bounds, Vector::ZERO)
+    }
+}
+
+/// A `()`-message overlay (a trigger's tooltip) shown as one of `Message`.
+struct UnitOverlay<'b> {
+    inner: overlay::Element<'b, (), Theme, Renderer>,
+}
+
+impl<Message> Overlay<Message, Theme, Renderer> for UnitOverlay<'_> {
+    fn layout(&mut self, renderer: &Renderer, bounds: Size) -> layout::Node {
+        self.inner.as_overlay_mut().layout(renderer, bounds)
+    }
+
+    fn draw(&self, renderer: &mut Renderer, theme: &Theme, style: &renderer::Style, layout: Layout<'_>, cursor: mouse::Cursor) {
+        self.inner.as_overlay().draw(renderer, theme, style, layout, cursor);
+    }
+
+    fn operate(&mut self, layout: Layout<'_>, renderer: &Renderer, operation: &mut dyn Operation) {
+        self.inner.as_overlay_mut().operate(layout, renderer, operation);
+    }
+
+    fn update(
+        &mut self,
+        event: &Event,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        renderer: &Renderer,
+        clipboard: &mut dyn Clipboard,
+        shell: &mut Shell<'_, Message>,
+    ) {
+        let mut units = Vec::new();
+        let mut local = Shell::new(&mut units);
+        self.inner.as_overlay_mut().update(event, layout, cursor, renderer, clipboard, &mut local);
+        forward(&local, shell);
+    }
+
+    fn mouse_interaction(&self, layout: Layout<'_>, cursor: mouse::Cursor, renderer: &Renderer) -> mouse::Interaction {
+        self.inner.as_overlay().mouse_interaction(layout, cursor, renderer)
+    }
+
+    fn overlay<'c>(
+        &'c mut self,
+        layout: Layout<'c>,
+        renderer: &Renderer,
+    ) -> Option<overlay::Element<'c, Message, Theme, Renderer>> {
+        self.inner
+            .as_overlay_mut()
+            .overlay(layout, renderer)
+            .map(|inner| overlay::Element::new(Box::new(UnitOverlay { inner })))
+    }
+
+    fn index(&self) -> f32 {
+        self.inner.as_overlay().index()
+    }
+}
+
+pub(crate) fn key_pressed(event: &Event) -> Option<&keyboard::Key> {
+    match event {
+        Event::Keyboard(keyboard::Event::KeyPressed { key, .. }) => Some(key),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const WIN: Size = Size::new(800.0, 600.0);
+
+    #[test]
+    fn opens_below_start_aligned() {
+        let a = Rectangle::new(Point::new(100.0, 100.0), Size::new(80.0, 28.0));
+        let p = place(a, Size::new(200.0, 150.0), WIN, Placement::Below, 4.0, 4.0);
+        assert_eq!(p, Point::new(100.0, 132.0));
+    }
+
+    #[test]
+    fn flips_above_near_the_bottom() {
+        let a = Rectangle::new(Point::new(100.0, 520.0), Size::new(80.0, 28.0));
+        let p = place(a, Size::new(200.0, 150.0), WIN, Placement::Below, 4.0, 4.0);
+        assert_eq!(p.y, 520.0 - 4.0 - 150.0);
+    }
+
+    #[test]
+    fn end_aligns_at_the_right_edge() {
+        let a = Rectangle::new(Point::new(700.0, 100.0), Size::new(80.0, 28.0));
+        let p = place(a, Size::new(200.0, 150.0), WIN, Placement::Below, 4.0, 4.0);
+        assert_eq!(p.x, 780.0 - 200.0);
+    }
+
+    #[test]
+    fn submenus_flip_left_and_stay_inside() {
+        let a = Rectangle::new(Point::new(600.0, 500.0), Size::new(180.0, 28.0));
+        let p = place(a, Size::new(180.0, 200.0), WIN, Placement::Right, 4.0, 4.0);
+        assert_eq!(p.x, 600.0 - 4.0 - 180.0);
+        assert!(p.y + 200.0 <= 596.0);
+    }
+
+    #[test]
+    fn a_point_anchor_works_for_context_menus() {
+        let a = Rectangle::new(Point::new(790.0, 590.0), Size::ZERO);
+        let p = place(a, Size::new(180.0, 100.0), WIN, Placement::Below, 0.0, 4.0);
+        assert_eq!(p, Point::new(790.0 - 180.0, 590.0 - 100.0));
+    }
+}
