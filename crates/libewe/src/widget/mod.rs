@@ -9,12 +9,18 @@
 //! re-exported here so an app needs one import.
 
 pub mod button;
+pub mod ellipsis;
 pub mod list;
 pub mod shell;
+pub mod toggle;
 
 pub use button::{ButtonMetrics, ControlSize, Variant, button, icon_button, with_tooltip};
+pub use ellipsis::ellipsis;
 pub use list::{list, list_row, section_header};
-pub use shell::{NavGroup, NavItem, app_shell, header_bar, mark, nav_order, page, side_nav, window};
+pub use shell::{
+    NavGroup, NavItem, app_shell, header_bar, mark, nav_order, nav_shortcut, nav_shortcuts, page, side_nav, window,
+};
+pub use toggle::{check, radio_button, switch};
 
 pub use iced::widget::{
     Column, Row, Space, Stack, checkbox, column, combo_box, container, keyed_column, lazy,

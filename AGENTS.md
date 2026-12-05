@@ -68,9 +68,14 @@ layout logic with `iced_test::Simulator` (`click`, `point_at`) instead.
 ## iced 0.14 facts that bite
 
 - No min-height: put a zero-width `space().height(h)` strut in a row (see `widget/list.rs`).
-- No text ellipsis and no letter spacing (tracking) in text.
-- Only `text_input` / `text_editor` take keyboard focus; buttons, togglers,
-  checkboxes do not (libewe's `focus` layer adds it — in progress).
+- No text ellipsis in `text` (use `widget::ellipsis` for one-line labels) and
+  no letter spacing (tracking).
+- Only `text_input` / `text_editor` take keyboard focus upstream. libewe's
+  `focus` layer adds the rest: wrap a control in `focus::focusable(..)
+  .on_activate(msg)` and it is a Tab stop with the ring; the runtime's
+  `focus::scope` handles Tab / Shift+Tab / Escape; `focus::group` the arrows.
+  `iced_test::Simulator` never runs `Task`s, so keep focus logic in the tree
+  (operations run from `update`), not in subscriptions, or it cannot be tested.
 - `Font::with_name` needs a `&'static str`; the embedded faces are "Geist",
   "Geist Mono", "lucide".
 - cosmic-text maps "sans-serif" to Open Sans: the runtime sets Geist as the
