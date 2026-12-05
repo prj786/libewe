@@ -18,6 +18,7 @@ pub mod list;
 pub mod menu;
 pub mod popover;
 pub mod shell;
+pub mod toast;
 pub mod toggle;
 
 pub use button::{ButtonMetrics, ControlSize, Variant, button, icon_button, with_tooltip};
@@ -31,6 +32,7 @@ pub use toggle::{check, radio_button, switch};
 pub use anchor::{Placement, Trigger};
 pub use dialog::{Dialog, DialogSize, Sheet, SheetSide, alert_dialog, dialog, modal, sheet, with_sheet};
 pub use menu::{ContextMenu, Menu, MenuButton, MenuItem, context_menu, menu, menu_button, menu_item};
+pub use toast::{Toast, ToastEvent, ToastId, Toasts, toast, toaster};
 pub use popover::{Popover, Tip, Tooltip, TooltipPosition, popover, popover_button, tip, tooltip, with_popover};
 
 pub use iced::widget::{
