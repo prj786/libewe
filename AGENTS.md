@@ -84,7 +84,10 @@ it (`one_tooltip_takes_a_plain_label_or_a_rich_tip`).
 
 ## iced 0.14 facts that bite
 
-- No min-height: put a zero-width `space().height(h)` strut in a row (see `widget/list.rs`).
+- No min-height: put a `space().height(h)` strut in a row (see `widget/list.rs`).
+  Never give a spacer a `Fixed(0)` side (`.width(0)`, `.height(0)`):
+  `Row`/`Column::push` silently drop such children (`Size::is_void`,
+  iced_widget 0.14.2) — leave the unused side `Shrink`.
 - No text ellipsis in `text` (use `widget::ellipsis` for one-line labels) and
   no letter spacing (tracking).
 - Only `text_input` / `text_editor` take keyboard focus upstream. libewe's

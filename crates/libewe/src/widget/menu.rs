@@ -295,7 +295,7 @@ fn item_row<'a, Message: Clone + 'a>(
     if let Some(name) = item.icon {
         r = r.push(icon(name).px(s.icon_md));
     } else if has_icons {
-        r = r.push(space().width(s.icon_md).height(0));
+        r = r.push(space().width(s.icon_md));
     }
     let weight = if item.checked { iced::font::Weight::Medium } else { iced::font::Weight::Normal };
     let label_class = if item.danger || item.disabled { TextClass::Inherit } else { TextClass::Primary };

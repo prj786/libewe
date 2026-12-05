@@ -144,7 +144,7 @@ impl<'a, Message: 'a> From<Badge<'a>> for Element<'a, Message> {
             // the icon sits 2px from the edge: its -2px margin in the CSS
             let left = if b.icon.is_some() { s.space_xs - s.space_xxs } else { s.space_xs };
             let min_inner = (h - left - s.space_xs).max(0.0);
-            container(column![space().width(min_inner).height(0), content].align_x(Alignment::Center))
+            container(column![space().width(min_inner), content].align_x(Alignment::Center))
                 .padding(Padding { top: 0.0, right: s.space_xs, bottom: 0.0, left })
                 .height(h)
                 .center_y(h)
