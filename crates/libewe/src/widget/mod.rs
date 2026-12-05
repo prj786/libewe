@@ -10,15 +10,21 @@
 
 pub mod anchor;
 pub mod button;
+pub mod ellipsis;
 mod fit;
 mod keys;
 pub mod list;
 pub mod menu;
 pub mod shell;
+pub mod toggle;
 
 pub use button::{ButtonMetrics, ControlSize, Variant, button, icon_button, with_tooltip};
+pub use ellipsis::ellipsis;
 pub use list::{list, list_row, section_header};
-pub use shell::{NavGroup, NavItem, app_shell, header_bar, mark, nav_order, page, side_nav, window};
+pub use shell::{
+    NavGroup, NavItem, app_shell, header_bar, mark, nav_order, nav_shortcut, nav_shortcuts, page, side_nav, window,
+};
+pub use toggle::{check, radio_button, switch};
 
 pub use anchor::{Placement, Trigger};
 pub use menu::{ContextMenu, Menu, MenuButton, MenuItem, context_menu, menu, menu_button, menu_item};

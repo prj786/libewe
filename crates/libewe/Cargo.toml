@@ -16,6 +16,7 @@ iced = { workspace = true, features = ["wgpu", "tiny-skia", "wayland", "x11", "c
 serde = { workspace = true }
 serde_json = { workspace = true }
 tokio = { version = "1", features = ["sync"] }
+unicode-segmentation = "1"
 zbus = "5"
 jiff = "1"
 

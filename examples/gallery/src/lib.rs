@@ -12,9 +12,11 @@ use std::collections::HashMap;
 use ewe::app::{App, Core};
 use ewe::iced::Task;
 use ewe::prelude::*;
-use ewe::widget::{ControlSize, app_shell, button, column, row, side_nav};
+use ewe::widget::{ControlSize, app_shell, button, column, nav_order, nav_shortcuts, row, side_nav};
 
 pub mod pages;
+#[cfg(test)]
+mod tests;
 
 pub use pages::Page;
 
@@ -152,6 +154,11 @@ impl App for Gallery {
 
     fn view<'a>(&'a self, core: &'a Core) -> Element<'a, Message> {
         Gallery::view(self, core)
+    }
+
+    /// Ctrl+1 … Ctrl+9 jump to the pages, in rail order.
+    fn subscription(&self) -> Subscription<Message> {
+        nav_shortcuts(nav_order(pages::groups()), Message::Nav)
     }
 
     fn activate(&mut self, _core: &Core, args: ewe::app::Args) -> Task<Message> {

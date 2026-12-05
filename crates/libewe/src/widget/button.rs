@@ -8,9 +8,11 @@
 //! icon_button("wifi", "Wi-Fi").selected(on)                    // a toggle
 //! ```
 
+use iced::advanced::widget::Id;
 use iced::widget::{button as iced_button, container, row, text, tooltip};
 use iced::{Alignment, Length, Padding, Pixels};
 
+use crate::focus::{Ring, focusable};
 use crate::icon::{IconSize, icon};
 use crate::theme::{self, Button as Class, Container, IconVariant};
 use crate::{Element, font};
@@ -119,6 +121,8 @@ pub struct Button<'a, Message> {
     on_press: Option<Message>,
     loading: bool,
     width: Length,
+    id: Option<Id>,
+    autofocus: bool,
 }
 
 /// A button with a label: sentence case, a verb first ("Install", "Restart now").
@@ -132,6 +136,8 @@ pub fn button<'a, Message>(label: impl Into<String>) -> Button<'a, Message> {
         on_press: None,
         loading: false,
         width: Length::Shrink,
+        id: None,
+        autofocus: false,
     }
 }
 
@@ -190,6 +196,16 @@ impl<'a, Message: Clone + 'a> Button<'a, Message> {
         self.width = width.into();
         self
     }
+    /// An id, so `focus::to(id)` can focus the button.
+    pub fn id(mut self, id: impl Into<Id>) -> Self {
+        self.id = Some(id.into());
+        self
+    }
+    /// Start with keyboard focus (a dialog's default action). At most one per view.
+    pub fn autofocus(mut self, autofocus: bool) -> Self {
+        self.autofocus = autofocus;
+        self
+    }
 }
 
 impl<'a, Message: Clone + 'a> From<Button<'a, Message>> for Element<'a, Message> {
@@ -218,13 +234,21 @@ impl<'a, Message: Clone + 'a> From<Button<'a, Message>> for Element<'a, Message>
             Variant::Danger => Class::Danger,
         };
         let on_press = if b.loading { None } else { b.on_press };
-        iced_button(container(content).center_y(Length::Fill).center_x(b.width))
+        let btn = iced_button(container(content).center_y(Length::Fill).center_x(b.width))
             .padding(Padding::from([0.0, m.padding_x]))
             .height(m.height)
             .width(b.width)
-            .on_press_maybe(on_press)
-            .class(class)
-            .into()
+            .on_press_maybe(on_press.clone())
+            .class(class);
+        let mut f = focusable(btn)
+            .on_activate_maybe(on_press)
+            .ring(Ring::Outside)
+            .radius(theme::tokens().shape.primary)
+            .autofocus(b.autofocus);
+        if let Some(id) = b.id {
+            f = f.id(id);
+        }
+        f.into()
     }
 }
 
@@ -292,12 +316,17 @@ impl<'a, Message: Clone + 'a> IconButton<'a, Message> {
 impl<'a, Message: Clone + 'a> From<IconButton<'a, Message>> for Element<'a, Message> {
     fn from(b: IconButton<'a, Message>) -> Self {
         let (side, glyph) = b.size.icon_button();
+        let s = &theme::tokens().shape;
         let btn = iced_button(container(icon(b.icon).px(glyph)).center(Length::Fill))
             .padding(0)
             .width(side)
             .height(side)
-            .on_press_maybe(b.on_press)
+            .on_press_maybe(b.on_press.clone())
             .class(Class::Icon { variant: b.variant, round: b.round, selected: b.selected });
+        let btn = focusable(btn)
+            .on_activate_maybe(b.on_press)
+            .ring(Ring::Outside)
+            .radius(if b.round { s.full } else { s.primary });
         if b.tooltip { with_tooltip(btn, b.label) } else { btn.into() }
     }
 }
