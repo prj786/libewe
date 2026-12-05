@@ -757,9 +757,9 @@ fn subscription<A: App>(r: &Runtime<A>) -> Subscription<Message<A::Message>> {
     if crate::transfer::in_use() {
         subs.push(crate::transfer::events().map(Message::Transfer));
     }
-    if !r.app.shortcuts().is_empty() {
-        subs.push(iced::event::listen_with(key_presses::<A::Message>));
-    }
+    // every key press, shortcuts or not: a press an overlay spent is cleared
+    // on the press itself, never banked for a shortcut map that comes later
+    subs.push(iced::event::listen_with(key_presses::<A::Message>));
     if r.dirty {
         // one tick after the last change, not a clock
         subs.push(iced::time::every(Duration::from_millis(500)).map(|_| Message::SaveWindows));
