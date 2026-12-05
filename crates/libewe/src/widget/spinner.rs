@@ -3,10 +3,10 @@
 //! measurable work is a Progress bar.
 //!
 //! ```ignore
-//! use ewe::widget::{spinner, SpinnerSize, SpinnerTone};
-//! row![spinner(), body("Connecting to home network…")]      // a label whenever there is room
-//! spinner().size(SpinnerSize::Sm).tone(SpinnerTone::Neutral)  // in a secondary or ghost button
-//! spinner().size(SpinnerSize::Sm).tone(SpinnerTone::OnAccent) // in a primary button
+//! use ewe::widget::{spinner, IconSize, SpinnerTone};
+//! row![spinner(), body("Connecting to home network…")]     // a label whenever there is room
+//! spinner().size(IconSize::Sm).tone(SpinnerTone::Neutral)  // in a secondary or ghost button
+//! spinner().size(IconSize::Sm).tone(SpinnerTone::OnAccent) // in a primary button
 //! ```
 //!
 //! A 2px circle in `border-subtle` with a quarter arc in the tone colour,
@@ -21,37 +21,22 @@ use iced::widget::canvas::{LineCap, Path, Stroke, path::Arc};
 use iced::Radians;
 
 use crate::Element;
+use crate::icon::IconSize;
 use crate::motion::{self, WhenReduced};
-use crate::theme::{self, Theme, color};
+use crate::theme::{Theme, color};
 
-/// Spinner diameters: the icon sizes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum SpinnerSize {
-    /// `icon-sm` (14) — inside sm and md buttons, next to captions.
-    Sm,
-    /// `icon-md` (16) — next to body text, in list rows. The default.
-    #[default]
-    Md,
-    /// `icon-lg` (20) — panels and cards.
-    Lg,
-    /// `icon-xl` (24) — empty states of small panels.
-    Xl,
-    /// `icon-2xl` (32) — full-panel loading.
-    Xxl,
-}
-
-impl SpinnerSize {
-    pub fn px(self) -> f32 {
-        let t = theme::tokens();
-        let s = &t.size;
-        match self {
-            SpinnerSize::Sm => s.icon_sm,
-            SpinnerSize::Md => s.icon_md,
-            SpinnerSize::Lg => s.icon_lg,
-            SpinnerSize::Xl => s.icon_xl,
-            SpinnerSize::Xxl => s.icon_2xl,
-        }
+/// The diameter: an icon size, `sm` (14) … `2xl` (32) as the Spinner card
+/// lists them — `sm` inside sm and md buttons and next to captions, `md` (the
+/// default) next to body text, `lg` in panels and cards, `xl` in the empty
+/// states of small panels, `2xl` for full-panel loading. `xs` draws as `sm`;
+/// `3xl` and `4xl` as `2xl`.
+fn diameter(size: IconSize) -> f32 {
+    match size {
+        IconSize::Xs => IconSize::Sm,
+        IconSize::Xxxl | IconSize::Huge => IconSize::Xxl,
+        s => s,
     }
+    .px()
 }
 
 /// The arc's colour.
@@ -69,7 +54,7 @@ pub enum SpinnerTone {
 /// A spinner. Build with [`spinner`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Spinner {
-    size: SpinnerSize,
+    size: IconSize,
     tone: SpinnerTone,
 }
 
@@ -79,7 +64,8 @@ pub fn spinner() -> Spinner {
 }
 
 impl Spinner {
-    pub fn size(mut self, size: SpinnerSize) -> Self {
+    /// `sm` … `2xl` (see the Spinner card); `md` by default.
+    pub fn size(mut self, size: IconSize) -> Self {
         self.size = size;
         self
     }
@@ -112,7 +98,7 @@ pub(crate) fn draw_spin(
 
 impl<'a, Message: 'a> From<Spinner> for Element<'a, Message> {
     fn from(sp: Spinner) -> Self {
-        let side = sp.size.px();
+        let side = diameter(sp.size);
         let tone = sp.tone;
         motion::looping(motion::loop_period(motion::SPIN, WhenReduced::Slower), move |frame, th: &Theme, phase| {
             let c = th.colors();

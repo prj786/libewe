@@ -4,7 +4,7 @@ use ewe::app::Core;
 use ewe::prelude::*;
 use ewe::theme::{Container, Text as TextClass};
 use ewe::widget::{
-    Sort, TabsSize, accordion, accordion_item, badge, button, card, cell, column, container, key_value, kv, page,
+    ControlSize, Sort, accordion, accordion_item, badge, button, card, cell, column, container, key_value, kv, page,
     row, section_header, tab, table, table_column, table_row, tabs, toggler,
 };
 
@@ -162,7 +162,7 @@ fn tab_lists<'a>(g: &'a Gallery) -> Element<'a, Message> {
         column![
             tabs(panel_view.clone())
                 .on_change(|v: String| Message::Pick("tabs-panel", v))
-                .size(TabsSize::Sm)
+                .size(ControlSize::Sm)
                 .push(tab("output".to_string(), "Output"))
                 .push(tab("input".to_string(), "Input"))
                 .push(tab("apps".to_string(), "Apps")),

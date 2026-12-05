@@ -3,7 +3,7 @@
 //! filter is a Segmented control; an app's sections are Side navigation.
 //!
 //! ```ignore
-//! use ewe::widget::{tab, tabs, TabsSize};
+//! use ewe::widget::{tab, tabs, ControlSize};
 //! tabs(self.view)
 //!     .on_change(Msg::View)
 //!     .push(tab(View::Discover, "Discover").icon("compass"))
@@ -21,17 +21,8 @@ use crate::focus::{self, Axis, Ring, focusable};
 use crate::icon::icon;
 use crate::theme::{self, Button as BtnClass, Container, Divider, Theme, Tone, bg, rounded};
 use crate::widget::badge::badge_count;
+use crate::widget::size::ControlSize;
 use crate::{Element, font};
-
-/// Tab sizes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum TabsSize {
-    /// 32px, 13px, 16px icons. The default.
-    #[default]
-    Md,
-    /// 28px, 12px, 14px icons — inside a panel.
-    Sm,
-}
 
 /// One tab. Build with [`tab`].
 #[derive(Debug, Clone, PartialEq)]
@@ -69,13 +60,13 @@ pub struct Tabs<'a, Id, Message> {
     tabs: Vec<Tab<'a, Id>>,
     value: Id,
     on_change: Option<Box<dyn Fn(Id) -> Message + 'a>>,
-    size: TabsSize,
+    size: ControlSize,
 }
 
 /// A tab list with `value` selected. Without [`Tabs::on_change`] every tab is
 /// disabled.
 pub fn tabs<'a, Id, Message>(value: Id) -> Tabs<'a, Id, Message> {
-    Tabs { tabs: Vec::new(), value, on_change: None, size: TabsSize::Md }
+    Tabs { tabs: Vec::new(), value, on_change: None, size: ControlSize::Md }
 }
 
 impl<'a, Id: Clone + PartialEq + 'a, Message: Clone + 'a> Tabs<'a, Id, Message> {
@@ -88,7 +79,8 @@ impl<'a, Id: Clone + PartialEq + 'a, Message: Clone + 'a> Tabs<'a, Id, Message> 
         self.tabs.push(t);
         self
     }
-    pub fn size(mut self, size: TabsSize) -> Self {
+    /// md (32px, the default) or sm (28px, inside a panel) — see the Tabs card.
+    pub fn size(mut self, size: ControlSize) -> Self {
         self.size = size;
         self
     }
@@ -100,9 +92,9 @@ impl<'a, Id: Clone + PartialEq + 'a, Message: Clone + 'a> From<Tabs<'a, Id, Mess
         let s = &t.size;
         let bw = t.shape.border_1;
         let bar = t.shape.border_2;
-        let (h, font_size, line, glyph) = match tb.size {
-            TabsSize::Md => (s.control_lg, s.font_md, s.line_md, s.icon_md),
-            TabsSize::Sm => (s.control_md, s.font_s, s.line_s, s.icon_sm),
+        let (h, font_size, line, glyph) = match tb.size.sm_or_md() {
+            ControlSize::Sm => (s.control_md, s.font_s, s.line_s, s.icon_sm),
+            _ => (s.control_lg, s.font_md, s.line_md, s.icon_md),
         };
         let mut list = Row::new().spacing(s.space_md);
         // arrows move focus among the enabled tabs, and selection follows

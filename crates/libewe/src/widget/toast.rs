@@ -36,7 +36,8 @@ use crate::focus::{Ring, focusable};
 use crate::icon::icon;
 use crate::theme::{self, Button as BtnClass, Container, Rgba, Text as TextClass, Theme, Tone};
 use crate::widget::ellipsis::ellipsis;
-use crate::widget::spinner::{SpinnerSize, SpinnerTone, spinner};
+use crate::icon::IconSize;
+use crate::widget::spinner::{SpinnerTone, spinner};
 use crate::{Element, font};
 
 /// How long a toast stays: 5 seconds (`Toast` card).
@@ -166,7 +167,7 @@ impl<Message: Clone> Toast<Message> {
             .align_y(Alignment::Center);
         if self.busy {
             // the Spinner component: it turns on its own, no subscription needed
-            r = r.push(spinner().size(SpinnerSize::Md).tone(SpinnerTone::Neutral));
+            r = r.push(spinner().size(IconSize::Md).tone(SpinnerTone::Neutral));
         } else if let Some(name) = self.icon {
             let tint = match self.tone {
                 Tone::Success | Tone::Warning | Tone::Danger => self.tone.strong(c),

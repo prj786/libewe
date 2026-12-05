@@ -4,7 +4,7 @@ use ewe::app::Core;
 use ewe::prelude::*;
 use ewe::theme::{Container, Text as TextClass};
 use ewe::widget::{
-    AvatarSize, ControlSize, KbdSize, Presence, TagSize, avatar, avatar_stack, badge, badge_count, badge_dot,
+    AvatarSize, ControlSize, Presence, avatar, avatar_stack, badge, badge_count, badge_dot,
     breadcrumb, column, container, divider, icon_button, kbd, link, link_span, page, quiet_link_span, rich_text,
     row, section_header, span, tag, vertical_divider, with_badge,
 };
@@ -114,8 +114,8 @@ fn tags<'a>(g: &'a Gallery) -> Element<'a, Message> {
                 "Sizes",
                 vec![
                     tag("Audio").icon("volume-2").on_press(Message::Press("sm")).into(),
-                    tag("Audio").icon("volume-2").size(TagSize::Md).on_press(Message::Press("md")).into(),
-                    tag("linux-lts").size(TagSize::Md).on_remove(Message::Press("remove")).into(),
+                    tag("Audio").icon("volume-2").size(ControlSize::Md).on_press(Message::Press("md")).into(),
+                    tag("linux-lts").size(ControlSize::Md).on_remove(Message::Press("remove")).into(),
                 ]
             ),
             line("Filter row", vec![filter_row.into()]),
@@ -145,7 +145,7 @@ fn keys<'a>() -> Element<'a, Message> {
                 "Combinations",
                 vec![kbd(["Super", "Space"]).into(), kbd(["Super", "Shift", "Q"]).into(), kbd(["Super", "1"]).into()]
             ),
-            line("Sizes", vec![kbd(["Ctrl", "C"]).into(), kbd(["Ctrl", "C"]).size(KbdSize::Lg).into()]),
+            line("Sizes", vec![kbd(["Ctrl", "C"]).into(), kbd(["Ctrl", "C"]).size(ControlSize::Lg).into()]),
             line("In a list", vec![shortcut_row.into()]),
         ]
         .spacing(s.space_md),

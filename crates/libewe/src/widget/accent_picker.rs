@@ -24,6 +24,7 @@ use crate::focus::{self, Axis, Ring, focusable};
 use crate::icon::icon;
 use crate::theme::{self, Button as BtnClass, Container, Text as TextClass, Theme, bg, color, outline};
 use crate::Element;
+use crate::widget::size::ControlSize;
 use ewe_tokens::{AccentPreset, Rgba};
 
 type Renderer = iced::Renderer;
@@ -34,13 +35,13 @@ pub struct AccentPicker<'a, Message> {
     value: Rgba,
     on_change: Option<Box<dyn Fn(AccentPreset) -> Message + 'a>>,
     on_custom: Option<Message>,
-    large: bool,
+    size: ControlSize,
 }
 
 /// Swatches for `presets`, with the one matching `value` selected. Without
 /// [`AccentPicker::on_change`] the swatches are disabled.
 pub fn accent_picker<'a, Message>(presets: &'a [AccentPreset], value: Rgba) -> AccentPicker<'a, Message> {
-    AccentPicker { presets, value, on_change: None, on_custom: None, large: false }
+    AccentPicker { presets, value, on_change: None, on_custom: None, size: ControlSize::Md }
 }
 
 impl<'a, Message: Clone + 'a> AccentPicker<'a, Message> {
@@ -55,9 +56,9 @@ impl<'a, Message: Clone + 'a> AccentPicker<'a, Message> {
         self.on_custom = Some(message);
         self
     }
-    /// 32px swatches (`.ewe-swatch--lg`) instead of 28px.
-    pub fn large(mut self, large: bool) -> Self {
-        self.large = large;
+    /// md: 28px swatches (the default). lg: 32px (`.ewe-swatch--lg`).
+    pub fn size(mut self, size: ControlSize) -> Self {
+        self.size = size;
         self
     }
 }
@@ -110,7 +111,7 @@ impl<'a, Message: Clone + 'a> From<AccentPicker<'a, Message>> for Element<'a, Me
     fn from(p: AccentPicker<'a, Message>) -> Self {
         let t = theme::tokens();
         let s = &t.size;
-        let d = if p.large { s.control_lg } else { s.control_md };
+        let d = if p.size.md_or_lg() == ControlSize::Lg { s.control_lg } else { s.control_md };
         // the rings sit in the 8px gap: each slot is the swatch plus 2 × (2 + 2)
         let rim = 2.0 * t.shape.border_2;
         let slot = d + 2.0 * rim;

@@ -1,7 +1,7 @@
 //! Switch and switch row (`Switch` card).
 //!
 //! ```ignore
-//! use ewe::widget::{switch, switch_row, SwitchSize};
+//! use ewe::widget::{switch, switch_row, ControlSize};
 //! switch(self.night).on_toggle(Msg::Night)
 //! switch_row("Night light", self.night)
 //!     .description("Warmer colors after sunset")
@@ -28,26 +28,20 @@ use crate::motion::Tween;
 use crate::theme::{self, Button as BtnClass, Text as TextClass, Theme, bg, color, outline, rounded};
 use crate::typography::{Type, styled};
 use crate::Element;
+use crate::widget::size::ControlSize;
 
 type Renderer = iced::Renderer;
 
-/// Switch sizes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum SwitchSize {
-    /// 32 × 18, a 12px thumb — Settings and quick settings.
-    #[default]
-    Md,
-    /// 40 × 24, an 18px thumb — the installer, touch screens.
-    Lg,
-}
-
 /// Track width, track height, thumb, thumb glyph.
-fn metrics(size: SwitchSize) -> (f32, f32, f32, f32) {
+/// md (the default): 32 × 18, a 12px thumb — Settings and quick settings.
+/// lg: 40 × 24, an 18px thumb — the installer, touch screens. (sm → md;
+/// xl, 2xl → lg.)
+fn metrics(size: ControlSize) -> (f32, f32, f32, f32) {
     let t = theme::tokens();
     let s = &t.size;
-    match size {
-        SwitchSize::Md => (s.control_lg, s.line_md, s.icon_xs, s.space_s),
-        SwitchSize::Lg => (s.control_xl, s.control_sm, s.line_md, s.icon_xs),
+    match size.md_or_lg() {
+        ControlSize::Lg => (s.control_xl, s.control_sm, s.line_md, s.icon_xs),
+        _ => (s.control_lg, s.line_md, s.icon_xs, s.space_s),
     }
 }
 
@@ -66,21 +60,21 @@ pub(crate) fn paint(c: &ewe_tokens::Colors, on: bool, hovered: bool, disabled: b
 pub struct Switch<'a, Message> {
     on: bool,
     on_toggle: Option<Box<dyn Fn(bool) -> Message + 'a>>,
-    size: SwitchSize,
+    size: ControlSize,
     label: Option<String>,
 }
 
 /// A switch, on or off: takes effect at once. A Tab stop; Space or Enter
 /// toggles. Without [`Switch::on_toggle`] it is disabled.
 pub fn switch<'a, Message>(on: bool) -> Switch<'a, Message> {
-    Switch { on, on_toggle: None, size: SwitchSize::Md, label: None }
+    Switch { on, on_toggle: None, size: ControlSize::Md, label: None }
 }
 
 /// The track and thumb.
 struct Track<'a, Message> {
     on: bool,
     on_toggle: Option<Box<dyn Fn(bool) -> Message + 'a>>,
-    size: SwitchSize,
+    size: ControlSize,
     last: Option<bool>,
 }
 
@@ -93,7 +87,8 @@ impl<'a, Message> Switch<'a, Message> {
         self.on_toggle = f.map(|f| Box::new(f) as Box<dyn Fn(bool) -> Message + 'a>);
         self
     }
-    pub fn size(mut self, size: SwitchSize) -> Self {
+    /// md (default) or lg — see the Switch card.
+    pub fn size(mut self, size: ControlSize) -> Self {
         self.size = size;
         self
     }
@@ -273,14 +268,14 @@ pub struct SwitchRow<'a, Message> {
     description: Option<String>,
     on: bool,
     on_toggle: Option<Box<dyn Fn(bool) -> Message + 'a>>,
-    size: SwitchSize,
+    size: ControlSize,
     busy: bool,
 }
 
 /// A settings row with a switch. Label the setting, not the action
 /// ("Bluetooth", not "Turn on Bluetooth").
 pub fn switch_row<'a, Message>(label: impl Into<String>, on: bool) -> SwitchRow<'a, Message> {
-    SwitchRow { label: label.into(), description: None, on, on_toggle: None, size: SwitchSize::Md, busy: false }
+    SwitchRow { label: label.into(), description: None, on, on_toggle: None, size: ControlSize::Md, busy: false }
 }
 
 impl<'a, Message: Clone + 'a> SwitchRow<'a, Message> {
@@ -296,7 +291,8 @@ impl<'a, Message: Clone + 'a> SwitchRow<'a, Message> {
         self.on_toggle = f.map(|f| Box::new(f) as Box<dyn Fn(bool) -> Message + 'a>);
         self
     }
-    pub fn size(mut self, size: SwitchSize) -> Self {
+    /// md (default) or lg — see the Switch card.
+    pub fn size(mut self, size: ControlSize) -> Self {
         self.size = size;
         self
     }

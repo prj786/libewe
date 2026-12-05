@@ -36,6 +36,7 @@ pub mod popover;
 pub mod progress;
 pub mod progress_ring;
 pub mod shell;
+pub mod size;
 pub mod skeleton;
 pub mod spinner;
 pub mod steps;
@@ -67,21 +68,22 @@ pub use breadcrumb::{Breadcrumb, breadcrumb};
 pub use card::{Card, card};
 pub use divider::{Divider, LabelAlign, divider, vertical_divider};
 pub use empty_state::{EmptyState, empty_state};
-pub use kbd::{Kbd, KbdSize, kbd};
+pub use kbd::{Kbd, kbd};
 pub use key_value::{KeyValueItem, key_value, kv, shorten_middle};
 pub use link::{Link, link, link_span, quiet_link_span};
-pub use button::{ButtonMetrics, ControlSize, Variant, button, icon_button, with_tooltip};
+pub use button::{ButtonMetrics, Variant, button, icon_button, with_tooltip};
 pub use ellipsis::{Ellipsis, ellipsis};
 pub use list::{Density, Lead, ListRow, SectionHeader, Well, list, list_in, list_row, section_header};
 pub use meter::{Level, Meter, Thresholds, meter};
 pub use progress::{ProgressBar, ProgressTone, indeterminate, progress};
-pub use progress_ring::{ProgressRing, RingSize, progress_ring};
+pub use progress_ring::{ProgressRing, progress_ring};
 pub use skeleton::{Skeleton, SkeletonShape, skeleton, skeleton_lines};
-pub use spinner::{Spinner, SpinnerSize, SpinnerTone, spinner};
+pub use spinner::{Spinner, SpinnerTone, spinner};
 pub use steps::{Step, StepIndicator, StepState, step, step_indicator};
 pub use table::{Cell, Mixed, Sort, Table, TableColumn, TableRow, cell, mixed, table, table_column, table_row};
-pub use tabs::{Tab, Tabs, TabsSize, tab, tabs};
-pub use tag::{Tag, TagSize, tag};
+pub use tabs::{Tab, Tabs, tab, tabs};
+pub use tag::{Tag, tag};
+pub use size::{ControlSize, IconSize};
 pub use shell::{
     HeaderBar, HeaderVariant, NavGroup, NavItem, Page, RAIL_COMPACT_BELOW, SideNav, app_shell, header_bar, mark,
     nav_order, nav_shortcut, nav_shortcuts, page, side_nav, window,
@@ -95,9 +97,9 @@ pub use input::FieldMetrics;
 pub use segmented::{Segment, SegmentedControl, segmented};
 pub use select::{Combobox, Select, combobox, select};
 pub use shortcut::{Shortcut, ShortcutRecorder, shortcut_recorder};
-pub use slider::{Slider, SliderSize, slider};
+pub use slider::{Slider, slider};
 pub use stepper::{NumberStepper, number_stepper};
-pub use switch::{Switch, SwitchRow, SwitchSize, switch, switch_row};
+pub use switch::{Switch, SwitchRow, switch, switch_row};
 pub use text_field::{SearchField, TextField, search_field, text_field};
 pub use textarea::{Textarea, textarea};
 

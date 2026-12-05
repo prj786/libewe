@@ -13,7 +13,8 @@ use iced::widget::{button as iced_button, container, row, text, tooltip};
 use iced::{Alignment, Length, Padding, Pixels};
 
 use crate::focus::{Ring, focusable};
-use crate::icon::{IconSize, icon};
+use crate::icon::icon;
+pub use crate::widget::size::ControlSize;
 use crate::theme::{self, Button as Class, Container, IconVariant};
 use crate::{Element, font};
 
@@ -31,22 +32,6 @@ pub enum Variant {
     Danger,
 }
 
-/// Control sizes: `control-sm` … `control-2xl`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum ControlSize {
-    /// 24px — dense toolbars.
-    Sm,
-    /// 28px — panels and dialogs. The default.
-    #[default]
-    Md,
-    /// 32px.
-    Lg,
-    /// 40px — the installer, the launcher.
-    Xl,
-    /// 48px.
-    Xxl,
-}
-
 /// Every measurement of a button at one size, from the active tokens.
 #[derive(Debug, Clone, Copy)]
 pub struct ButtonMetrics {
@@ -59,19 +44,6 @@ pub struct ButtonMetrics {
 }
 
 impl ControlSize {
-    /// The control height in pixels.
-    pub fn height(self) -> f32 {
-        let t = theme::tokens();
-        let s = &t.size;
-        match self {
-            ControlSize::Sm => s.control_sm,
-            ControlSize::Md => s.control_md,
-            ControlSize::Lg => s.control_lg,
-            ControlSize::Xl => s.control_xl,
-            ControlSize::Xxl => s.control_2xl,
-        }
-    }
-
     /// The Button size table.
     pub fn button(self) -> ButtonMetrics {
         let t = theme::tokens();
@@ -98,15 +70,6 @@ impl ControlSize {
             ControlSize::Lg => (s.control_lg, s.icon_md),
             ControlSize::Xl => (s.control_xl, s.icon_lg),
             ControlSize::Xxl => (s.control_2xl, s.icon_xl),
-        }
-    }
-
-    /// The icon size a button of this size uses.
-    pub fn icon_size(self) -> IconSize {
-        match self {
-            ControlSize::Sm => IconSize::Sm,
-            ControlSize::Md | ControlSize::Lg => IconSize::Md,
-            ControlSize::Xl | ControlSize::Xxl => IconSize::Lg,
         }
     }
 }
@@ -210,7 +173,7 @@ impl<'a, Message: Clone + 'a> Button<'a, Message> {
 
 impl<'a, Message: Clone + 'a> From<Button<'a, Message>> for Element<'a, Message> {
     fn from(b: Button<'a, Message>) -> Self {
-        use crate::widget::spinner::{SpinnerSize, SpinnerTone, spinner};
+        use crate::widget::spinner::{SpinnerTone, spinner};
         let m = b.size.button();
         let label = text(b.label)
             .size(m.font_size)
@@ -220,11 +183,7 @@ impl<'a, Message: Clone + 'a> From<Button<'a, Message>> for Element<'a, Message>
         let mut content = row![].spacing(m.gap).align_y(Alignment::Center);
         if b.loading {
             // Loading: a Spinner replaces the leading icon (Button card).
-            let size = match b.size {
-                ControlSize::Sm => SpinnerSize::Sm,
-                ControlSize::Md | ControlSize::Lg => SpinnerSize::Md,
-                ControlSize::Xl | ControlSize::Xxl => SpinnerSize::Lg,
-            };
+            let size = b.size.icon_size();
             let tone = if b.variant == Variant::Primary { SpinnerTone::OnAccent } else { SpinnerTone::Neutral };
             content = content.push(spinner().size(size).tone(tone));
         } else if let Some(name) = b.icon {

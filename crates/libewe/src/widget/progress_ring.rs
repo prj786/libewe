@@ -3,10 +3,10 @@
 //!
 //! ```ignore
 //! use ewe::theme::Tone;
-//! use ewe::widget::{progress_ring, RingSize};
-//! progress_ring(62.0)                                        // 48px, "62%"
-//! progress_ring(62.0).size(RingSize::Lg).caption("downloaded")
-//! progress_ring(62.0).size(RingSize::Xs).icon("download")    // 24px: icon only
+//! use ewe::widget::{progress_ring, IconSize};
+//! progress_ring(62.0)                                         // 48px, "62%"
+//! progress_ring(62.0).size(IconSize::Huge).caption("downloaded") // 96px
+//! progress_ring(62.0).size(IconSize::Xl).icon("download")    // 24px: icon only
 //! progress_ring(100.0).tone(Tone::Success).icon("check")
 //! progress_ring(0.0).indeterminate()
 //! ```
@@ -20,38 +20,47 @@ use iced::widget::canvas::{LineCap, Path, Stroke, path::Arc};
 use iced::widget::{column, container, stack, text};
 use iced::{Alignment, Pixels, Radians};
 
-use crate::icon::icon;
+use crate::icon::{IconSize, icon};
 use crate::motion::{self, WhenReduced};
 use crate::theme::{self, Text as TextClass, Theme, Tone, color};
 use crate::widget::progress::clamp_percent;
 use crate::widget::spinner::draw_spin;
 use crate::{Element, font};
 
-/// Ring sizes and their strokes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum RingSize {
+/// The four rings of the card, picked by an icon size.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Ring {
     /// 24px, 2px stroke — an icon only.
     Xs,
     /// 32px, 3px stroke — a number without unit.
     Sm,
     /// 48px, 4px stroke — a percentage. The default.
-    #[default]
     Md,
     /// 96px, 6px stroke — a percentage and a caption word.
     Lg,
 }
 
-impl RingSize {
+impl Ring {
+    /// `xl` (24) and smaller → 24px, `2xl` → 32px, `3xl` → 48px, `4xl` → 96px.
+    fn of(size: IconSize) -> Ring {
+        match size {
+            IconSize::Xs | IconSize::Sm | IconSize::Md | IconSize::Lg | IconSize::Xl => Ring::Xs,
+            IconSize::Xxl => Ring::Sm,
+            IconSize::Xxxl => Ring::Md,
+            IconSize::Huge => Ring::Lg,
+        }
+    }
+
     /// (side, stroke) under the active tokens.
-    pub fn metrics(self) -> (f32, f32) {
+    fn metrics(self) -> (f32, f32) {
         let t = theme::tokens();
         let s = &t.size;
         let b2 = t.shape.border_2;
         match self {
-            RingSize::Xs => (s.control_sm, b2),
-            RingSize::Sm => (s.control_lg, b2 + t.shape.border_1),
-            RingSize::Md => (s.control_2xl, 2.0 * b2),
-            RingSize::Lg => (2.0 * s.control_2xl, 3.0 * b2),
+            Ring::Xs => (s.control_sm, b2),
+            Ring::Sm => (s.control_lg, b2 + t.shape.border_1),
+            Ring::Md => (s.control_2xl, 2.0 * b2),
+            Ring::Lg => (2.0 * s.control_2xl, 3.0 * b2),
         }
     }
 }
@@ -60,7 +69,7 @@ impl RingSize {
 #[derive(Debug, Clone, PartialEq)]
 pub struct ProgressRing<'a> {
     value: f32,
-    size: RingSize,
+    size: IconSize,
     tone: Tone,
     label: Option<String>,
     caption: Option<String>,
@@ -72,7 +81,7 @@ pub struct ProgressRing<'a> {
 pub fn progress_ring<'a>(value: f32) -> ProgressRing<'a> {
     ProgressRing {
         value: clamp_percent(value),
-        size: RingSize::Md,
+        size: IconSize::Xxxl,
         tone: Tone::Accent,
         label: None,
         caption: None,
@@ -82,7 +91,10 @@ pub fn progress_ring<'a>(value: f32) -> ProgressRing<'a> {
 }
 
 impl<'a> ProgressRing<'a> {
-    pub fn size(mut self, size: RingSize) -> Self {
+    /// The ring card's four sizes as icon sizes: `xl` 24px (an icon only),
+    /// `2xl` 32px (a number), `3xl` 48px (a percentage; the default) and
+    /// `4xl`, which the ring draws at 96px (a percentage and a caption).
+    pub fn size(mut self, size: IconSize) -> Self {
         self.size = size;
         self
     }
@@ -116,10 +128,10 @@ impl<'a> ProgressRing<'a> {
     /// The default text in the middle for this size: "62%", "62", or none.
     pub fn default_label(&self) -> Option<String> {
         let v = self.value.round() as i32;
-        match self.size {
-            RingSize::Xs => None,
-            RingSize::Sm => Some(v.to_string()),
-            RingSize::Md | RingSize::Lg => Some(format!("{v}%")),
+        match Ring::of(self.size) {
+            Ring::Xs => None,
+            Ring::Sm => Some(v.to_string()),
+            Ring::Md | Ring::Lg => Some(format!("{v}%")),
         }
     }
 }
@@ -136,7 +148,7 @@ impl<'a, Message: 'a> From<ProgressRing<'a>> for Element<'a, Message> {
     fn from(r: ProgressRing<'a>) -> Self {
         let t = theme::tokens();
         let s = &t.size;
-        let (side, stroke) = r.size.metrics();
+        let (side, stroke) = Ring::of(r.size).metrics();
         let tone = r.tone;
         let value = r.value / 100.0;
         let ring: Element<'a, Message> = if r.indeterminate {
@@ -218,7 +230,7 @@ mod tests {
         assert_eq!(progress_ring(140.0).value, 100.0);
         assert_eq!(progress_ring(-3.0).value, 0.0);
         assert_eq!(progress_ring(61.6).default_label().as_deref(), Some("62%"));
-        assert_eq!(progress_ring(61.6).size(RingSize::Sm).default_label().as_deref(), Some("62"));
-        assert_eq!(progress_ring(61.6).size(RingSize::Xs).default_label(), None);
+        assert_eq!(progress_ring(61.6).size(IconSize::Xxl).default_label().as_deref(), Some("62"));
+        assert_eq!(progress_ring(61.6).size(IconSize::Xl).default_label(), None);
     }
 }

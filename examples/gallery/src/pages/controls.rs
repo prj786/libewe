@@ -8,7 +8,7 @@ use ewe::iced::widget::{combo_box, text_editor};
 use ewe::prelude::*;
 use ewe::theme::{Container, Text as TextClass};
 use ewe::widget::{
-    ControlSize, GroupItem, RadioOption, Segment, Shortcut, SliderSize, SwitchSize, Variant, accent_picker,
+    ControlSize, GroupItem, RadioOption, Segment, Shortcut, Variant, accent_picker,
     button_group, checkbox, column, combobox, container, field, list, list_row, number_stepper, page, radio,
     radio_group, row, search_field, section_header, segmented, select, shortcut_recorder, slider, split_button,
     switch, switch_row, text_field, textarea,
@@ -366,7 +366,7 @@ fn switches(g: &Gallery) -> Element<'_, Message> {
     let t = ewe::theme::tokens();
     let s = &t.size;
     let tog = |key: &'static str| move |v| Message::Toggle(key, v);
-    let grid = |size: SwitchSize, on_key: &'static str, off_key: &'static str| {
+    let grid = |size: ControlSize, on_key: &'static str, off_key: &'static str| {
         row![
             switch(g.toggle(off_key)).size(size).on_toggle(tog(off_key)),
             switch(g.toggle(on_key)).size(size).on_toggle(tog(on_key)),
@@ -378,8 +378,8 @@ fn switches(g: &Gallery) -> Element<'_, Message> {
     };
     column![
         row![
-            cell("md · 32 × 18 · thumb 12 (off, on, disabled)", grid(SwitchSize::Md, "sw-on", "sw-off"), s.control_2xl * 6.0),
-            cell("lg · 40 × 24 · thumb 18", grid(SwitchSize::Lg, "sw-lg-on", "sw-lg-off"), s.control_2xl * 6.0),
+            cell("md · 32 × 18 · thumb 12 (off, on, disabled)", grid(ControlSize::Md, "sw-on", "sw-off"), s.control_2xl * 6.0),
+            cell("lg · 40 × 24 · thumb 18", grid(ControlSize::Lg, "sw-lg-on", "sw-lg-off"), s.control_2xl * 6.0),
         ]
         .spacing(s.space_md),
         switch(g.toggle("labelled")).label("With a label").on_toggle(tog("labelled")),
@@ -543,7 +543,7 @@ fn sliders(g: &Gallery) -> Element<'_, Message> {
         container(
             slider(0.0..=100.0, popup)
                 .on_change(set("popup"))
-                .size(SliderSize::Lg)
+                .size(ControlSize::Lg)
                 .start_icon("volume-2")
                 .value_label(format!("{popup:.0}%")),
         )

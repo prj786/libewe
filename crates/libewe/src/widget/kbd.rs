@@ -3,10 +3,10 @@
 //! text style for code and values).
 //!
 //! ```ignore
-//! use ewe::widget::{kbd, KbdSize};
+//! use ewe::widget::{kbd, ControlSize};
 //! kbd(["Super", "Shift", "S"])                 // Super + Shift + S
 //! kbd(["Esc"])
-//! kbd(["Ctrl", "C"]).size(KbdSize::Lg)         // the shortcuts page, onboarding
+//! kbd(["Ctrl", "C"]).size(ControlSize::Lg)       // the shortcuts page, onboarding
 //! ```
 //!
 //! Write keys as people see them (Super, Ctrl, Alt, Shift, Tab, Esc, Enter,
@@ -16,44 +16,37 @@ use iced::widget::{Row, column, container, space, text};
 use iced::{Alignment, Padding, Pixels, Shadow, Vector};
 
 use crate::theme::{self, Container, Text as TextClass, Theme};
+use crate::widget::size::ControlSize;
 use crate::{Element, font};
-
-/// Key cap sizes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum KbdSize {
-    /// 11px mono on a 16px line, 4px sides — tooltips, menus, lists. The default.
-    #[default]
-    Sm,
-    /// 12px mono on an 18px line, 8px sides — the shortcuts page, onboarding.
-    Lg,
-}
 
 /// One key or a combination. Build with [`kbd`].
 #[derive(Debug, Clone, PartialEq)]
 pub struct Kbd {
     keys: Vec<String>,
-    size: KbdSize,
+    size: ControlSize,
 }
 
 /// Key caps for `keys`, joined by a muted "+".
 pub fn kbd(keys: impl IntoIterator<Item = impl Into<String>>) -> Kbd {
-    Kbd { keys: keys.into_iter().map(Into::into).collect(), size: KbdSize::Sm }
+    Kbd { keys: keys.into_iter().map(Into::into).collect(), size: ControlSize::Sm }
 }
 
 impl Kbd {
-    pub fn size(mut self, size: KbdSize) -> Self {
+    /// sm (11px mono on a 16px line — tooltips, menus, lists; the default)
+    /// or lg (12px on 18px — the shortcuts page, onboarding).
+    pub fn size(mut self, size: ControlSize) -> Self {
         self.size = size;
         self
     }
 }
 
-fn cap<'a, Message: 'a>(key: String, size: KbdSize) -> Element<'a, Message> {
+fn cap<'a, Message: 'a>(key: String, size: ControlSize) -> Element<'a, Message> {
     let t = theme::tokens();
     let s = &t.size;
     let sh = &t.shape;
-    let (font_size, line, pad) = match size {
-        KbdSize::Sm => (s.font_xs, s.line_s, s.space_xs),
-        KbdSize::Lg => (s.font_s, s.line_md, s.space_s),
+    let (font_size, line, pad) = match size.sm_or_lg() {
+        ControlSize::Lg => (s.font_s, s.line_md, s.space_s),
+        _ => (s.font_xs, s.line_s, s.space_xs),
     };
     // min-width: line-height-s + 3 × border-width-1
     let min_inner = (s.line_s + 3.0 * sh.border_1 - 2.0 * pad).max(0.0);
@@ -109,7 +102,7 @@ mod tests {
     fn keys_keep_their_order() {
         let k = kbd(["Super", "Shift", "S"]);
         assert_eq!(k.keys, vec!["Super", "Shift", "S"]);
-        assert_eq!(k.size, KbdSize::Sm);
-        assert_eq!(kbd(vec![String::from("Esc")]).size(KbdSize::Lg).size, KbdSize::Lg);
+        assert_eq!(k.size, ControlSize::Sm);
+        assert_eq!(kbd(vec![String::from("Esc")]).size(ControlSize::Lg).size, ControlSize::Lg);
     }
 }

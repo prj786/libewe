@@ -5,7 +5,7 @@ use ewe::app::Core;
 use ewe::prelude::*;
 use ewe::theme::{Container, Text as TextClass};
 use ewe::widget::{
-    ControlSize, ProgressTone, RingSize, SkeletonShape, SpinnerSize, SpinnerTone, StepState, Thresholds, button,
+    ControlSize, IconSize, ProgressTone, SkeletonShape, SpinnerTone, StepState, Thresholds, button,
     column, container, empty_state, indeterminate, inline_alert, link, meter, page, progress, progress_ring,
     row, section_header, skeleton, skeleton_lines, spinner, step, step_indicator,
 };
@@ -117,15 +117,15 @@ fn spinners<'a>() -> Element<'a, Message> {
     let t = ewe::theme::tokens();
     let s = &t.size;
     let sizes = row![
-        stacked(spinner().size(SpinnerSize::Sm), "sm · 14"),
+        stacked(spinner().size(IconSize::Sm), "sm · 14"),
         stacked(spinner(), "md · 16"),
-        stacked(spinner().size(SpinnerSize::Lg), "lg · 20"),
-        stacked(spinner().size(SpinnerSize::Xl), "xl · 24"),
-        stacked(spinner().size(SpinnerSize::Xxl), "2xl · 32"),
+        stacked(spinner().size(IconSize::Lg), "lg · 20"),
+        stacked(spinner().size(IconSize::Xl), "xl · 24"),
+        stacked(spinner().size(IconSize::Xxl), "2xl · 32"),
     ]
     .spacing(s.space_lg)
     .align_y(Alignment::End);
-    let on_accent = container(spinner().size(SpinnerSize::Lg).tone(SpinnerTone::OnAccent))
+    let on_accent = container(spinner().size(IconSize::Lg).tone(SpinnerTone::OnAccent))
         .padding(s.space_xs + s.space_xxs)
         .class(Container::custom(|th: &ewe::Theme| ewe::widget::container::Style {
             background: Some(ewe::theme::bg(th.colors().accent)),
@@ -133,15 +133,15 @@ fn spinners<'a>() -> Element<'a, Message> {
             ..Default::default()
         }));
     let tones = row![
-        stacked(spinner().size(SpinnerSize::Lg), "Accent"),
-        stacked(spinner().size(SpinnerSize::Lg).tone(SpinnerTone::Neutral), "Neutral"),
+        stacked(spinner().size(IconSize::Lg), "Accent"),
+        stacked(spinner().size(IconSize::Lg).tone(SpinnerTone::Neutral), "Neutral"),
         stacked(on_accent, "On accent"),
     ]
     .spacing(s.space_lg)
     .align_y(Alignment::End);
     let context = row![
         container(
-            row![spinner().size(SpinnerSize::Sm).tone(SpinnerTone::Neutral), label("Refreshing")]
+            row![spinner().size(IconSize::Sm).tone(SpinnerTone::Neutral), label("Refreshing")]
                 .spacing(s.space_xs)
                 .align_y(Alignment::Center)
         )
@@ -196,7 +196,7 @@ fn bars<'a>() -> Element<'a, Message> {
     .class(Container::ListRaised);
     let right = column![
         cap("Large · 8px"),
-        progress(72.0).large().label("Battery").value_text("72%").width(w),
+        progress(72.0).size(ControlSize::Lg).label("Battery").value_text("72%").width(w),
         cap("Indeterminate"),
         indeterminate().label("Preparing…").width(w),
         cap("Neutral, in a panel"),
@@ -210,10 +210,10 @@ fn rings<'a>() -> Element<'a, Message> {
     let t = ewe::theme::tokens();
     let s = &t.size;
     let sizes = row![
-        stacked(progress_ring(62.0).size(RingSize::Xs).icon("download"), "24 · 2px"),
-        stacked(progress_ring(62.0).size(RingSize::Sm), "32 · 3px"),
+        stacked(progress_ring(62.0).size(IconSize::Xl).icon("download"), "24 · 2px"),
+        stacked(progress_ring(62.0).size(IconSize::Xxl), "32 · 3px"),
         stacked(progress_ring(62.0), "48 · 4px"),
-        stacked(progress_ring(62.0).size(RingSize::Lg).caption("downloaded"), "96 · 6px"),
+        stacked(progress_ring(62.0).size(IconSize::Huge).caption("downloaded"), "96 · 6px"),
     ]
     .spacing(s.space_md)
     .align_y(Alignment::End);
