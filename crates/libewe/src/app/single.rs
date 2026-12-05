@@ -74,20 +74,25 @@ pub(crate) fn claim(id: &str, args: &Args) -> Claim {
     }
 }
 
+/// How long a second launch waits for the first to answer `Activate` before
+/// it gives up and opens its own window (a wedged primary must not swallow
+/// every later launch).
+const FORWARD_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(3);
+
 fn forward(name: &str, args: &Args) -> Claim {
-    let sent = Connection::session().and_then(|c| {
-        c.call_method(
-            Some(name),
-            PATH,
-            Some("org.ewe.App1"),
-            "Activate",
-            &(args.raw.clone(), args.cwd.to_string_lossy().into_owned()),
-        )
-        .map(|_| ())
+    let name = name.to_string();
+    let argv = args.raw.clone();
+    let cwd = args.cwd.to_string_lossy().into_owned();
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let sent = Connection::session()
+            .and_then(|c| c.call_method(Some(name.as_str()), PATH, Some("org.ewe.App1"), "Activate", &(argv, cwd)))
+            .map(|_| ());
+        let _ = tx.send(sent.is_ok());
     });
-    match sent {
-        Ok(()) => Claim::Forwarded,
-        Err(_) => Claim::NoBus,
+    match rx.recv_timeout(FORWARD_TIMEOUT) {
+        Ok(true) => Claim::Forwarded,
+        _ => Claim::NoBus,
     }
 }
 

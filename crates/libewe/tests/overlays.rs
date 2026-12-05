@@ -140,6 +140,34 @@ fn an_inert_control_is_skipped_unless_it_holds_focus() {
 }
 
 #[test]
+fn a_stepper_keeps_what_is_typed_until_it_is_a_number() {
+    use ewe::widget::number_stepper;
+    #[derive(Debug, Clone, PartialEq)]
+    enum N {
+        Set(i64),
+    }
+    let settings = Settings {
+        fonts: ewe::font::FILES.iter().map(|f| Cow::Borrowed(*f)).collect(),
+        default_font: ewe::font::SANS,
+        ..Settings::default()
+    };
+    let view = || ewe::focus::scope(Element::<N>::from(number_stepper(12, N::Set).range(10..=99)));
+    let mut s = Simulator::with_size(settings.clone(), Size::new(400.0, 200.0), view());
+    s.click("12").expect("the number field");
+    // clear it and type "4": not in range yet, so nothing is sent and the
+    // draft "4" shows (it used to vanish, leaving "12")
+    let _ = s.tap_key(keyboard::Key::Named(keyboard::key::Named::End));
+    let _ = s.tap_key(keyboard::Key::Named(keyboard::key::Named::Backspace));
+    let _ = s.tap_key(keyboard::Key::Named(keyboard::key::Named::Backspace));
+    s.typewrite("4");
+    assert!(s.find("4").is_ok(), "the draft shows");
+    assert!(s.find("12").is_err());
+    s.typewrite("2");
+    assert!(s.find("42").is_ok());
+    assert_eq!(s.into_messages().collect::<Vec<_>>(), vec![N::Set(42)], "sent once it is a number in range");
+}
+
+#[test]
 fn the_keyboard_walks_a_menu() {
     use keyboard::key::Named::*;
     let mut s = sim(dropdown());

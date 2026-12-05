@@ -10,21 +10,29 @@
 //!     .helper("0 to 32 px")
 //! ```
 //!
-//! The value can be typed: a number in range applies as it is typed; anything
-//! else is not applied (the field shows the current value again). Up and Down
-//! change it by one step while the field is focused.
+//! The value can be typed: what is typed stays in the field while it is being
+//! typed ("4" on the way to "42"), a number in range applies as soon as it
+//! parses, and anything else is dropped when the field loses focus (it shows
+//! the current value again). Up and Down change it by one step while the
+//! field is focused.
 
 use std::ops::RangeInclusive;
 
 use iced::keyboard::{Key, key::Named};
 use iced::widget::{row, text, text_input};
-use iced::{Alignment, Length, Padding, Pixels};
+use iced::advanced::layout::{self, Layout};
+use iced::advanced::widget::operation::{Focusable, Operation};
+use iced::advanced::widget::{Id, Tree, tree};
+use iced::advanced::{Clipboard, Shell, Widget, mouse, renderer};
+use iced::{Alignment, Event, Length, Padding, Pixels, Rectangle, Size};
 
 use super::button::{ControlSize, icon_button};
 use super::field::field;
-use super::input::{Look, filter_map, frame};
+use super::input::{Look, frame};
 use crate::theme::{self, Text as TextClass, TextField as InputClass};
-use crate::{Element, font};
+use crate::theme::Theme;
+use crate::widget::anchor::forward;
+use crate::{Element, Renderer, font};
 
 /// `value` moved by `delta` steps, kept inside `min..=max`.
 pub fn step(value: i64, delta: i64, step: i64, min: i64, max: i64) -> i64 {
@@ -140,19 +148,28 @@ impl<'a, Message: Clone + 'a> From<NumberStepper<'a, Message>> for Element<'a, M
 
         let shown = value.to_string();
         let face = font::mono(iced::font::Weight::Medium);
+        let (font_s, line_md) = (s.font_s, s.line_md);
         let number: Element<'a, Message> = match (enabled, n.on_change) {
-            (true, Some(on_change)) => filter_map(
-                text_input("", &shown)
-                    .on_input(|typed| typed)
-                    .size(s.font_s)
-                    .line_height(Pixels(s.line_md))
-                    .font(face)
-                    .padding(0)
-                    .align_x(iced::alignment::Horizontal::Center)
-                    .width(Length::Fill)
-                    .class(InputClass::Bare),
-                move |typed: String| parse_typed(&typed, min, max).map(&on_change),
-            ),
+            (true, Some(on_change)) => Element::new(Draft {
+                value,
+                min,
+                max,
+                build: Box::new(move |shown: &str| {
+                    text_input("", shown)
+                        .on_input(|typed| typed)
+                        .size(font_s)
+                        .line_height(Pixels(line_md))
+                        .font(face)
+                        .padding(0)
+                        .align_x(iced::alignment::Horizontal::Center)
+                        .width(Length::Fill)
+                        .class(InputClass::Bare)
+                        .into()
+                }),
+                child: None,
+                shown: None,
+                on_change,
+            }),
             _ => text(shown)
                 .size(s.font_s)
                 .line_height(Pixels(s.line_md))
@@ -223,5 +240,177 @@ mod tests {
         assert_eq!(parse_typed("-1", 0, 32), None);
         assert_eq!(parse_typed("", 0, 32), None);
         assert_eq!(parse_typed("4px", 0, 32), None);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// The typed number
+// ---------------------------------------------------------------------------
+
+/// The field around the number. `text_input` is controlled, so the text the
+/// person is in the middle of typing lives here, in the tree: the field shows
+/// the draft while it has focus, the app gets `on_change` whenever the draft
+/// is a number in range, and the draft is dropped on blur or when the app's
+/// value changes from elsewhere (the buttons, the arrows).
+type BuildFn<'a> = Box<dyn Fn(&str) -> Element<'a, String> + 'a>;
+
+struct Draft<'a, Message> {
+    value: i64,
+    min: i64,
+    max: i64,
+    build: BuildFn<'a>,
+    child: Option<Element<'a, String>>,
+    /// What `child` shows.
+    shown: Option<String>,
+    on_change: Box<dyn Fn(i64) -> Message + 'a>,
+}
+
+#[derive(Debug, Default)]
+struct DraftState {
+    draft: Option<String>,
+    /// The value the draft was typed over.
+    value: i64,
+    focused: bool,
+}
+
+/// Is anything in the visited subtree focused?
+struct FocusWithin(bool);
+
+impl Operation for FocusWithin {
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
+        operate(self);
+    }
+    fn focusable(&mut self, _id: Option<&Id>, _bounds: Rectangle, state: &mut dyn Focusable) {
+        self.0 |= state.is_focused();
+    }
+}
+
+impl<'a, Message> Draft<'a, Message> {
+    fn text(&self, state: &DraftState) -> String {
+        state.draft.clone().unwrap_or_else(|| self.value.to_string())
+    }
+
+    /// The child showing the current text (rebuilt only when the text changed).
+    fn child(&mut self, tree: &mut Tree) -> &mut Element<'a, String> {
+        let text = self.text(tree.state.downcast_ref::<DraftState>());
+        if self.child.is_none() || self.shown.as_deref() != Some(text.as_str()) {
+            let el = (self.build)(&text);
+            if tree.children.is_empty() {
+                tree.children.push(Tree::new(&el));
+            } else {
+                tree.children[0].diff(&el);
+            }
+            self.child = Some(el);
+            self.shown = Some(text);
+        }
+        self.child.as_mut().expect("just built")
+    }
+}
+
+impl<'a, Message: 'a> Widget<Message, Theme, Renderer> for Draft<'a, Message> {
+    fn tag(&self) -> tree::Tag {
+        tree::Tag::of::<DraftState>()
+    }
+    fn state(&self) -> tree::State {
+        tree::State::new(DraftState { value: self.value, ..DraftState::default() })
+    }
+    fn children(&self) -> Vec<Tree> {
+        vec![Tree::new((self.build)(&self.value.to_string()))]
+    }
+    fn diff(&self, tree: &mut Tree) {
+        let state = tree.state.downcast_mut::<DraftState>();
+        if state.value != self.value {
+            // changed from elsewhere (a button, an arrow, the app): the draft is stale
+            state.value = self.value;
+            state.draft = None;
+        } else if state.draft.as_deref().is_some_and(|d| d.trim() == self.value.to_string()) {
+            // the app caught up with what was typed
+            state.draft = None;
+        }
+        let text = self.text(state);
+        tree.diff_children(std::slice::from_ref(&(self.build)(&text)));
+    }
+    fn size(&self) -> Size<Length> {
+        Size::new(Length::Fill, Length::Shrink)
+    }
+    fn layout(&mut self, tree: &mut Tree, renderer: &Renderer, limits: &layout::Limits) -> layout::Node {
+        let child = self.child(tree);
+        child.as_widget_mut().layout(&mut tree.children[0], renderer, limits)
+    }
+    fn operate(&mut self, tree: &mut Tree, layout: Layout<'_>, renderer: &Renderer, operation: &mut dyn Operation) {
+        let child = self.child(tree);
+        child.as_widget_mut().operate(&mut tree.children[0], layout, renderer, operation);
+    }
+    fn update(
+        &mut self,
+        tree: &mut Tree,
+        event: &Event,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        renderer: &Renderer,
+        clipboard: &mut dyn Clipboard,
+        shell: &mut Shell<'_, Message>,
+        viewport: &Rectangle,
+    ) {
+        let (min, max) = (self.min, self.max);
+        let child = self.child(tree);
+        let mut typed = Vec::new();
+        {
+            let mut local = Shell::new(&mut typed);
+            child.as_widget_mut().update(&mut tree.children[0], event, layout, cursor, renderer, clipboard, &mut local, viewport);
+            forward(&local, shell);
+        }
+        let mut within = FocusWithin(false);
+        child.as_widget_mut().operate(&mut tree.children[0], layout, renderer, &mut within);
+        let state = tree.state.downcast_mut::<DraftState>();
+        let mut changed = false;
+        for text in typed {
+            if let Some(v) = parse_typed(&text, min, max)
+                && v != state.value
+            {
+                state.value = v;
+                shell.publish((self.on_change)(v));
+            }
+            // shown as typed until the app's value catches up (`diff`) or the field is left
+            state.draft = Some(text);
+            changed = true;
+        }
+        if state.focused && !within.0 && state.draft.is_some() {
+            // left the field: an unfinished or out-of-range draft shows the value again
+            state.draft = None;
+            changed = true;
+        }
+        state.focused = within.0;
+        if changed {
+            shell.invalidate_layout();
+            shell.request_redraw();
+        }
+    }
+    fn draw(
+        &self,
+        tree: &Tree,
+        renderer: &mut Renderer,
+        theme: &Theme,
+        style: &renderer::Style,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+    ) {
+        if let (Some(child), Some(t)) = (&self.child, tree.children.first()) {
+            child.as_widget().draw(t, renderer, theme, style, layout, cursor, viewport);
+        }
+    }
+    fn mouse_interaction(
+        &self,
+        tree: &Tree,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+        renderer: &Renderer,
+    ) -> mouse::Interaction {
+        match (&self.child, tree.children.first()) {
+            (Some(child), Some(t)) => child.as_widget().mouse_interaction(t, layout, cursor, viewport, renderer),
+            _ => mouse::Interaction::None,
+        }
     }
 }
