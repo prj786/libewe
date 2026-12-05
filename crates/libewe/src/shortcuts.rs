@@ -41,6 +41,7 @@
 //! good, `F1` opens help, `Esc` leaves a mode. Super is never an app's.
 
 use std::fmt;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use iced::keyboard::{Key, Modifiers};
 
@@ -48,6 +49,32 @@ use crate::widget::kbd::{Kbd, kbd};
 /// The key combination itself (what the shortcut recorder records and `kbd`
 /// shows): modifiers in the order Super, Ctrl, Alt, Shift and one key.
 pub use crate::widget::shortcut::Shortcut as Keys;
+
+/// Key presses an overlay closed on (Esc on a menu, a dialog, a popover, a
+/// drag), not yet seen by the shortcut map. The runtime hears a key press
+/// after the widgets did; a press that closed an overlay reaches no shortcut,
+/// global or not — the overlay spent it. (A text field capturing a key is not
+/// this: a global shortcut still fires over a focused field.)
+static SPENT: AtomicUsize = AtomicUsize::new(0);
+
+/// An overlay closed (or a drag was cancelled) on the key press being handled:
+/// the press reaches no shortcut. libewe's own overlays call this; an app's
+/// overlay that handles Esc itself may too.
+pub fn spend() {
+    SPENT.fetch_add(1, Ordering::SeqCst);
+}
+
+/// The runtime, on the next key press it hears: whether an overlay spent it.
+pub(crate) fn take_spent() -> bool {
+    let mut n = SPENT.load(Ordering::SeqCst);
+    while n > 0 {
+        match SPENT.compare_exchange(n, n - 1, Ordering::SeqCst, Ordering::SeqCst) {
+            Ok(_) => return true,
+            Err(now) => n = now,
+        }
+    }
+    false
+}
 
 /// Why a shortcut cannot be declared.
 #[derive(Debug, Clone, PartialEq, Eq)]

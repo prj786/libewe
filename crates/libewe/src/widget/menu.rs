@@ -662,11 +662,9 @@ impl<'a, 'b, Message: Clone> MenuOverlay<'a, 'b, Message> {
         let n = self.menu.items.len();
         match key.as_ref() {
             keyboard::Key::Named(Named::Escape) => {
-                if depth == 0 {
-                    self.close_all(shell)
-                } else {
-                    self.close_self(shell)
-                }
+                // the Esc that closes a menu reaches no shortcut
+                crate::shortcuts::spend();
+                if depth == 0 { self.close_all(shell) } else { self.close_self(shell) }
             }
             keyboard::Key::Named(Named::ArrowLeft) if depth > 0 => self.close_self(shell),
             // nothing focused yet: Down enters at the top, Up at the bottom

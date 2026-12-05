@@ -659,11 +659,13 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Layer<'_, Message> {
         let top_layout = layouts.next().expect("a shown layer has its top");
         let card = Self::card(top_layout);
 
-        // Esc closes, before anything inside can spend it on clearing focus
+        // Esc closes, before anything inside can spend it on clearing focus;
+        // and it reaches no shortcut, global or not
         if let Some(keyboard::Key::Named(key::Named::Escape)) = anchor::key_pressed(event)
             && let Some(m) = &self.on_escape
         {
             shell.publish(m.clone());
+            crate::shortcuts::spend();
             shell.capture_event();
             return;
         }

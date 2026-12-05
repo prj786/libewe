@@ -727,6 +727,7 @@ impl<Message: Clone> Overlay<Message, Theme, Renderer> for PlainOverlay<'_, '_, 
         let bounds = layout.bounds();
         if is_key(event, key::Named::Escape) {
             self.closer.close(self.state, shell);
+            crate::shortcuts::spend();
             shell.capture_event();
             return;
         }

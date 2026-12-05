@@ -826,6 +826,8 @@ impl<'a, K: DragKey, Message: 'a> Widget<Message, Theme, Renderer> for DragArea<
                     return;
                 }
                 Event::Keyboard(keyboard::Event::KeyPressed { key: keyboard::Key::Named(Named::Escape), .. }) => {
+                    // the Esc that cancels a drag reaches no shortcut
+                    crate::shortcuts::spend();
                     self.finish(false, tree, layout, renderer, clipboard, shell, viewport);
                     return;
                 }
