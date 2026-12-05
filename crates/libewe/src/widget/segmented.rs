@@ -20,7 +20,8 @@
 use iced::widget::{button as iced_button, container, row};
 use iced::{Alignment, Length, Padding, Pixels};
 
-use super::button::{ControlSize, with_tooltip};
+use super::button::ControlSize;
+use super::tooltip::tooltip;
 use crate::focus::{self, Axis, Ring, focusable};
 use crate::icon::icon;
 use crate::theme::{self, Button as BtnClass, Container, Theme, bg, outline};
@@ -162,7 +163,7 @@ impl<'a, V: PartialEq + Clone + 'a, Message: Clone + 'a> From<SegmentedControl<'
                 .class(BtnClass::Segment { selected, accent: sc.accent });
             let f = focusable(b).on_activate_maybe(press).ring(Ring::Inside).radius(t.shape.secondary);
             let item: Element<'a, Message> = match (icon_only, seg.name) {
-                (true, Some(name)) => with_tooltip(f, name),
+                (true, Some(name)) => tooltip(f, name).into(),
                 _ => f.into(),
             };
             items = items.push(item);

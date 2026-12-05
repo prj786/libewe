@@ -44,6 +44,7 @@ pub mod table;
 pub mod tabs;
 pub mod tag;
 pub mod toast;
+pub mod tooltip;
 
 // Form controls (feat/controls)
 mod input;
@@ -71,7 +72,7 @@ pub use empty_state::{EmptyState, empty_state};
 pub use kbd::{Kbd, kbd};
 pub use key_value::{KeyValueItem, key_value, kv, shorten_middle};
 pub use link::{Link, link, link_span, quiet_link_span};
-pub use button::{ButtonMetrics, Variant, button, icon_button, with_tooltip};
+pub use button::{ButtonMetrics, Variant, button, icon_button};
 pub use ellipsis::{Ellipsis, ellipsis};
 pub use list::{Density, Lead, ListRow, SectionHeader, Well, list, list_in, list_row, section_header};
 pub use meter::{Level, Meter, Thresholds, meter};
@@ -112,7 +113,8 @@ pub use datetime::{DatePicker, HourCycle, TimeSegment, TimeField, date_picker, t
 pub use dialog::{Dialog, DialogSize, Sheet, SheetSide, alert_dialog, dialog, modal, sheet, with_sheet};
 pub use menu::{ContextMenu, Menu, MenuButton, MenuItem, context_menu, menu, menu_button, menu_item};
 pub use toast::{Toast, ToastEvent, ToastId, Toasts, toast, toaster};
-pub use popover::{Popover, Tip, Tooltip, TooltipPosition, popover, popover_button, tip, tooltip, with_popover};
+pub use popover::{Popover, popover, popover_button, with_popover};
+pub use tooltip::{Tip, Tooltip, TooltipPosition, tip, tooltip};
 
 pub use iced::widget::{
     Column, Row, Space, Stack, column, combo_box, container, keyed_column, lazy, mouse_area, opaque,

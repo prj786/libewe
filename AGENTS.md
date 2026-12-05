@@ -70,7 +70,9 @@ dialogs, sheets, toasts) open with steps before the shot: `ewe-shot --tag menu
 `--point X,Y`; buttons further down a long page need a tall `--height`).
 Shots render with Reduce motion, so nothing is caught mid-fade. Tooltips need
 a hover delay and don't show — test behaviour with `iced_test::Simulator`
-(`crates/libewe/tests/overlays.rs`).
+(`crates/libewe/tests/overlays.rs`); `find` cannot see a tooltip (iced's
+tooltip overlay has no `operate`), so compare hovered frames with and without
+it (`one_tooltip_takes_a_plain_label_or_a_rich_tip`).
 
 ## iced 0.14 facts that bite
 

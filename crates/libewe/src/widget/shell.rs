@@ -29,7 +29,8 @@ use crate::focus::{self, Ring, focusable};
 use crate::icon::icon;
 use crate::theme::{self, Button as BtnClass, Container, Svg, Text as TextClass};
 use crate::typography::{Type, apply};
-use crate::widget::button::{ControlSize, icon_button, with_tooltip};
+use crate::widget::button::{ControlSize, icon_button};
+use crate::widget::tooltip::tooltip;
 use crate::widget::ellipsis::ellipsis;
 use crate::{Element, font};
 
@@ -295,7 +296,8 @@ impl<'a, Id: Clone + PartialEq + 'a, Message: Clone + 'a> From<SideNav<'a, Id, M
                     .class(BtnClass::Nav { selected })
                     .on_press_maybe(msg.clone());
                 let b = focusable(b).on_activate_maybe(msg).ring(Ring::Inside).radius(t.shape.secondary);
-                g = g.push(if nav.compact { with_tooltip(b, item.label.clone()) } else { b.into() });
+                let item_el: Element<'a, Message> = if nav.compact { tooltip(b, item.label.clone()).into() } else { b.into() };
+                g = g.push(item_el);
             }
             groups = groups.push(g);
         }

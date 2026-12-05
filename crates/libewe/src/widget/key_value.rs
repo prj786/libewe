@@ -18,7 +18,8 @@ use iced::{Alignment, Length, Padding};
 use crate::theme::{self, Divider, Text as TextClass};
 use crate::typography::{Type, apply};
 use crate::widget::badge::Badge;
-use crate::widget::button::{ControlSize, icon_button, with_tooltip};
+use crate::widget::button::{ControlSize, icon_button};
+use crate::widget::tooltip::tooltip;
 use crate::Element;
 
 /// Shorten a long value in the middle, keeping `keep` characters at each end:
@@ -112,7 +113,7 @@ pub fn key_value<'a, Message: Clone + 'a>(items: impl IntoIterator<Item = KeyVal
             apply(text(shown.clone()), Type::Body).class(TextClass::Primary)
         };
         let value: Element<'a, Message> = if shown != item.value {
-            with_tooltip(value_text, item.value.clone())
+            tooltip(value_text, item.value.clone()).into()
         } else {
             value_text.into()
         };

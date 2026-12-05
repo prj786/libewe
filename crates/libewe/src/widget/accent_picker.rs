@@ -18,7 +18,7 @@ use iced::widget::canvas::{Canvas, Frame, Geometry, Path, Program};
 use iced::widget::{button as iced_button, container, row};
 use iced::{Border, Length, Point, Rectangle, Shadow, mouse};
 
-use super::button::with_tooltip;
+use super::tooltip::tooltip;
 use super::marks::dashed_circle;
 use crate::focus::{self, Axis, Ring, focusable};
 use crate::icon::icon;
@@ -144,7 +144,7 @@ impl<'a, Message: Clone + 'a> From<AccentPicker<'a, Message>> for Element<'a, Me
                 .on_press_maybe(press.clone())
                 .class(BtnClass::custom(ring_style(selected)));
             let f = focusable(b).on_activate_maybe(press).ring(Ring::Outside).radius(t.shape.full);
-            items = items.push(with_tooltip(f, preset.name.clone()));
+            items = items.push(tooltip(f, preset.name.clone()));
         }
         if let Some(custom) = p.on_custom {
             let selected = !matched;
@@ -175,7 +175,7 @@ impl<'a, Message: Clone + 'a> From<AccentPicker<'a, Message>> for Element<'a, Me
                 .on_press(custom.clone())
                 .class(BtnClass::custom(ring_style(selected)));
             let f = focusable(b).on_activate(custom).ring(Ring::Outside).radius(t.shape.full);
-            items = items.push(with_tooltip(f, if selected { p.value.to_hex() } else { "Custom color".to_string() }));
+            items = items.push(tooltip(f, if selected { p.value.to_hex() } else { "Custom color".to_string() }));
         }
         focus::group(items.wrap())
             .axis(Axis::Horizontal)

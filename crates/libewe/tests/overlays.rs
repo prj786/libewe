@@ -393,6 +393,43 @@ fn every_overlay_names_its_closing_the_same_way() {
 }
 
 #[test]
+fn one_tooltip_takes_a_plain_label_or_a_rich_tip() {
+    // iced draws a tooltip in an overlay that `find` cannot see: compare the
+    // hovered frame with the same view without tooltips instead
+    use std::time::Duration;
+    use ewe::widget::{tip, tooltip};
+    let dir = std::env::temp_dir().join(format!("libewe-tooltip-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let theme = Theme::ewe_dark();
+    let view = |tips: bool| -> Element<'static, D> {
+        let wifi = button("Wi-Fi").on_press(D::Toggle);
+        let battery = button("Battery").on_press(D::Toggle);
+        if !tips {
+            return column![wifi, battery].spacing(80).into();
+        }
+        column![
+            tooltip(wifi, "Wi-Fi: home").delay(Duration::ZERO),
+            tooltip(battery, tip("Battery · 72%").description("About 3 h left.")).delay(Duration::ZERO),
+        ]
+        .spacing(80)
+        .into()
+    };
+    for (n, target) in ["Wi-Fi", "Battery"].into_iter().enumerate() {
+        let hash = dir.join(format!("frame-{n}"));
+        let hovered = |tips: bool| {
+            let mut s = dsim(view(tips));
+            let at = s.find(target).unwrap().bounds().center();
+            s.point_at(at);
+            let _ = s.simulate([Event::Mouse(mouse::Event::CursorMoved { position: at })]);
+            s.snapshot(&theme).unwrap().matches_hash(&hash).unwrap()
+        };
+        assert!(hovered(false), "records the frame without tooltips");
+        assert!(!hovered(true), "{target}: hovering shows its tooltip");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_popover_button_toggles_by_itself() {
     use ewe::widget::{popover, popover_button};
     let pop = popover().title("About colors").text("Semantic colors take success from the scheme.");

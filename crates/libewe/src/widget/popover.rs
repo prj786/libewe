@@ -1,7 +1,7 @@
-//! Popover and the rich Tooltip (`Popover`, `Tooltip` cards).
+//! Popover (`Popover` card). The Tooltip is [`crate::widget::tooltip`].
 //!
 //! ```ignore
-//! use ewe::widget::{button, popover, with_popover, popover_button, tooltip, tip};
+//! use ewe::widget::{button, popover, with_popover, popover_button};
 //! // the app decides when it is open
 //! with_popover(
 //!     button("Network").icon("wifi").on_press(Msg::ToggleDetails),
@@ -10,8 +10,6 @@
 //! )
 //! // or the trigger toggles it by itself
 //! popover_button(icon_button("info", "About colors"), popover().text("Semantic colors …"))
-//! // a tooltip with a title, a description and a shortcut
-//! tooltip(battery, tip("Battery · 72%").description("About 3 h 40 min left."))
 //! ```
 //!
 //! A popover is `surface-raised`, 1px `border-subtle`, `rounded`, `shadow-float`,
@@ -22,10 +20,8 @@
 //! or Esc. Focus moves into it when it opens (to the first control after the
 //! header), and Tab stays inside it (a `focus::scope`).
 
-use std::time::Duration;
-
-use iced::widget::{column, container, row, space, text, tooltip as iced_tooltip};
-use iced::{Alignment, Length, Padding, Pixels};
+use iced::widget::{column, container, row, space, text};
+use iced::{Alignment, Length, Pixels};
 
 use crate::focus;
 use crate::theme::{self, Container, Text as TextClass, Theme};
@@ -33,10 +29,7 @@ use crate::widget::anchor::{Anchored, Content, FocusOnOpen, Placement, Target, T
 use crate::widget::button::{ControlSize, icon_button};
 use crate::widget::ellipsis::ellipsis;
 use crate::widget::fit::FitColumn;
-use crate::widget::kbd;
 use crate::{Element, font};
-
-pub use iced::widget::tooltip::Position as TooltipPosition;
 
 // ---------------------------------------------------------------------------
 // Popover
@@ -214,125 +207,4 @@ pub fn popover_button<'a, Message: Clone + 'a>(
     a.close_on_message = true;
     a.focus_on_open = FocusOnOpen::Always;
     a.into()
-}
-
-// ---------------------------------------------------------------------------
-// Tooltip
-// ---------------------------------------------------------------------------
-
-/// What a tooltip says: a label, or a title and a description, and a
-/// shortcut. Build with [`tip`]; as an element it is the tooltip card.
-#[derive(Debug, Clone, Default, PartialEq)]
-pub struct Tip {
-    label: String,
-    description: Option<String>,
-    shortcut: Vec<String>,
-}
-
-/// A tooltip's text: a few words, sentence case, no period.
-pub fn tip(label: impl Into<String>) -> Tip {
-    Tip { label: label.into(), description: None, shortcut: Vec::new() }
-}
-
-impl Tip {
-    /// The two-line form: the label becomes a weight-500 title over this
-    /// description in `text-secondary` (bar modules that summarize a state).
-    pub fn description(mut self, d: impl Into<String>) -> Self {
-        self.description = Some(d.into());
-        self
-    }
-    /// The shortcut, `space-s` after the text ("Super", "N").
-    pub fn shortcut<S: Into<String>>(mut self, keys: impl IntoIterator<Item = S>) -> Self {
-        self.shortcut = keys.into_iter().map(Into::into).collect();
-        self
-    }
-}
-
-impl From<&str> for Tip {
-    fn from(s: &str) -> Self {
-        tip(s)
-    }
-}
-
-impl From<String> for Tip {
-    fn from(s: String) -> Self {
-        tip(s)
-    }
-}
-
-impl<'a, Message: 'a> From<Tip> for Element<'a, Message> {
-    fn from(t: Tip) -> Self {
-        let tk = theme::tokens();
-        let s = &tk.size;
-        let line = |content: String, weight: iced::font::Weight| {
-            text(content).size(s.font_s).line_height(Pixels(s.line_s)).font(font::sans(weight))
-        };
-        let max = 8.0 * s.control_md + s.space_md;
-        let (content, padding): (Element<'a, Message>, Padding) = match t.description {
-            Some(d) => (
-                column![
-                    line(t.label, iced::font::Weight::Medium),
-                    line(d, iced::font::Weight::Normal).class(TextClass::Secondary),
-                ]
-                .spacing(s.space_xxs)
-                .into(),
-                Padding::from([s.space_xs, s.space_s]),
-            ),
-            None => {
-                let mut r = row![line(t.label, iced::font::Weight::Normal)].spacing(s.space_s).align_y(Alignment::Center);
-                if !t.shortcut.is_empty() {
-                    r = r.push(kbd::kbd(t.shortcut.iter().cloned()));
-                }
-                (r.into(), Padding::from([s.space_xxs, s.space_s]))
-            }
-        };
-        container(content).padding(padding).max_width(max).class(Container::Tooltip).into()
-    }
-}
-
-/// Content with a rich tooltip. Build with [`tooltip`].
-pub struct Tooltip<'a, Message> {
-    content: Element<'a, Message>,
-    tip: Tip,
-    position: TooltipPosition,
-    delay: Duration,
-}
-
-/// Show `tip` `space-xs` from `content`, centred on it, after 500ms of hover
-/// (the card's delay). For a plain label on an icon button, `icon_button`
-/// already has one.
-pub fn tooltip<'a, Message>(content: impl Into<Element<'a, Message>>, tip: impl Into<Tip>) -> Tooltip<'a, Message> {
-    Tooltip {
-        content: content.into(),
-        tip: tip.into(),
-        position: TooltipPosition::Bottom,
-        delay: Duration::from_millis(500),
-    }
-}
-
-impl<'a, Message> Tooltip<'a, Message> {
-    /// Below (the default), above (bottom bars), or to a side.
-    pub fn position(mut self, position: TooltipPosition) -> Self {
-        self.position = position;
-        self
-    }
-    /// The hover delay (`Duration::ZERO` shows it at once).
-    pub fn delay(mut self, delay: Duration) -> Self {
-        self.delay = delay;
-        self
-    }
-}
-
-impl<'a, Message: 'a> From<Tooltip<'a, Message>> for Element<'a, Message> {
-    fn from(t: Tooltip<'a, Message>) -> Self {
-        let tk = theme::tokens();
-        // iced adds `padding` both to the gap and inside the window edges: one
-        // `space-xs` gives both distances of the card
-        iced_tooltip(t.content, Element::from(t.tip), t.position)
-            .gap(0)
-            .padding(tk.size.space_xs)
-            .delay(t.delay)
-            .snap_within_viewport(true)
-            .into()
-    }
 }

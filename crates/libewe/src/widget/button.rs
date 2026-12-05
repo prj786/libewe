@@ -9,13 +9,14 @@
 //! ```
 
 use iced::advanced::widget::Id;
-use iced::widget::{button as iced_button, container, row, text, tooltip};
+use iced::widget::{button as iced_button, container, row, text};
 use iced::{Alignment, Length, Padding, Pixels};
 
 use crate::focus::{Ring, focusable};
 use crate::icon::icon;
 pub use crate::widget::size::ControlSize;
-use crate::theme::{self, Button as Class, Container, IconVariant};
+use crate::theme::{self, Button as Class, IconVariant};
+use crate::widget::tooltip::tooltip;
 use crate::{Element, font};
 
 /// What a button looks like: the design system's four variants.
@@ -303,24 +304,6 @@ impl<'a, Message: Clone + 'a> From<IconButton<'a, Message>> for Element<'a, Mess
             .on_activate_maybe(b.on_press)
             .ring(Ring::Outside)
             .radius(if b.round { s.full } else { s.primary });
-        if b.tooltip { with_tooltip(btn, b.label) } else { btn.into() }
+        if b.tooltip { tooltip(btn, b.label).into() } else { btn.into() }
     }
-}
-
-/// Wrap any element in an ewe tooltip (`Tooltip` component: overlay surface,
-/// `slight` radius, 12/16 text, below the control, after a short delay).
-pub fn with_tooltip<'a, Message: 'a>(
-    content: impl Into<Element<'a, Message>>,
-    label: impl Into<String>,
-) -> Element<'a, Message> {
-    let t = theme::tokens();
-    let s = &t.size;
-    let tip = container(text(label.into()).size(s.font_s).line_height(Pixels(s.line_s)).font(font::SANS))
-        .padding(Padding::from([s.space_xxs, s.space_s]))
-        .class(Container::Tooltip);
-    tooltip(content, tip, tooltip::Position::Bottom)
-        .gap(s.space_xs)
-        .delay(std::time::Duration::from_millis(500))
-        .snap_within_viewport(true)
-        .into()
 }

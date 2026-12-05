@@ -24,7 +24,8 @@ use iced::border::Radius;
 use iced::widget::{button as iced_button, container, row, space, text};
 use iced::{Alignment, Border, Event, Length, Padding, Pixels, Rectangle, Shadow, Size, Vector};
 
-use super::button::{ControlSize, Variant, with_tooltip};
+use super::button::{ControlSize, Variant};
+use super::tooltip::tooltip;
 use crate::focus::{self, Axis, Ring, focusable};
 use crate::icon::icon;
 use crate::theme::{self, Button as BtnClass, Container, Theme, bg, color};
@@ -311,7 +312,7 @@ impl<'a, Message: Clone + 'a> From<ButtonGroup<'a, Message>> for Element<'a, Mes
                     }));
                 let f = focusable(b).on_activate_maybe(item.on_press).ring(Ring::Outside).radius(t.shape.primary);
                 match (icon_only, item.name) {
-                    (true, Some(name)) => with_tooltip(f, name),
+                    (true, Some(name)) => tooltip(f, name).into(),
                     _ => f.into(),
                 }
             })
@@ -432,7 +433,8 @@ impl<'a, Message: Clone + 'a> From<SplitButton<'a, Message>> for Element<'a, Mes
         let overlap = if variant == Variant::Primary && enabled { 0.0 } else { t.shape.border_1 };
         let children = vec![
             focusable(main).on_activate_maybe(sb.on_press).ring(Ring::Outside).radius(t.shape.primary).into(),
-            with_tooltip(focusable(arrow).on_activate_maybe(sb.on_menu).ring(Ring::Outside).radius(t.shape.primary), sb.menu_label),
+            tooltip(focusable(arrow).on_activate_maybe(sb.on_menu).ring(Ring::Outside).radius(t.shape.primary), sb.menu_label)
+                .into(),
         ];
         focus::group(Element::new(Attached { children, overlap, raised: None })).axis(Axis::Horizontal).into()
     }
