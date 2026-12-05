@@ -294,6 +294,9 @@ pub fn run<A: App>() -> iced::Result {
         );
         std::process::exit(0);
     }
+    // name the process for the desktop (notifications, recent files, state),
+    // panics to the journal, libewe's catalogue registered
+    crate::desktop::init(A::ID, A::NAME, A::VERSION);
 
     let settings = A::settings();
     if settings.single_instance {

@@ -1,0 +1,43 @@
+[package]
+name = "ewe-desktop"
+description = "ewe desktop integration: ewe.conf (read + write through ewe-conf), app state, XDG, desktop entries, icons, default apps, open, recent files, portals, notifications, i18n, crash reports. No UI toolkit."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[features]
+default = ["watch", "dbus", "i18n"]
+# follow ewe.conf while an app runs (inotify through notify)
+watch = ["dep:notify"]
+# the XDG portals (file chooser, open URI), notifications, FileManager1 — zbus
+dbus = ["dep:zbus", "dep:futures-lite"]
+# Fluent catalogues and plural rules
+i18n = ["dep:fluent-bundle", "dep:fluent-syntax", "dep:unic-langid"]
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+# ewe.conf is TOML; parse only (writing is ewe-conf's job)
+toml = { version = "1", default-features = false, features = ["std", "parse", "serde"] }
+# recently-used.xbel (already in the tree through fontdb)
+roxmltree = "0.20"
+# file:// URIs (already in the tree through iced/zbus)
+percent-encoding = "2"
+notify = { workspace = true, optional = true }
+# the same major libewe uses for single instance; default runtime (async-io), so
+# its futures run on any executor
+zbus = { version = "5", optional = true }
+futures-lite = { version = "2", optional = true }
+fluent-bundle = { version = "0.16", optional = true }
+fluent-syntax = { version = "0.12", optional = true }
+unic-langid = { version = "0.9", optional = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+
+[[example]]
+name = "ewe-desktop-probe"
+path = "examples/probe.rs"
+required-features = ["i18n"]
