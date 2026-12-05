@@ -1,0 +1,425 @@
+//! Content and layout widgets under `iced_test::Simulator`: the tree's keys,
+//! the split divider (drag, double-click, keys, collapse), the toolbar's
+//! overflow, the icon grid's cursor, drag and drop (sources onto targets,
+//! rows reordered), and an image moving from loading to ready or failed.
+
+use std::borrow::Cow;
+use std::sync::Once;
+
+use ewe::iced::keyboard::{self, Key, Modifiers, key::Named};
+use ewe::iced::{Event, Point, Settings, Size, mouse};
+use ewe::widget::image::{ImageLoaded, ImageSource, Images, decode};
+use ewe::widget::{
+    Dropped, button, column, container, drag_area, drag_source, drop_target, grid_tile, icon_grid, image, reorderable,
+    split, text, tool, toolbar, tree, tree_node,
+};
+use ewe::{Element, Renderer, Theme};
+use iced_test::Simulator;
+
+#[derive(Debug, Clone, PartialEq)]
+enum Msg {
+    Select(&'static str),
+    Toggle(&'static str, bool),
+    Size(f32),
+    Press(&'static str),
+    Pick(usize, Modifiers),
+    Open(usize),
+    Reorder(usize, usize),
+    Drop(Dropped<&'static str>),
+}
+
+type Sim<'a> = Simulator<'a, Msg, Theme, Renderer>;
+
+fn sim_sized<'a>(size: Size, el: impl Into<Element<'a, Msg>>) -> Sim<'a> {
+    static BACKEND: Once = Once::new();
+    // SAFETY: set once, before any simulator (and so any renderer) exists.
+    BACKEND.call_once(|| unsafe { std::env::set_var("ICED_TEST_BACKEND", "tiny-skia") });
+    let settings = Settings {
+        fonts: ewe::font::FILES.iter().map(|f| Cow::Borrowed(*f)).collect(),
+        default_font: ewe::font::SANS,
+        ..Settings::default()
+    };
+    // what the runtime wraps every view in: Tab, Shift+Tab, Escape
+    Simulator::with_size(settings, size, ewe::focus::scope(el.into()))
+}
+
+fn sim<'a>(el: impl Into<Element<'a, Msg>>) -> Sim<'a> {
+    sim_sized(Size::new(800.0, 600.0), el)
+}
+
+fn key(s: &mut Sim<'_>, named: Named) {
+    let _ = s.tap_key(Key::Named(named));
+}
+
+fn press_with(s: &mut Sim<'_>, named: Named, modifiers: Modifiers) {
+    let k = Key::Named(named);
+    let _ = s.simulate([
+        Event::Keyboard(keyboard::Event::ModifiersChanged(modifiers)),
+        Event::Keyboard(keyboard::Event::KeyPressed {
+            key: k.clone(),
+            modified_key: k,
+            physical_key: keyboard::key::Physical::Unidentified(keyboard::key::NativeCode::Unidentified),
+            location: keyboard::Location::Standard,
+            modifiers,
+            text: None,
+            repeat: false,
+        }),
+        Event::Keyboard(keyboard::Event::ModifiersChanged(Modifiers::empty())),
+    ]);
+}
+
+/// Press at `from`, move through `via` to `to`, release there.
+fn drag(s: &mut Sim<'_>, from: Point, to: Point) {
+    s.point_at(from);
+    let _ = s.simulate([Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))]);
+    let mid = Point::new((from.x + to.x) / 2.0, (from.y + to.y) / 2.0);
+    for p in [mid, to] {
+        s.point_at(p);
+        let _ = s.simulate([Event::Mouse(mouse::Event::CursorMoved { position: p })]);
+    }
+    let _ = s.simulate([Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left))]);
+}
+
+fn center(s: &mut Sim<'_>, label: &str) -> Point {
+    s.find(label).unwrap_or_else(|_| panic!("{label:?} on screen")).bounds().center()
+}
+
+fn glyph(name: &str) -> String {
+    ewe::icon::codepoint(name).expect("a Lucide icon").to_string()
+}
+
+// ---------------------------------------------------------------------------
+// Tree
+// ---------------------------------------------------------------------------
+
+fn places<'a>(docs_open: bool) -> Element<'a, Msg> {
+    tree([
+        tree_node("home", "Home").icon("house").expanded(true).children([
+            tree_node("docs", "Documents").icon("folder").lazy().expanded(docs_open),
+            tree_node("music", "Music").icon("folder"),
+        ]),
+        tree_node("trash", "Trash").icon("trash-2"),
+    ])
+    .selected(Some("home"))
+    .on_select(Msg::Select)
+    .on_toggle(Msg::Toggle)
+    .into()
+}
+
+#[test]
+fn tree_keys_open_close_and_move() {
+    let mut s = sim(places(false));
+    key(&mut s, Named::Tab); // Home
+    key(&mut s, Named::ArrowRight); // open already: to its first child
+    key(&mut s, Named::Enter); // select Documents
+    key(&mut s, Named::ArrowRight); // Documents is closed (lazy): open it
+    key(&mut s, Named::ArrowLeft); // closed: to the parent
+    key(&mut s, Named::ArrowLeft); // Home is open: close it
+    key(&mut s, Named::ArrowDown); // Documents
+    key(&mut s, Named::ArrowDown); // Music
+    key(&mut s, Named::Space);
+    key(&mut s, Named::ArrowDown); // Trash
+    key(&mut s, Named::ArrowLeft); // a root leaf: nothing
+    key(&mut s, Named::Enter);
+    assert_eq!(
+        s.into_messages().collect::<Vec<_>>(),
+        vec![
+            Msg::Select("docs"),
+            Msg::Toggle("docs", true),
+            Msg::Toggle("home", false),
+            Msg::Select("music"),
+            Msg::Select("trash"),
+        ]
+    );
+}
+
+#[test]
+fn tree_chevrons_toggle_and_lazy_nodes_show_loading() {
+    let mut s = sim(places(true));
+    assert!(s.find("Loading…").is_ok(), "an open lazy node without children is loading");
+    // the chevron of Documents sits before its icon: click left of the label
+    let label = s.find("Documents").unwrap().bounds();
+    let t = ewe::theme::tokens();
+    let chevron = Point::new(
+        label.x - t.size.space_s - t.size.icon_md - t.size.space_xs - t.size.icon_md / 2.0,
+        label.center_y(),
+    );
+    s.point_at(chevron);
+    let _ = s.simulate(iced_test::simulator::click());
+    s.click("Music").unwrap();
+    assert_eq!(s.into_messages().collect::<Vec<_>>(), vec![Msg::Toggle("docs", false), Msg::Select("music")]);
+}
+
+// ---------------------------------------------------------------------------
+// Split view
+// ---------------------------------------------------------------------------
+
+fn split_view<'a>() -> Element<'a, Msg> {
+    split(text("Side pane"), text("Main pane"))
+        .size(200.0)
+        .min(120.0)
+        .max(400.0)
+        .default_size(180.0)
+        .on_change(Msg::Size)
+        .into()
+}
+
+#[test]
+fn the_divider_drags_and_double_click_resets() {
+    let mut s = sim(split_view());
+    drag(&mut s, Point::new(200.0, 300.0), Point::new(260.0, 300.0));
+    // dragging past the maximum stops there
+    drag(&mut s, Point::new(200.0, 300.0), Point::new(700.0, 300.0));
+    s.point_at(Point::new(200.0, 300.0));
+    let _ = s.simulate(iced_test::simulator::click());
+    let _ = s.simulate(iced_test::simulator::click());
+    let sizes: Vec<Msg> = s.into_messages().collect();
+    assert_eq!(sizes[..2], [Msg::Size(230.0), Msg::Size(260.0)], "{sizes:?}");
+    assert_eq!(sizes.last(), Some(&Msg::Size(180.0)), "double-click: the default");
+    assert!(sizes.contains(&Msg::Size(400.0)) && !sizes.iter().any(|m| matches!(m, Msg::Size(v) if *v > 400.0)));
+}
+
+#[test]
+fn the_divider_is_a_tab_stop_moved_by_keys() {
+    let mut s = sim(split_view());
+    key(&mut s, Named::Tab); // nothing focusable in the side pane: the divider
+    key(&mut s, Named::ArrowLeft);
+    press_with(&mut s, Named::ArrowRight, Modifiers::SHIFT);
+    key(&mut s, Named::Home);
+    key(&mut s, Named::End);
+    key(&mut s, Named::Enter);
+    let t = ewe::theme::tokens();
+    assert_eq!(
+        s.into_messages().collect::<Vec<_>>(),
+        vec![
+            Msg::Size(200.0 - t.size.space_s),
+            Msg::Size(200.0 + t.size.control_2xl),
+            Msg::Size(120.0),
+            Msg::Size(400.0),
+            Msg::Size(180.0),
+        ]
+    );
+}
+
+#[test]
+fn a_narrow_split_hides_its_side_pane() {
+    let narrow = split(text("Side pane"), text("Main pane")).collapse_below(900.0).on_change(Msg::Size);
+    let mut s = sim(narrow);
+    assert!(s.find("Side pane").is_err(), "collapsed below 900px");
+    assert_eq!(s.find("Main pane").unwrap().bounds().x, 0.0, "the main pane takes the width");
+    key(&mut s, Named::Tab);
+    key(&mut s, Named::ArrowLeft);
+    assert!(s.into_messages().next().is_none(), "no divider while collapsed");
+}
+
+// ---------------------------------------------------------------------------
+// Toolbar
+// ---------------------------------------------------------------------------
+
+fn files_toolbar<'a>(width: f32) -> Element<'a, Msg> {
+    container(
+        toolbar()
+            .push(tool("arrow-left", "Back").on_press(Msg::Press("back")).keep())
+            .push(tool("arrow-up", "Up").on_press(Msg::Press("up")).keep())
+            .separator()
+            .push(tool("folder-plus", "New folder").labelled().on_press(Msg::Press("new")))
+            .push(tool("pencil", "Rename").labelled().on_press(Msg::Press("rename")))
+            .separator()
+            .push(tool("trash-2", "Delete").labelled().on_press(Msg::Press("delete"))),
+    )
+    .width(width)
+    .into()
+}
+
+#[test]
+fn a_wide_toolbar_shows_every_tool() {
+    let mut s = sim(files_toolbar(700.0));
+    for label in ["New folder", "Rename", "Delete"] {
+        assert!(s.find(label).is_ok(), "{label} inline");
+    }
+    assert!(s.find(glyph("ellipsis").as_str()).is_err(), "no More button");
+    s.click("Delete").unwrap();
+    assert_eq!(s.into_messages().collect::<Vec<_>>(), vec![Msg::Press("delete")]);
+}
+
+#[test]
+fn a_narrow_toolbar_folds_the_last_tools_into_more() {
+    let mut s = sim(files_toolbar(240.0));
+    assert!(s.find("New folder").is_ok(), "the first group still fits");
+    assert!(s.find("Delete").is_err(), "the last tools fold");
+    s.click(glyph("ellipsis").as_str()).expect("the More button");
+    assert!(s.find("Delete").is_ok(), "folded tools are in the menu");
+    s.click("Delete").unwrap();
+    assert!(s.find("Delete").is_err(), "choosing closes the menu");
+    assert_eq!(s.into_messages().collect::<Vec<_>>(), vec![Msg::Press("delete")]);
+}
+
+#[test]
+fn kept_tools_never_fold() {
+    let mut s = sim(files_toolbar(90.0));
+    // Back and Up stay; everything else is in More
+    for name in ["arrow-left", "arrow-up", "ellipsis"] {
+        assert!(s.find(glyph(name).as_str()).is_ok(), "{name}");
+    }
+    assert!(s.find("New folder").is_err());
+}
+
+// ---------------------------------------------------------------------------
+// Icon grid
+// ---------------------------------------------------------------------------
+
+const NAMES: [&str; 6] = ["Alpha", "Beta", "Gamma", "Delta", "Epsilon", "Zeta"];
+
+fn grid<'a>() -> Element<'a, Msg> {
+    container(
+        icon_grid(NAMES.iter().enumerate().map(|(i, n)| grid_tile(*n).icon("folder").accent(true).selected(i == 0)))
+            .on_select(Msg::Pick)
+            .on_activate(Msg::Open),
+    )
+    .width(360.0) // three columns of 112px + 4px gaps
+    .into()
+}
+
+#[test]
+fn the_grid_cursor_moves_by_rows_and_reports_picks() {
+    let mut s = sim(grid());
+    key(&mut s, Named::Tab); // the grid is one stop: its cursor, the selected tile
+    key(&mut s, Named::ArrowRight);
+    key(&mut s, Named::ArrowDown);
+    press_with(&mut s, Named::ArrowLeft, Modifiers::CTRL); // moves the cursor only
+    press_with(&mut s, Named::Space, Modifiers::CTRL);
+    key(&mut s, Named::Enter);
+    let none = Modifiers::empty();
+    assert_eq!(
+        s.into_messages().collect::<Vec<_>>(),
+        vec![Msg::Pick(1, none), Msg::Pick(4, none), Msg::Pick(3, Modifiers::CTRL), Msg::Open(3)]
+    );
+}
+
+#[test]
+fn clicks_pick_and_double_clicks_open() {
+    let mut s = sim(grid());
+    let gamma = center(&mut s, "Gamma");
+    s.point_at(gamma);
+    let _ = s.simulate(iced_test::simulator::click());
+    let _ = s.simulate(iced_test::simulator::click());
+    // Shift held while clicking another tile
+    let zeta = center(&mut s, "Zeta");
+    s.point_at(zeta);
+    let _ = s.simulate([Event::Keyboard(keyboard::Event::ModifiersChanged(Modifiers::SHIFT))]);
+    let _ = s.simulate(iced_test::simulator::click());
+    assert_eq!(
+        s.into_messages().collect::<Vec<_>>(),
+        vec![Msg::Pick(2, Modifiers::empty()), Msg::Open(2), Msg::Pick(5, Modifiers::SHIFT)]
+    );
+}
+
+// ---------------------------------------------------------------------------
+// Drag and drop
+// ---------------------------------------------------------------------------
+
+fn files_and_folders<'a>() -> Element<'a, Msg> {
+    drag_area(
+        column![
+            drag_source(button("report.pdf").on_press(Msg::Press("report")), "report")
+                .preview("file-text", "report.pdf"),
+            drop_target(container(text("Projects")).padding(24.0), "projects"),
+            drop_target(container(text("Read-only")).padding(24.0), "locked").accept(false),
+        ]
+        .spacing(40.0),
+    )
+    .on_drop(Msg::Drop)
+    .into()
+}
+
+#[test]
+fn sources_drop_onto_targets_that_accept() {
+    let mut s = sim(files_and_folders());
+    let (file, projects, locked) =
+        (center(&mut s, "report.pdf"), center(&mut s, "Projects"), center(&mut s, "Read-only"));
+    drag(&mut s, file, projects);
+    drag(&mut s, file, locked); // refused: nothing
+    // a click is still a click
+    s.click("report.pdf").unwrap();
+    // Esc cancels a drag in flight
+    s.point_at(file);
+    let _ = s.simulate([Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))]);
+    s.point_at(projects);
+    let _ = s.simulate([Event::Mouse(mouse::Event::CursorMoved { position: projects })]);
+    key(&mut s, Named::Escape);
+    let _ = s.simulate([Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left))]);
+    assert_eq!(
+        s.into_messages().collect::<Vec<_>>(),
+        vec![Msg::Drop(Dropped { source: "report", target: "projects", copy: false }), Msg::Press("report")]
+    );
+}
+
+fn rows<'a>() -> Element<'a, Msg> {
+    reorderable(
+        ["Alpha", "Beta", "Gamma", "Delta"].into_iter().map(|n| button(n).on_press(Msg::Press(n)).width(200.0).into()),
+    )
+    .spacing(4.0)
+    .on_reorder(Msg::Reorder)
+    .into()
+}
+
+#[test]
+fn rows_reorder_by_dragging() {
+    let mut s = sim(rows());
+    let alpha = center(&mut s, "Alpha");
+    let gamma = s.find("Gamma").unwrap().bounds();
+    // below Gamma's middle: Alpha lands third
+    drag(&mut s, alpha, Point::new(alpha.x, gamma.y + gamma.height * 0.75));
+    // a row dropped where it was: nothing
+    let beta = center(&mut s, "Beta");
+    drag(&mut s, beta, Point::new(beta.x + 40.0, beta.y + 2.0));
+    let delta = center(&mut s, "Delta");
+    drag(&mut s, delta, Point::new(delta.x, 0.0));
+    assert_eq!(s.into_messages().collect::<Vec<_>>(), vec![Msg::Reorder(0, 2), Msg::Reorder(3, 0)]);
+}
+
+#[test]
+fn rows_reorder_with_alt_and_the_arrows() {
+    let mut s = sim(rows());
+    key(&mut s, Named::Tab); // Alpha's button
+    press_with(&mut s, Named::ArrowDown, Modifiers::ALT);
+    // focus moved with the row: the next Alt+Down moves it on
+    press_with(&mut s, Named::ArrowDown, Modifiers::ALT);
+    press_with(&mut s, Named::ArrowUp, Modifiers::ALT);
+    assert_eq!(s.into_messages().collect::<Vec<_>>(), vec![Msg::Reorder(0, 1), Msg::Reorder(1, 2), Msg::Reorder(2, 1)]);
+}
+
+// ---------------------------------------------------------------------------
+// Image states
+// ---------------------------------------------------------------------------
+
+#[test]
+fn an_image_goes_from_loading_to_ready_or_failed() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("dawn.png");
+    ::image::RgbaImage::from_pixel(32, 20, ::image::Rgba([200, 120, 40, 255])).save(&path).unwrap();
+    let missing = ImageSource::file(dir.path().join("gone.png"));
+    let src = ImageSource::thumbnail(&path, ewe::widget::ThumbSize::Normal);
+    let mut images = Images::new();
+    let off = glyph("image-off");
+
+    // asked for: loading (a skeleton, no error glyph)
+    assert!(images.begin(&src) && images.begin(&missing));
+    assert!(images.get(&src).is_loading());
+    let mut s = sim(image(images.get(&src)).square(64.0));
+    assert!(s.find(off.as_str()).is_err());
+    assert!(s.snapshot(&ewe::theme::current()).is_ok());
+
+    // decoded (what the worker does): ready
+    images.update(ImageLoaded { source: src.clone(), result: decode(&src) });
+    assert!(images.get(&src).is_ready());
+    let mut s = sim(image(images.get(&src)).square(64.0));
+    assert!(s.find(off.as_str()).is_err());
+    assert!(s.snapshot(&ewe::theme::current()).is_ok());
+
+    // a file that is not there: the error state
+    images.update(ImageLoaded { source: missing.clone(), result: decode(&missing) });
+    assert!(images.get(&missing).is_failed());
+    let mut s = sim(image(images.get(&missing)).square(64.0));
+    assert!(s.find(off.as_str()).is_ok(), "the image-off glyph");
+}

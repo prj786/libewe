@@ -75,6 +75,19 @@ pub mod switch;
 pub mod text_field;
 pub mod textarea;
 
+// Content and layout (feat/content)
+pub mod about;
+pub mod app_icon;
+pub mod drag;
+pub mod icon_grid;
+pub mod image;
+pub mod markdown;
+mod roving;
+pub mod split;
+pub mod status;
+pub mod toolbar;
+pub mod tree;
+
 pub use accordion::{Accordion, AccordionItem, accordion, accordion_item};
 pub use alert::{InlineAlert, inline_alert};
 pub use avatar::{Avatar, AvatarSize, Presence, avatar, avatar_stack, initials};
@@ -117,6 +130,22 @@ pub use stepper::{NumberStepper, number_stepper};
 pub use switch::{Switch, SwitchRow, switch, switch_row};
 pub use text_field::{SearchField, TextField, search_field, text_field};
 pub use textarea::{Textarea, textarea};
+
+pub use about::{About, about, debug_info};
+pub use app_icon::{AppIcon, app_icon};
+pub use drag::{
+    DragArea, DragKey, DragSource, DropTarget, Dropped, Reorderable, drag_area, drag_source, drop_target, move_item,
+    reorderable,
+};
+pub use icon_grid::{GridTile, IconGrid, grid_tile, icon_grid};
+pub use image::{
+    Corner, Decoded, Fit, Handle, Image, ImageError, ImageLoaded, ImageSource, ImageState, Images, ThumbSize, image,
+};
+pub use markdown::{Markdown, markdown};
+pub use split::{PaneSide, Split, split};
+pub use status::{StatusKind, StatusPage, status_empty, status_error, status_loading, status_offline};
+pub use toolbar::{Tool, ToolChoice, ToolElement, ToolItem, Toolbar, tool, tool_choice, tool_element, toolbar};
+pub use tree::{TreeNode, TreeView, tree, tree_node};
 
 pub use anchor::{Placement, Trigger};
 pub use calendar::{Calendar, Date, DateText, Time, Weekday, calendar};

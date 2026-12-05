@@ -21,6 +21,13 @@ tokio = { version = "1", features = ["sync"] }
 unicode-segmentation = "1"
 zbus = "5"
 jiff = "1"
+# image decoding off the UI thread (already in the tree through iced's `image`
+# feature; named here so the formats ewe decodes are explicit)
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp"] }
+# freedesktop thumbnail names are the MD5 of the file URI (digest and friends
+# are already in the tree through sha2)
+md-5 = "0.10"
 
 [dev-dependencies]
 iced_test = "0.14"
+tempfile = { workspace = true }

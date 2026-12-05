@@ -211,9 +211,10 @@ impl<'a, Message: Clone + 'a> From<ListRow<'a, Message>> for Element<'a, Message
         if let Some(d) = r.description {
             texts = texts.push(ellipsis(d).style(Type::Caption).class(muted(TextClass::Muted)));
         }
-        // iced has no min-height: a zero-width strut of the minimum height sits
-        // beside the content and the row centres on it.
-        let mut line = row![space().width(0).height(min_h - 2.0 * pad_y)].spacing(0).align_y(Alignment::Center);
+        // iced has no min-height: a strut of the minimum height (and no width)
+        // sits beside the content and the row centres on it. Its width stays
+        // Shrink: `Row::push` drops a child with a `Fixed(0)` side.
+        let mut line = row![space().height(min_h - 2.0 * pad_y)].spacing(0).align_y(Alignment::Center);
         let mut inner = row![].spacing(gap).align_y(Alignment::Center);
         if let Some(lead) = lead {
             inner = inner.push(lead);

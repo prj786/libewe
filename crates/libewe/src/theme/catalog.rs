@@ -143,6 +143,14 @@ pub enum Button<'a> {
     Thumb {
         selected: bool,
     },
+    /// A tile of an icon grid (files, apps): transparent at rest,
+    /// `surface-hover` / `surface-pressed`, `accent-subtle` when `selected`;
+    /// a `drop` target adds a 1px `accent` outline on `accent-subtle`
+    /// (FilePicker grid; Files' `.fm-tile.drop`).
+    GridItem {
+        selected: bool,
+        drop: bool,
+    },
     Custom(StyleFn<'a, button::Style, button::Status>),
 }
 
@@ -389,6 +397,18 @@ impl button::Catalog for Theme {
                 };
                 button::Style { border: outline(line, width, s.primary), ..base(None, None, c.text_primary, s.primary) }
             }
+            Button::GridItem { selected, drop } => {
+                if *drop {
+                    return base(Some(c.accent_subtle), Some(c.accent), c.text_primary, s.primary);
+                }
+                match (selected, status) {
+                    (_, Disabled) => base(None, None, c.text_disabled, s.primary),
+                    (true, _) => base(Some(c.accent_subtle), None, c.text_primary, s.primary),
+                    (false, Hovered) => base(Some(c.surface_hover), None, c.text_primary, s.primary),
+                    (false, Pressed) => base(Some(c.surface_pressed), None, c.text_primary, s.primary),
+                    (false, Active) => base(None, None, c.text_primary, s.primary),
+                }
+            }
             Button::Custom(f) => f(self, status),
         }
     }
@@ -549,6 +569,25 @@ pub enum Container<'a> {
         line: Option<Rgba>,
         radius: f32,
     },
+    /// Where a picture could not be drawn: `surface-sunken`, 1px
+    /// `border-subtle`, the picture's own radius; the glyph in `text-muted`.
+    Placeholder {
+        radius: f32,
+    },
+    /// A drop target while something is dragged over it: `accent-subtle`
+    /// with a 1px `accent` outline, `primary` radius (Files, FileDropZone).
+    DropTarget,
+    /// Something lifted by a drag (the drag preview, a row being moved):
+    /// `surface-overlay`, 1px `border-subtle`, `rounded`, `shadow-float`
+    /// (Places: "the row lifts").
+    Lifted,
+    /// A split view's divider: `border-subtle`, `border-strong` while
+    /// hovered or dragged (`active`).
+    SplitDivider {
+        active: bool,
+    },
+    /// A quotation in running text (Markdown): `text-secondary`, nothing drawn.
+    Quote,
     Custom(Box<dyn Fn(&Theme) -> container::Style + 'a>),
 }
 
@@ -710,6 +749,19 @@ impl container::Catalog for Theme {
                 },
                 ..container::Style::default()
             },
+            Container::Placeholder { radius } => container::Style {
+                text_color: Some(color(c.text_muted)),
+                ..surf(c.surface_sunken, Some(c.border_subtle), *radius, none)
+            },
+            Container::DropTarget => surf(c.accent_subtle, Some(c.accent), s.primary, none),
+            Container::Lifted => surf(c.surface_overlay, Some(c.border_subtle), s.rounded, shadow(t.shadow.float)),
+            Container::SplitDivider { active } => container::Style {
+                background: Some(bg(if *active { c.border_strong } else { c.border_subtle })),
+                ..container::Style::default()
+            },
+            Container::Quote => {
+                container::Style { text_color: Some(color(c.text_secondary)), ..container::Style::default() }
+            }
             Container::Custom(f) => f(self),
         }
     }

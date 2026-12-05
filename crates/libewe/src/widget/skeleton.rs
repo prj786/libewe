@@ -44,11 +44,13 @@ pub struct Skeleton {
     fraction: Option<f32>,
     height: Option<f32>,
     animated: bool,
+    radius: Option<f32>,
+    fill: bool,
 }
 
 /// A skeleton of a shape, full width, shimmering.
 pub fn skeleton(shape: SkeletonShape) -> Skeleton {
-    Skeleton { shape, width: Length::Fill, fraction: None, height: None, animated: true }
+    Skeleton { shape, width: Length::Fill, fraction: None, height: None, animated: true, radius: None, fill: false }
 }
 
 /// `n` text lines ending at different widths (100 %, 92 %, 60 %, repeating;
@@ -82,6 +84,18 @@ impl Skeleton {
         self.animated = a;
         self
     }
+    /// The corner radius of a block, when it stands in for something with
+    /// its own (an image with `rounded` corners). Blocks default to `primary`.
+    pub fn radius(mut self, radius: f32) -> Self {
+        self.radius = Some(radius);
+        self
+    }
+    /// A block as tall as the space it is given (an image placeholder whose
+    /// height is `Fill`).
+    pub fn fill(mut self) -> Self {
+        self.fill = true;
+        self
+    }
 }
 
 /// Where the band's middle is at `phase`, as a fraction of the shape's width:
@@ -106,7 +120,7 @@ impl<'a, Message: 'a> From<Skeleton> for Element<'a, Message> {
                 };
                 (d, d / 2.0, 0.0)
             }
-            SkeletonShape::Block => (sk.height.unwrap_or(s.control_lg), sh.primary, 0.0),
+            SkeletonShape::Block => (sk.height.unwrap_or(s.control_lg), sk.radius.unwrap_or(sh.primary), 0.0),
         };
         let width = match sk.shape {
             SkeletonShape::Circle => Length::Fixed(height),
@@ -133,7 +147,7 @@ impl<'a, Message: 'a> From<Skeleton> for Element<'a, Message> {
         })
         .start_phase(0.5)
         .width(width)
-        .height(height)
+        .height(if sk.fill && sk.shape == SkeletonShape::Block { Length::Fill } else { Length::Fixed(height) })
         .into();
         let shape: Element<'a, Message> = match sk.fraction {
             Some(f) if f < 1.0 => {

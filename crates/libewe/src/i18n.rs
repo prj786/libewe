@@ -152,6 +152,14 @@ mod tests {
             "libewe-bt-passkey-error",
             "libewe-bt-display-progress",
             "libewe-bt-authorize-body",
+            "libewe-more",
+            "libewe-loading",
+            "libewe-retry",
+            "libewe-offline",
+            "libewe-offline-description",
+            "libewe-about",
+            "libewe-about-license",
+            "libewe-copy-debug-info",
         ];
         let en = message_ids(EN);
         let missing: Vec<&str> = used.iter().copied().filter(|id| !en.iter().any(|e| e == id)).collect();

@@ -26,10 +26,10 @@ button("Install").primary().on_press(Msg::Install)
 | verb | gets | used by |
 |---|---|---|
 | `on_press(msg)` | — | things that act: Button, Icon button, Group item, Split button (main part), Card, List row, Table row, Link, Tag, Menu item |
-| `on_toggle(f)` | `bool`, the state asked for | Switch, Switch row, Checkbox; Accordion gets `(index, open)` |
-| `on_change(f)` | the new value | value controls: Slider, Segmented control, Radio, Radio group, Tabs, Select, Combobox, Number stepper, Date picker, Time field, Calendar, Accent picker, Shortcut recorder |
-| `on_select(f)` | the item picked | a list that picks one of its items: Side nav (`Id`), Step indicator (`index`), Table row checkboxes (`index, checked`; header box: `on_select_all(checked)`), Virtual list and grid (a `selection::Pick`: the click or key with its modifiers, for `Selection::apply`) |
-| `on_activate(f)` | the item opened (`index`) | a list whose items open: Virtual list and grid (Enter, a double click); `focus::focusable` (`msg`: Enter/Space on one control) |
+| `on_toggle(f)` | `bool`, the state asked for | Switch, Switch row, Checkbox; Accordion gets `(index, open)`, Tree view `(key, open)` |
+| `on_change(f)` | the new value | value controls: Slider, Segmented control, Radio, Radio group, Tabs, Select, Combobox, Number stepper, Date picker, Time field, Calendar, Accent picker, Shortcut recorder; Split view (the side pane's size), Toolbar choice |
+| `on_select(f)` | the item picked | a list that picks one of its items: Side nav (`Id`), Step indicator (`index`), Tree view (`key`), Table row checkboxes (`index, checked`; header box: `on_select_all(checked)`); Icon grid gets `(index, Modifiers)` — see Collections |
+| `on_activate(f)` | the item opened (`index`) | a list whose items open: Virtual list and grid, Icon grid (Enter, a double click); `focus::focusable` (`msg`: Enter/Space on one control) |
 | `on_input(f)` / `on_submit(msg)` | text / — | text entry, as in iced: Text field, Search field, Combobox (`on_input` only) |
 | `on_close(msg)` | — | whatever has a close: Dialog, Sheet, Popover, Toast (preview), Inline alert; and Select/Combobox menus closing |
 | `on_clear(msg)` | — | a clear (`x`) button: Text field, Search field (also its first Esc), Shortcut recorder |
@@ -75,6 +75,14 @@ picks with the modifiers held; rows get no `on_press` (see
 — anchor, cursor (`focus()`), `apply(Pick)` — the one place Ctrl/Shift
 semantics live; a table's checkbox column feeds it `set(i, checked)`.
 
+The content widgets add: `on_activate` (an icon grid tile opened: a double
+click, Enter), `on_reorder` (a reorderable
+list: `(from, to)`, the index the row ends at), `on_drop` / `on_drag` (a drag
+area: a `Dropped { source, target, copy }`; a drag began `Some(key)` or ended
+`None`), `on_retry` (a status page's "Try again"), `on_link` (a Markdown
+link: its URL). `on_copy` also names About's "Copy debug info" (it gets the
+text to copy).
+
 Never: a callback hidden in an adjective (`copyable(msg)`, `clearable(msg)`),
 a noun (`back(msg)`), or two closures in one setter.
 
@@ -87,10 +95,23 @@ a noun (`back(msg)`), or two closures in one setter.
 - **Tasks are functions**: `virtual_list::scroll_to(id, index)`,
   `focus::to(id)` / `focus::reveal()`, `app::exit()`, and
   `Core::open_window(spec)` / `Core::close_window(id)` (they need the core).
+  `Combobox::chosen(values, on_remove)`, `About::link(label, msg)` /
+  `license(spdx, msg)` (and `credit(role, names)`, data only).
+- **Toolbars take tools**: `toolbar().push(tool(icon, label).on_press(..))`,
+  `push(tool_choice(segments, value).on_change(..))`,
+  `push(tool_element(element).overflow(tool(..)))`, `.separator()`,
+  `.spacer()` — a tool is data, so it can be drawn inline or as a menu item.
 - **Layers and subscriptions are functions**, not builders:
   `toaster(content, &toasts, Msg::Toast)`, `Toasts::view(on_event)`,
   `nav_shortcuts(order, on_select)` (a `Subscription`), `modal(base, dialog)`,
-  `with_sheet(base, sheet)`, `with_popover(anchor, popover)`.
+  `with_sheet(base, sheet)`, `with_popover(anchor, popover)`. `drag_area`
+  is a layer too, but a builder (`drag_area(content).on_drop(..)`), and its
+  sources and targets are wrappers: `drag_source(content, key)`,
+  `drop_target(content, key)`.
+- **Caches are app state with a `Task`**, like `Toasts`: `Images::load(source)`
+  returns the `Task` that decodes off the UI thread, `Images::update(loaded)`
+  takes its result, `Images::get(&source)` is what `image(..)` shows
+  (`ImageState::{Loading, Ready, Failed}`).
 - iced's own widgets keep iced's signatures (`ewe::widget::{text_input,
   pick_list, …}` are re-exports, themed); the ewe components above are the
   ones that follow this page.
@@ -113,7 +134,8 @@ a noun (`back(msg)`), or two closures in one setter.
 
 - **`IconSize`** (`xs` 12 … `4xl` 64): icon-sized things — Icon, Spinner
   (`sm` … `2xl`), Progress ring (`xl` 24, `2xl` 32, `3xl` 48 default, `4xl`
-  drawn at the card's 96px).
+  drawn at the card's 96px), App icon (`2xl` 32 default, `3xl` 48, `4xl` 64;
+  `.px(..)` for another tile size).
 - Kept on their own because they are neither: `AvatarSize` (six steps, 24 …
   96px), `DialogSize` (widths). Row height is `Density` (List rows and the
   Virtual list — a row with a description is `Tall`; `row_height(px)` for the
@@ -122,6 +144,22 @@ a noun (`back(msg)`), or two closures in one setter.
 
 `widget::size` documents the table in code; a new component adds its row there
 and here.
+
+## Collections: selection is the app's
+
+Tree view, Icon grid and the Reorderable list draw what they are given and
+report what happened; none keeps a selection.
+
+- `selected(..)` per item (or `Tree::selected(key)`) is drawn as given;
+  `IconGrid::cursor(index)` says where the keyboard cursor starts.
+- Icon grid: `on_select(index, Modifiers)` for a click, Space or an arrow
+  (Ctrl + arrow only moves the cursor); the app's selection model turns
+  Ctrl into toggle and Shift into extend. `on_activate(index)` opens.
+- A grid of many items is a window of a virtual list: `first_index(n)` offsets
+  every index it reports; `icon_grid::columns_for(width, cell, gap)` is the
+  column count the virtual list must agree on.
+- One Tab stop per collection (the cursor tile, the focused row); arrows move
+  inside it.
 
 ## Field props: one set, one meaning
 
@@ -209,4 +247,6 @@ tooltip helper.
 4. A form control: `props: FieldProps` + `field_props!(props, invalid)`, and
    `props.wrap(..)` / `props.field(..)` to draw the anatomy.
 5. Paint from catalog classes; words from the catalogue.
+   (Content widgets added: `Button::GridItem`, `Container::{AppIcon,
+   Placeholder, DropTarget, Lifted, SplitDivider, Quote}`.)
 6. A Simulator test for its keyboard path, and shots in both schemes.

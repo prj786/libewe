@@ -87,7 +87,7 @@ fn cap<'a, Message: 'a>(key: String, size: ControlSize) -> Element<'a, Message> 
     // `Container::Kbd` paints the face, the text and the 1px `border-strong`
     // edge; iced borders are one width all round, so the deeper bottom edge is
     // a hard shadow of the remaining width in the same colour.
-    container(column![space().width(min_inner).height(0), label].align_x(Alignment::Center))
+    container(column![space().width(min_inner), label].align_x(Alignment::Center))
         .padding(Padding { top: sh.border_1, bottom: sh.border_1, left: pad, right: pad })
         .class(Container::custom(|th: &Theme| {
             let mut st = <Theme as container::Catalog>::style(th, &Container::Kbd);

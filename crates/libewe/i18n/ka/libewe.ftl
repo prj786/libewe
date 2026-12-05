@@ -66,8 +66,20 @@ libewe-open-files = ფაილების გახსნა
 libewe-open-folder = საქაღალდის გახსნა
 libewe-save-file = ფაილის შენახვა
 
+## About
+# TODO: native review
+libewe-about = { $app }-ის შესახებ
+# TODO: native review
+libewe-about-license = ლიცენზია
+# TODO: native review
+libewe-copy-debug-info = გამართვის ინფორმაციის კოპირება
+
 ## States
 libewe-loading = იტვირთება…
+# TODO: native review
+libewe-offline = კავშირი არ არის
+# TODO: native review
+libewe-offline-description = შეამოწმეთ კავშირი და სცადეთ ხელახლა.
 libewe-items = { $count ->
     [one] { $count } ელემენტი
    *[other] { $count } ელემენტი

@@ -173,9 +173,7 @@ impl<Message: Clone> Toast<Message> {
         let fade = move |c: Rgba| c.with_alpha(c.a * alpha);
         let c = &t.color;
 
-        let mut r = row![space().width(0).height(s.control_xl - 2.0 * s.space_xs)]
-            .spacing(s.space_s)
-            .align_y(Alignment::Center);
+        let mut r = row![space().height(s.control_xl - 2.0 * s.space_xs)].spacing(s.space_s).align_y(Alignment::Center);
         if self.busy {
             // the Spinner component: it turns on its own, no subscription needed
             r = r.push(spinner().size(IconSize::Md).tone(SpinnerTone::Neutral));
