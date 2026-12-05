@@ -667,9 +667,11 @@ fn update<A: App>(r: &mut Runtime<A>, message: Message<A::Message>) -> Task<Mess
             r.core.windows.retain(|w| w.id != id);
             r.core.windows.push(w);
             let w = r.core.windows.last().cloned().expect("just pushed");
-            // the window's Wayland surface, for drops in and drags out
+            // the window's Wayland surface, for drops in and drags out, and
+            // its scale (a `Rescaled` only comes when it changes later)
             let attach = crate::transfer::attach(id).discard();
-            Task::batch([attach, r.app.window_opened(&r.core, &w).map(Message::App)])
+            let scale = window::scale_factor(id).map(move |s| Message::Rescaled(id, s));
+            Task::batch([attach, scale, r.app.window_opened(&r.core, &w).map(Message::App)])
         }
         Message::Closed(id) => {
             crate::transfer::detach(id);

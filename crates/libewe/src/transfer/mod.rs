@@ -235,16 +235,20 @@ impl SystemDrag {
 // ---------------------------------------------------------------------------
 
 /// A window the runtime attached: its Wayland display and surface, as raw
-/// pointers (`usize`, so they can sit in a static), and its scale.
+/// pointers (`usize`, so they can sit in a static).
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Attached {
     pub(crate) window: window::Id,
     pub(crate) display: usize,
     pub(crate) surface: usize,
-    pub(crate) scale: f32,
 }
 
 pub(crate) static WINDOWS: Mutex<Vec<Attached>> = Mutex::new(Vec::new());
+
+/// Each window's scale factor as the runtime last reported it. Kept apart
+/// from [`WINDOWS`]: the scale may be reported before the window is
+/// attached, and attaching must never forget a scale already known.
+static SCALES: Mutex<Vec<(window::Id, f32)>> = Mutex::new(Vec::new());
 
 /// Something asked for transfers: the worker may start.
 static IN_USE: AtomicBool = AtomicBool::new(false);
@@ -305,7 +309,7 @@ pub(crate) fn attach(id: window::Id) -> Task<()> {
             Ok(RawWindowHandle::Wayland(h)) => h.surface.as_ptr() as usize,
             _ => return,
         };
-        let a = Attached { window: id, display, surface, scale: 1.0 };
+        let a = Attached { window: id, display, surface };
         if let Ok(mut ws) = WINDOWS.lock() {
             ws.retain(|w| w.window != id);
             ws.push(a);
@@ -321,6 +325,9 @@ pub(crate) fn detach(id: window::Id) {
     if let Ok(mut ws) = WINDOWS.lock() {
         ws.retain(|w| w.window != id);
     }
+    if let Ok(mut ss) = SCALES.lock() {
+        ss.retain(|(w, _)| *w != id);
+    }
     if let Ok(w) = WORKER.lock()
         && let Some(w) = w.as_ref()
     {
@@ -328,19 +335,25 @@ pub(crate) fn detach(id: window::Id) {
     }
 }
 
-/// The runtime reports a window's scale factor (`window::Event::Rescaled`).
+/// The runtime reports a window's scale factor (`window::Event::Rescaled`,
+/// and `window::scale_factor` once the window opened). Kept whether or not
+/// the window is attached yet.
 pub(crate) fn set_scale(id: window::Id, scale: f32) {
-    if let Ok(mut ws) = WINDOWS.lock()
-        && let Some(a) = ws.iter_mut().find(|w| w.window == id)
-    {
-        a.scale = scale;
+    if !(scale.is_finite() && scale > 0.0) {
+        return;
+    }
+    if let Ok(mut ss) = SCALES.lock() {
+        match ss.iter_mut().find(|(w, _)| *w == id) {
+            Some(s) => s.1 = scale,
+            None => ss.push((id, scale)),
+        }
     }
 }
 
 /// The scale factor of a window (device pixels per logical pixel), 1 when
 /// unknown — what a [`DragIcon`] for it should be drawn at.
 pub fn scale_of(id: window::Id) -> f32 {
-    WINDOWS.lock().ok().and_then(|ws| ws.iter().find(|w| w.window == id).map(|w| w.scale)).unwrap_or(1.0)
+    SCALES.lock().ok().and_then(|ss| ss.iter().find(|(w, _)| *w == id).map(|(_, s)| *s)).unwrap_or(1.0)
 }
 
 /// The scale a drag icon should be drawn at when the window is not known:
@@ -350,10 +363,10 @@ pub(crate) fn likely_scale(window: Option<window::Id>) -> f32 {
     if let Some(id) = window {
         return scale_of(id);
     }
-    WINDOWS
+    SCALES
         .lock()
         .ok()
-        .and_then(|ws| ws.iter().map(|w| w.scale).fold(None, |m: Option<f32>, s| Some(m.map_or(s, |m| m.max(s)))))
+        .and_then(|ss| ss.iter().map(|(_, s)| *s).fold(None, |m: Option<f32>, s| Some(m.map_or(s, |m| m.max(s)))))
         .unwrap_or(1.0)
 }
 
@@ -585,6 +598,28 @@ mod tests {
         let (drag, got, action) = take_drop(Some(w)).expect("the drop");
         assert_eq!((drag.position, got, action), (Point::new(11.0, 21.0), payload, Action::Move));
         assert!(take_drop(None).is_none(), "taken once");
+    }
+
+    #[test]
+    fn a_known_scale_survives_attaching_and_is_kept_before_it() {
+        let w = window::Id::unique();
+        assert_eq!(scale_of(w), 1.0, "unknown: 1");
+        // the runtime may report the scale before the window is attached
+        set_scale(w, 2.0);
+        assert_eq!(scale_of(w), 2.0);
+        // attaching (the registry entry is remade) keeps it
+        let a = Attached { window: w, display: 1, surface: 1 };
+        WINDOWS.lock().unwrap().retain(|x| x.window != w);
+        WINDOWS.lock().unwrap().push(a);
+        assert_eq!(scale_of(w), 2.0);
+        assert_eq!(likely_scale(Some(w)), 2.0);
+        assert!(likely_scale(None) >= 2.0, "the largest among the windows");
+        // nonsense is not a scale
+        set_scale(w, 0.0);
+        set_scale(w, f32::NAN);
+        assert_eq!(scale_of(w), 2.0);
+        detach(w);
+        assert_eq!(scale_of(w), 1.0, "forgotten with the window");
     }
 
     #[test]
