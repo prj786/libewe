@@ -117,7 +117,7 @@ impl State {
             (Some(t), Some(tween)) => {
                 if t != on {
                     // retimed each move: Reduce motion may have changed since
-                    *tween = Tween::new(tween.value(now)).timing(motion.fast(), motion.ease_fast);
+                    *tween = Tween::new(tween.value(now)).timing(motion.travel(motion.fast()), motion.ease_fast);
                     tween.go(goal, now);
                     self.target = Some(on);
                 }
@@ -126,7 +126,7 @@ impl State {
             _ => {
                 // the first frame places the thumb, no slide
                 self.target = Some(on);
-                self.tween.insert(Tween::new(goal).timing(motion.fast(), motion.ease_fast))
+                self.tween.insert(Tween::new(goal).timing(motion.travel(motion.fast()), motion.ease_fast))
             }
         };
         self.pos = tween.value(now);

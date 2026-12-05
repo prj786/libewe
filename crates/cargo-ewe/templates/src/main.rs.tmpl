@@ -1,0 +1,7 @@
+//! {{name}}. `{{app_id}} --version` prints JSON and exits; a second launch
+//! hands its arguments to the running window.
+
+fn main() -> ewe::iced::Result {
+    {{crate}}::i18n();
+    ewe::app::run::<{{crate}}::{{Type}}>()
+}

@@ -40,6 +40,23 @@ fn main() -> iced::Result { ewe::app::run::<Settings>() }
 - **The runtime**: `--version` JSON, one instance per app over D-Bus, the
   Wayland app id, Geist and Lucide embedded.
 
+## Build an app
+
+```sh
+cargo install --git https://github.com/prj786/libewe cargo-ewe
+cargo ewe new ewe-notes        # a complete app: shell, settings, words, tests, screenshots, PKGBUILD, CI
+cd ewe-notes && cargo run
+cargo ewe check                # fmt, clippy, tests and the token lint, in one
+cargo ewe shot                 # every view state in Ewe Dark and Ewe Light
+```
+
+**[The guide](docs/GUIDE.md)** goes from there: the App trait, tokens, the
+components, layout, keyboard, motion, words, the desktop (`ewe.conf`, app
+state, portals), testing with `ewe::test` and golden screenshots, packaging
+for Arch, and porting a Tauri ewe app. Examples: `examples/hello` (the
+smallest app) and `examples/notes` (a small real one). The API reference is
+`cargo doc --open`.
+
 ## Run
 
 ```sh

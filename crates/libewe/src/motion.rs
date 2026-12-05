@@ -47,6 +47,8 @@
 //! the Spinner and Progress bar cards ask. Decorative loops (the skeleton
 //! shimmer) stop instead: see [`WhenReduced`].
 
+#![warn(missing_docs)]
+
 use iced::advanced::graphics::geometry::Renderer as _;
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::renderer::{self, Renderer as _};
@@ -75,16 +77,23 @@ pub enum Speed {
     Base,
     /// `durSlow` (250 ms, InOutCubic): large surfaces, workspace switches.
     Slow,
+    /// A movement at `durBase` (a chevron turning, a slide): zero under Reduce
+    /// motion, where it becomes a cut.
+    Move,
 }
 
 impl Speed {
-    /// The duration under the active tokens (speed applied, zero under Reduce motion).
+    /// The duration under the active tokens, as `ewe-theme` wrote it (the
+    /// animation speed is already in it; under Reduce motion `Base` and `Slow`
+    /// equal `Fast`). For a movement use `t.motion.travel(..)`, which is zero
+    /// under Reduce motion.
     pub fn duration(self) -> Duration {
         let t = theme::tokens();
         match self {
             Speed::Fast => t.motion.fast(),
             Speed::Base => t.motion.base(),
             Speed::Slow => t.motion.slow(),
+            Speed::Move => t.motion.travel(t.motion.base()),
         }
     }
 
@@ -93,7 +102,7 @@ impl Speed {
         let t = theme::tokens();
         match self {
             Speed::Fast => t.motion.ease_fast,
-            Speed::Base => t.motion.ease_base,
+            Speed::Base | Speed::Move => t.motion.ease_base,
             Speed::Slow => t.motion.ease_slow,
         }
     }
@@ -328,10 +337,12 @@ pub fn still_at<'a>(value: f32, draw: impl Fn(&mut canvas::Frame, &Theme, f32) +
 }
 
 impl<'a> Animated<'a> {
+    /// The canvas width. Defaults to `Shrink`.
     pub fn width(mut self, width: impl Into<Length>) -> Self {
         self.width = width.into();
         self
     }
+    /// The canvas height. Defaults to `Shrink`.
     pub fn height(mut self, height: impl Into<Length>) -> Self {
         self.height = height.into();
         self

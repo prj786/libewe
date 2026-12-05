@@ -17,24 +17,38 @@ pub const MAX_AGE_DAYS: u64 = 30;
 /// One application that opened a bookmark.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Application {
+    /// The app's name, as the app gave it.
     pub name: String,
+    /// The command that opened it (`'imv %u'`).
     pub exec: String,
+    /// When this app last opened it (an ISO 8601 stamp, UTC).
     pub modified: String,
+    /// How many times this app opened it.
     pub count: u32,
 }
 
 /// One recently used file.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Bookmark {
+    /// The file's URI (`file:///home/me/a%20b.png`).
     pub href: String,
+    /// When it was first added (an ISO 8601 stamp, UTC).
     pub added: String,
+    /// When it was last opened or changed.
     pub modified: String,
+    /// When it was last visited.
     pub visited: String,
+    /// The content type, when known.
     pub mime: Option<String>,
+    /// A title to show instead of the file name.
     pub title: Option<String>,
+    /// A description.
     pub desc: Option<String>,
+    /// Only the apps in `applications` should show it.
     pub private: bool,
+    /// The groups it belongs to.
     pub groups: Vec<String>,
+    /// The apps that opened it.
     pub applications: Vec<Application>,
 }
 

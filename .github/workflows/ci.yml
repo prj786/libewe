@@ -12,7 +12,7 @@ jobs:
     container: archlinux:base-devel
     steps:
       - name: Packages
-        run: pacman -Syu --noconfirm --needed rust git pkgconf fontconfig libxkbcommon wayland vulkan-icd-loader python python-pillow
+        run: pacman -Syu --noconfirm --needed rust git pkgconf fontconfig libxkbcommon wayland vulkan-icd-loader python python-pillow noto-fonts jq
       - uses: actions/checkout@v4
       - uses: actions/cache@v4
         with:
@@ -42,3 +42,41 @@ jobs:
         with:
           name: gallery-shots
           path: target/shots/*.png
+      # every gallery page in both schemes, pixel for pixel against the committed
+      # hashes (examples/gallery/tests/golden); after a look changes on purpose:
+      # `ewe-shot --update`, look at the PNGs, commit the hashes
+      - name: Gallery goldens
+        env:
+          ICED_TEST_BACKEND: tiny-skia
+        run: |
+          cargo run -q -p libewe-gallery --bin ewe-shot -- --out target/shots --check examples/gallery/tests/golden | tee goldens.json
+          jq -e .ok goldens.json
+      - name: Token lint (examples)
+        run: |
+          cargo run -q -p cargo-ewe -- lint examples/hello/src examples/notes/src | tee lint.json
+          jq -e .ok lint.json
+      - name: Notes screenshots
+        env:
+          ICED_TEST_BACKEND: tiny-skia
+        run: |
+          cargo run -q -p example-notes --example shots -- --out target/shots/notes | tee notes-shots.json
+          jq -e .ok notes-shots.json
+      # the generator: both layouts build, pass their own check and draw their shots
+      - name: cargo ewe new
+        env:
+          ICED_TEST_BACKEND: tiny-skia
+          CARGO_TARGET_DIR: ${{ github.workspace }}/target
+        run: |
+          cargo build -q -p cargo-ewe
+          export PATH="$CARGO_TARGET_DIR/debug:$PATH"
+          for layout in shell single; do
+            cargo ewe new "ewe-ci-$layout" "--$layout" --path "$GITHUB_WORKSPACE" --dir "$RUNNER_TEMP" --no-git | tee new.json
+            jq -e .ok new.json
+            (cd "$RUNNER_TEMP/ewe-ci-$layout" && cargo ewe check | tee check.json && jq -e .ok check.json)
+            (cd "$RUNNER_TEMP/ewe-ci-$layout" && cargo ewe shot | tee shots.json && jq -e .ok shots.json)
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: notes-shots
+          path: target/shots/notes/*.png

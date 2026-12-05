@@ -48,7 +48,9 @@ impl std::error::Error for OpenError {}
 /// What to open: a local path or a URI.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Target {
+    /// A file or folder on this computer.
     Path(PathBuf),
+    /// Any other URI (`https:`, `mailto:` …).
     Uri(String),
 }
 

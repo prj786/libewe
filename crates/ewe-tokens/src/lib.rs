@@ -19,6 +19,8 @@
 //! This crate has no UI toolkit in it: daemons, CLIs and the Tauri apps' Rust
 //! side can use it as well as libewe.
 
+#![warn(missing_docs)]
+
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::Duration;
@@ -52,12 +54,15 @@ fn config_home() -> PathBuf {
 /// Dark or light: which way the scheme leans (`input.variant`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum Mode {
+    /// Dark surfaces, light text.
     #[default]
     Dark,
+    /// Light surfaces, dark text.
     Light,
 }
 
 impl Mode {
+    /// `true` for [`Mode::Dark`].
     pub fn is_dark(self) -> bool {
         self == Mode::Dark
     }
@@ -192,9 +197,13 @@ number_set! {
 /// One shadow: offset, blur radius and colour.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Shadow {
+    /// Horizontal offset in pixels.
     pub x: f32,
+    /// Vertical offset in pixels.
     pub y: f32,
+    /// Blur radius in pixels.
     pub blur: f32,
+    /// The shadow color, with its alpha.
     pub color: Rgba,
 }
 
@@ -220,7 +229,9 @@ impl Shadow {
 /// `shadow-sm` (controls that lift) and `shadow-float` (menus, popovers, floating windows).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Shadows {
+    /// `shadow-sm`; `None` when the token file sets no shadow.
     pub sm: Option<Shadow>,
+    /// `shadow-float`; `None` when the token file sets no shadow.
     pub float: Option<Shadow>,
 }
 
@@ -228,7 +239,9 @@ pub struct Shadows {
 /// a CSS angle (0° points up, 90° right) and its stops (offset 0–1).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Gradient {
+    /// The direction in degrees, CSS convention (0 = up, 90 = right).
     pub angle: f32,
+    /// `(offset 0–1, colour)` pairs, in order.
     pub stops: Vec<(f32, Rgba)>,
 }
 
@@ -289,19 +302,26 @@ impl Gradients {
 /// Which family a type style uses.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Family {
+    /// The sans stack ([`Typography::sans`]).
     Sans,
+    /// The mono stack ([`Typography::mono`]).
     Mono,
 }
 
 /// One type style (`body`, `h2`, `mono-numeric` …), after Text size.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TypeStyle {
+    /// Sans or mono.
     pub family: Family,
+    /// Font size in pixels.
     pub size: f32,
+    /// Line height in pixels.
     pub line_height: f32,
+    /// Font weight (400 regular, 600 semibold …).
     pub weight: u16,
     /// Letter spacing in em. Not every renderer can apply it.
     pub tracking: f32,
+    /// Whether the style is italic.
     pub italic: bool,
 }
 
@@ -369,14 +389,18 @@ pub struct Typography {
     pub mono: Vec<String>,
     /// Text size in percent (100, 115, 130) — already applied to every size.
     pub scale: f32,
+    /// Every type style, by name.
     pub styles: TypeStyles,
 }
 
 /// An easing curve, by the names the generator writes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Easing {
+    /// Even speed from start to end.
     Linear,
+    /// Starts fast and slows to a stop.
     OutCubic,
+    /// Speeds up, then slows to a stop.
     InOutCubic,
 }
 
@@ -411,16 +435,25 @@ impl Easing {
 /// use [`Motion::fast`] and friends, which apply the speed and Reduce motion.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Motion {
+    /// `durFast` in milliseconds.
     pub dur_fast: f32,
+    /// `durBase` in milliseconds.
     pub dur_base: f32,
+    /// `durSlow` in milliseconds.
     pub dur_slow: f32,
+    /// `durDim` in milliseconds.
     pub dur_dim: f32,
+    /// The curve for `durFast` motion.
     pub ease_fast: Easing,
+    /// The curve for `durBase` motion.
     pub ease_base: Easing,
+    /// The curve for `durSlow` motion.
     pub ease_slow: Easing,
+    /// The curve for `durDim` motion.
     pub ease_dim: Easing,
     /// `[desktop.animations] speed`: durations are divided by it.
     pub speed: f32,
+    /// Reduce motion is on: [`Motion::fast`] and friends return zero.
     pub reduce_motion: bool,
     /// How far things slide in, in pixels.
     pub slide_offset: f32,
@@ -441,39 +474,66 @@ impl Motion {
         slide_offset: 0.0,
     };
 
-    fn scaled(&self, ms: f32) -> Duration {
-        if self.reduce_motion || ms <= 0.0 {
+    fn ms(ms: f32) -> Duration {
+        if ms <= 0.0 {
             return Duration::ZERO;
         }
-        let speed = if self.speed > 0.0 { self.speed } else { 1.0 };
-        Duration::from_micros((ms / speed * 1000.0).round() as u64)
+        Duration::from_micros((ms * 1000.0).round() as u64)
     }
-    /// `durFast` (hover, press), after speed and Reduce motion.
+    /// `durFast` (hover, press, fades), as `ewe-theme` wrote it: the animation
+    /// speed is already applied there, so it is never divided again here.
     pub fn fast(&self) -> Duration {
-        self.scaled(self.dur_fast)
+        Self::ms(self.dur_fast)
     }
-    /// `durBase` (open, close, move).
+    /// `durBase` (open, close, move). Under Reduce motion the generator makes
+    /// it equal to `durFast`: things fade instead of travelling.
     pub fn base(&self) -> Duration {
-        self.scaled(self.dur_base)
+        Self::ms(self.dur_base)
     }
-    /// `durSlow` (large surfaces).
+    /// `durSlow` (large surfaces). Equal to `durFast` under Reduce motion.
     pub fn slow(&self) -> Duration {
-        self.scaled(self.dur_slow)
+        Self::ms(self.dur_slow)
     }
     /// `durDim` (dimming before the screen sleeps).
     pub fn dim(&self) -> Duration {
-        self.scaled(self.dur_dim)
+        Self::ms(self.dur_dim)
+    }
+    /// The duration of a *movement* (a slide, a thumb crossing a track, a
+    /// zoom): `d`, or zero under Reduce motion, where things fade or jump
+    /// instead of travelling (design system: Reduce motion turns slides and
+    /// zooms into fades).
+    pub fn travel(&self, d: Duration) -> Duration {
+        if self.reduce_motion { Duration::ZERO } else { d }
+    }
+    /// The same table with every duration zero and Reduce motion on: for
+    /// still screenshots, where everything must be drawn where it settles.
+    pub fn still(self) -> Motion {
+        Motion {
+            dur_fast: 0.0,
+            dur_base: 0.0,
+            dur_slow: 0.0,
+            dur_dim: 0.0,
+            reduce_motion: true,
+            slide_offset: 0.0,
+            ..self
+        }
     }
 }
 
 /// Window-level transparency, as the person set it.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Surface {
+    /// The bar is see-through (bar opacity below 100).
     pub glass: bool,
+    /// The bar blurs what is behind it.
     pub blur: bool,
+    /// Every window is at `opacity-app`, blurred behind.
     pub app_blur: bool,
+    /// Window opacity (0–1); 1 unless `app_blur` is on.
     pub app_alpha: f32,
+    /// Opacity of unfocused windows (0–1); 1 unless window transparency is on.
     pub inactive_alpha: f32,
+    /// Increase contrast or Reduce transparency keeps every surface solid.
     pub solid: bool,
 }
 
@@ -482,9 +542,13 @@ pub struct Surface {
 /// a player deciding whether to animate a thumbnail strip.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Accessibility {
+    /// Reduce motion is on.
     pub reduce_motion: bool,
+    /// Reduce transparency is on.
     pub reduce_transparency: bool,
+    /// Increase contrast is on.
     pub increase_contrast: bool,
+    /// Text size in percent (100, 115, 130).
     pub text_scale: f32,
 }
 
@@ -492,8 +556,11 @@ pub struct Accessibility {
 /// picker offers. `ink` is the check mark colour that reads on `color`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AccentPreset {
+    /// The name the picker shows ("Ewellow").
     pub name: String,
+    /// The accent color.
     pub color: Rgba,
+    /// The check mark color on top of `color`.
     pub ink: Rgba,
 }
 
@@ -521,26 +588,40 @@ impl AccentPreset {
 /// Which scheme produced these tokens.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Scheme {
+    /// The scheme's id (`ewe-dark`, or a user scheme's slug).
     pub slug: String,
+    /// The name people see ("Ewe Dark").
     pub name: String,
+    /// Whether the scheme ships with ewe.
     pub builtin: bool,
 }
 
 /// The whole token set.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Tokens {
+    /// Dark or light.
     pub mode: Mode,
+    /// The scheme these tokens come from.
     pub scheme: Scheme,
+    /// Every color role.
     pub color: Colors,
+    /// Corner radii and stroke widths.
     pub shape: Shape,
+    /// Font sizes, spacing, control and icon sizes.
     pub size: Sizes,
+    /// Font families and the type scale.
     pub typography: Typography,
+    /// Durations and easing curves.
     pub motion: Motion,
+    /// Opacity presets.
     pub opacity: Opacity,
+    /// The two shadows.
     pub shadow: Shadows,
     /// The linear gradients.
     pub gradient: Gradients,
+    /// Window-level transparency.
     pub surface: Surface,
+    /// The accessibility modes, already applied.
     pub accessibility: Accessibility,
     /// The accent presets the Accent picker offers (Ewellow first).
     pub accent_presets: Vec<AccentPreset>,

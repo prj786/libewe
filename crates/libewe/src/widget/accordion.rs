@@ -86,7 +86,7 @@ impl<'a, Message> Accordion<'a, Message> {
 /// (0 = down, 1 = up), so it can rotate smoothly.
 fn chevron<'a, Message: 'a>(open: bool) -> Element<'a, Message> {
     let side = theme::tokens().size.icon_md;
-    motion::tweened(if open { 1.0 } else { 0.0 }, Speed::Base, move |frame, th: &Theme, turn| {
+    motion::tweened(if open { 1.0 } else { 0.0 }, Speed::Move, move |frame, th: &Theme, turn| {
         let k = side / 24.0;
         let c = frame.center();
         frame.translate(Vector::new(c.x, c.y));

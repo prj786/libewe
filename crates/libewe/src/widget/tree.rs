@@ -201,7 +201,7 @@ fn metrics(density: Density) -> (f32, f32) {
 /// Lucide's `chevron-down`, turned to point right while `open` is 0.
 fn chevron<'a, Message: 'a>(open: bool) -> Element<'a, Message> {
     let side = theme::tokens().size.icon_md;
-    motion::tweened(if open { 1.0 } else { 0.0 }, Speed::Base, move |frame, th: &Theme, open| {
+    motion::tweened(if open { 1.0 } else { 0.0 }, Speed::Move, move |frame, th: &Theme, open| {
         let k = side / 24.0;
         let c = frame.center();
         frame.translate(Vector::new(c.x, c.y));

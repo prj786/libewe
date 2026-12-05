@@ -1,0 +1,42 @@
+//! {{name}}, an ewe app built on libewe.
+//!
+//! - [`app`]: the state, what can happen ([`Message`]), `update` and `view`.
+//! - [`prefs`]: what the app saves, and where (app state or `ewe.conf`).
+//! - `i18n/<language>/{{app_id}}.ftl`: every word on screen.
+//! - `tests/ui.rs`: the views under `ewe::test`; `examples/shots.rs`: the
+//!   screenshots `cargo ewe shot` takes.
+
+pub mod app;
+pub mod prefs;
+
+pub use app::{{{Type}}, Message{{#shell}}, Page{{/shell}}};
+
+/// The app's catalogues, English and Georgian, embedded in the binary.
+pub fn catalogue() -> ewe::i18n::Catalogue {
+    ewe::i18n::Catalogue::new("{{app_id}}")
+        .embed("en", include_str!("../i18n/en/{{app_id}}.ftl"))
+        .embed("ka", include_str!("../i18n/ka/{{app_id}}.ftl"))
+}
+
+/// Install the catalogues: `tr!` looks in them first, then in libewe's.
+/// `main` calls it before the app starts; tests and shots call it too.
+pub fn i18n() {
+    ewe::i18n::set_app(catalogue());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_language_has_every_message() {
+        const EN: &str = include_str!("../i18n/en/{{app_id}}.ftl");
+        const KA: &str = include_str!("../i18n/ka/{{app_id}}.ftl");
+        assert!(ewe::i18n::check(EN).is_ok(), "{:?}", ewe::i18n::check(EN));
+        assert!(ewe::i18n::check(KA).is_ok(), "{:?}", ewe::i18n::check(KA));
+        let (en, ka) = (ewe::i18n::message_ids(EN), ewe::i18n::message_ids(KA));
+        let missing: Vec<&String> = en.iter().filter(|id| !ka.contains(id)).collect();
+        assert!(missing.is_empty(), "Georgian lacks {missing:?}");
+        assert_eq!(catalogue().domain(), "{{app_id}}");
+    }
+}

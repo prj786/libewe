@@ -97,13 +97,22 @@ fn null_shadow_means_none() {
 }
 
 #[test]
-fn motion_honours_speed_and_reduce_motion() {
+fn motion_is_read_as_written() {
+    // ewe-theme divides the table by the speed itself: never twice
     let mut m = Tokens::ewe_dark().motion;
     assert_eq!(m.base(), Duration::from_millis(200));
     m.speed = 2.0;
+    assert_eq!(m.base(), Duration::from_millis(200), "speed is already in dur_base");
+    m.dur_base = 100.0;
     assert_eq!(m.base(), Duration::from_millis(100));
+    // Reduce motion: fades keep their time, movement does not travel
     m.reduce_motion = true;
-    assert_eq!(m.slow(), Duration::ZERO);
+    assert_eq!(m.fast(), Duration::from_millis(150));
+    assert_eq!(m.travel(m.base()), Duration::ZERO);
+    m.reduce_motion = false;
+    assert_eq!(m.travel(m.base()), Duration::from_millis(100));
+    let still = m.still();
+    assert_eq!((still.fast(), still.base(), still.slow()), (Duration::ZERO, Duration::ZERO, Duration::ZERO));
     assert_eq!(Easing::OutCubic.apply(0.0), 0.0);
     assert_eq!(Easing::OutCubic.apply(1.0), 1.0);
     assert!(Easing::InOutCubic.apply(0.5) - 0.5 < 1e-6);

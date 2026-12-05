@@ -37,9 +37,12 @@ fn mix_toward(base: Rgba, toward: Rgba, amount: f32) -> Rgba {
 /// What an icon button looks like at rest.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum IconVariant {
+    /// Transparent until hovered.
     #[default]
     Ghost,
+    /// `surface-raised` with a `border-strong` outline.
     Secondary,
+    /// The `accent` fill.
     Primary,
 }
 
@@ -57,47 +60,61 @@ pub enum Button<'a> {
     Danger,
     /// Icon button. `selected` is the toggle-on state; `round` is the media variant.
     Icon {
+        /// The look at rest.
         variant: IconVariant,
+        /// The round media variant.
         round: bool,
+        /// Toggled on.
         selected: bool,
     },
     /// A side navigation item.
     Nav {
+        /// The current page.
         selected: bool,
     },
     /// An interactive list row.
     Row {
+        /// The row is selected.
         selected: bool,
     },
     /// A menu item.
     MenuItem {
+        /// A destructive item.
         danger: bool,
     },
     /// One segment of a segmented control (`accent` = the accent variant).
     Segment {
+        /// The chosen segment.
         selected: bool,
+        /// The accent variant.
         accent: bool,
     },
     /// A tab label (the underline is drawn by the Tabs widget).
     Tab {
+        /// The open tab.
         selected: bool,
     },
     /// An interactive card (`selected`: `accent-subtle` with an `accent-text` outline).
     Card {
+        /// The card is selected.
         selected: bool,
     },
     /// A text link (`quiet` = secondary text, underlined by the widget).
     Link {
+        /// Secondary text instead of `accent-text`.
         quiet: bool,
     },
     /// A tag chip (`selected` = filter on). A tag with nothing to press (a
     /// chosen value) still looks at rest; only `disabled` draws it disabled.
     Tag {
+        /// The filter is on.
         selected: bool,
+        /// Draw it disabled.
         disabled: bool,
     },
     /// The 18px round `x` that removes a tag (also inside an input).
     TagRemove {
+        /// The tag it sits on is selected.
         selected: bool,
     },
     /// A breadcrumb item: `text-secondary`, `surface-hover` on hover.
@@ -105,19 +122,25 @@ pub enum Button<'a> {
     /// An accordion trigger: `surface-hover` / `surface-pressed`, its corners
     /// following the card's (`first`: top; `last`: bottom, while closed).
     AccordionTrigger {
+        /// The first item: round the top corners.
         first: bool,
+        /// The last item: round the bottom corners.
         last: bool,
     },
     /// A sortable table header: `text-muted`, `text-primary` when hovered or sorted.
     TableHeader {
+        /// The table is sorted by this column.
         sorted: bool,
     },
     /// A table row: `accent-subtle` when selected, `surface-hover` and
     /// `surface-pressed` when `clickable`; the `last` row rounds its bottom
     /// corners into the card's.
     TableRow {
+        /// The row is selected.
         selected: bool,
+        /// The row can be pressed.
         clickable: bool,
+        /// The last row.
         last: bool,
     },
     /// No chrome at all: for custom content that only needs a click.
@@ -129,18 +152,21 @@ pub enum Button<'a> {
     /// a `border-subtle` outline, `surface-hover` on hover; `selected` gets
     /// `accent-subtle` and a 2px `accent-text` edge.
     Choice {
+        /// Picked.
         selected: bool,
     },
     /// A picker tile that keeps its fill when picked (Scheme card):
     /// `surface-raised`, `surface-hover` on hover; `selected` is a 2px
     /// `accent-text` edge (1px border plus 1px inset).
     Pick {
+        /// Picked.
         selected: bool,
     },
     /// A thumbnail frame (Wallpaper picker): a `border-subtle` outline,
     /// `text-muted` on hover; `selected` is a 2px `accent` border. No fill:
     /// the picture inside is padded by the edge so it never covers it.
     Thumb {
+        /// Picked.
         selected: bool,
     },
     /// A tile of an icon grid (files, apps): transparent at rest,
@@ -148,13 +174,17 @@ pub enum Button<'a> {
     /// a `drop` target adds a 1px `accent` outline on `accent-subtle`
     /// (FilePicker grid; Files' `.fm-tile.drop`).
     GridItem {
+        /// Picked.
         selected: bool,
+        /// Something is being dragged over it.
         drop: bool,
     },
+    /// A style function, for apps and paint that changes per frame.
     Custom(StyleFn<'a, button::Style, button::Status>),
 }
 
 impl<'a> Button<'a> {
+    /// A [`Button::Custom`] from a closure.
     pub fn custom(f: impl Fn(&Theme, button::Status) -> button::Style + 'a) -> Self {
         Button::Custom(Box::new(f))
     }
@@ -421,12 +451,18 @@ impl button::Catalog for Theme {
 /// A status tone: badges, alerts, toasts, icon tints.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Tone {
+    /// No status: secondary text, `surface-hover` wash.
     #[default]
     Neutral,
+    /// The accent.
     Accent,
+    /// Something went well (`success`).
     Success,
+    /// Needs attention (`warning`).
     Warning,
+    /// An error or a risk (`danger`).
     Danger,
+    /// Something to know (`info`).
     Info,
 }
 
@@ -483,7 +519,9 @@ pub enum Container<'a> {
     /// A card's surface in a state: `selected` (`accent-subtle`, `accent-text`
     /// outline) or `disabled` (`text-disabled`).
     CardState {
+        /// The card is selected.
         selected: bool,
+        /// The card is disabled.
         disabled: bool,
     },
     /// A table's header band: `surface-base`, its top corners following the card's.
@@ -506,13 +544,16 @@ pub enum Container<'a> {
     Alert(Tone),
     /// A badge: subtle wash, or solid when `solid`.
     Badge {
+        /// The badge's tone.
         tone: Tone,
+        /// A solid fill instead of the subtle wash.
         solid: bool,
     },
     /// A keyboard key cap.
     Kbd,
     /// An icon tile (list row lead, card icon): `surface-hover` or the accent wash.
     Tile {
+        /// The accent wash instead of `surface-hover`.
         accent: bool,
     },
     /// A round icon disc (empty state, dialog icon) in a tone.
@@ -524,20 +565,26 @@ pub enum Container<'a> {
     /// A solid fill in one colour, no outline, rounded by `radius` (lines,
     /// bars, indicators, dots, swatches). Build with [`Container::fill`].
     Fill {
+        /// The fill color.
         color: Rgba,
+        /// The corner radius.
         radius: border::Radius,
     },
     /// A design-system gradient, rounded by `radius`: the App card's featured
     /// banner and the Cover placeholder (`gradient-ewellow`, `on-accent` text).
     Gradient {
+        /// Which design-system gradient.
         gradient: GradientRole,
+        /// Corner radius in pixels.
         radius: f32,
     },
     /// An app icon placeholder (`.ewe-appicon`): `surface-hover` with a
     /// `border-subtle` outline; `on_accent` is the featured banner's
     /// (`surface-base`, no outline).
     AppIcon {
+        /// Corner radius in pixels.
         radius: f32,
+        /// On the accent banner: `surface-base`, no outline.
         on_accent: bool,
     },
     /// A sunken box without an outline (a dialog's device or account box):
@@ -554,24 +601,30 @@ pub enum Container<'a> {
     /// A 1px `border-subtle` outline with no fill, drawn over a picture
     /// (the Wallpaper picker's preview), rounded by `radius`.
     Outline {
+        /// Corner radius in pixels.
         radius: f32,
     },
     /// A radio circle that is only a picture of the choice (the whole Install
     /// wizard choice card is the control): `surface-sunken` with a
     /// `border-strong` ring, or `accent` when `on`.
     RadioMark {
+        /// Chosen.
         on: bool,
     },
     /// Paint that is data, not a role: a scheme's own palette in its preview.
     /// `fill` and the optional 1px `line` come from that palette.
     Swatch {
+        /// The fill, from the scheme's own palette.
         fill: Rgba,
+        /// An optional 1px outline.
         line: Option<Rgba>,
+        /// Corner radius in pixels.
         radius: f32,
     },
     /// Where a picture could not be drawn: `surface-sunken`, 1px
     /// `border-subtle`, the picture's own radius; the glyph in `text-muted`.
     Placeholder {
+        /// Corner radius in pixels.
         radius: f32,
     },
     /// A drop target while something is dragged over it: `accent-subtle`
@@ -584,10 +637,12 @@ pub enum Container<'a> {
     /// A split view's divider: `border-subtle`, `border-strong` while
     /// hovered or dragged (`active`).
     SplitDivider {
+        /// Hovered or being dragged.
         active: bool,
     },
     /// A quotation in running text (Markdown): `text-secondary`, nothing drawn.
     Quote,
+    /// A style function, for apps and paint that changes per frame.
     Custom(Box<dyn Fn(&Theme) -> container::Style + 'a>),
 }
 
@@ -612,6 +667,7 @@ pub fn gradient(g: &ewe_tokens::Gradient) -> Background {
 }
 
 impl<'a> Container<'a> {
+    /// A [`Container::Custom`] from a closure.
     pub fn custom(f: impl Fn(&Theme) -> container::Style + 'a) -> Self {
         Container::Custom(Box::new(f))
     }
@@ -775,15 +831,22 @@ impl container::Catalog for Theme {
 /// or button (so a label inside a primary button is `on-accent`).
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub enum Text {
+    /// The surrounding container's or button's color (the default).
     #[default]
     Inherit,
+    /// `text-primary`.
     Primary,
+    /// `text-secondary`.
     Secondary,
+    /// `text-muted`.
     Muted,
+    /// `text-disabled`.
     Disabled,
     /// `accent-text`: links, selected icons, matches.
     Accent,
+    /// `on-accent`: text on an accent fill.
     OnAccent,
+    /// The tone's strong color.
     Tone(Tone),
     /// Any role, by value (swatch labels and the like).
     Role(Rgba),
@@ -824,6 +887,7 @@ impl text::Catalog for Theme {
 /// Text field classes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum TextField {
+    /// The usual field.
     #[default]
     Default,
     /// Validation failed: `danger` outline.
@@ -935,8 +999,10 @@ impl text_editor::Catalog for Theme {
 /// Checkbox classes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Checkbox {
+    /// The usual checkbox.
     #[default]
     Default,
+    /// Validation failed: `danger` outline.
     Error,
 }
 
@@ -1060,10 +1126,14 @@ impl slider::Catalog for Theme {
 /// Progress bar fills.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Progress {
+    /// `accent`.
     #[default]
     Accent,
+    /// `success`.
     Success,
+    /// `danger`.
     Danger,
+    /// `text-secondary`.
     Neutral,
 }
 
@@ -1090,8 +1160,10 @@ impl progress_bar::Catalog for Theme {
 /// Divider classes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Divider {
+    /// `border-subtle`.
     #[default]
     Subtle,
+    /// `border-strong`.
     Strong,
 }
 
@@ -1214,6 +1286,7 @@ impl iced::widget::combo_box::Catalog for Theme {}
 /// Svg tints. `Original` keeps the file's colours (logos, illustrations).
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub enum Svg {
+    /// The file's own colors.
     #[default]
     Original,
     /// Tint with a text role (line icons drawn as SVG).

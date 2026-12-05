@@ -1,6 +1,14 @@
 [workspace]
 resolver = "3"
-members = ["crates/ewe-tokens", "crates/ewe-desktop", "crates/libewe", "examples/gallery"]
+members = [
+    "crates/ewe-tokens",
+    "crates/ewe-desktop",
+    "crates/libewe",
+    "crates/cargo-ewe",
+    "examples/gallery",
+    "examples/hello",
+    "examples/notes",
+]
 
 [workspace.package]
 version = "0.1.0-alpha.1"

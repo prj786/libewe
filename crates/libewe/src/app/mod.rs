@@ -43,6 +43,8 @@
 //! fn main() -> iced::Result { ewe::app::run::<Hello>() }
 //! ```
 
+#![warn(missing_docs)]
+
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
@@ -109,6 +111,7 @@ impl Args {
         Args::parse(std::env::args().skip(1).collect(), cwd)
     }
 
+    /// Whether this exact flag was given (`--new-window`).
     pub fn has(&self, flag: &str) -> bool {
         self.flags.iter().any(|f| f == flag)
     }
@@ -173,8 +176,11 @@ fn percent_decode(s: &str) -> String {
 /// How the window opens. Defaults suit an app-shell app.
 #[derive(Debug, Clone)]
 pub struct Settings {
+    /// The window's first size, in logical pixels.
     pub size: Size,
+    /// The smallest the window may get; `None` = no limit.
     pub min_size: Option<Size>,
+    /// Whether the person can resize the window.
     pub resizable: bool,
     /// One process per app: a second launch activates the first.
     pub single_instance: bool,
@@ -205,8 +211,11 @@ pub struct WindowSpec {
     /// main window. The app reads it in [`App::view_window`]; the remembered
     /// size is kept per kind.
     pub kind: String,
+    /// The size it opens at (a remembered size wins).
     pub size: Size,
+    /// The smallest size it can be made.
     pub min_size: Option<Size>,
+    /// Whether it can be resized.
     pub resizable: bool,
     /// Restore and remember the size (off for a fixed dialog window).
     pub remember: bool,
@@ -223,18 +232,22 @@ impl WindowSpec {
             remember: true,
         }
     }
+    /// The size it opens at.
     pub fn size(mut self, size: Size) -> Self {
         self.size = size;
         self
     }
+    /// The smallest size it can be made.
     pub fn min_size(mut self, size: Option<Size>) -> Self {
         self.min_size = size;
         self
     }
+    /// Whether it can be resized.
     pub fn resizable(mut self, resizable: bool) -> Self {
         self.resizable = resizable;
         self
     }
+    /// Remember its size and maximized state between runs (on by default).
     pub fn remember(mut self, remember: bool) -> Self {
         self.remember = remember;
         self
@@ -282,11 +295,13 @@ impl WindowSpec {
 /// An open window of the app.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Window {
+    /// The window's id.
     pub id: window::Id,
     /// The spec's kind ([`MAIN`] for the first window).
     pub kind: String,
     /// Its size in logical pixels, as last reported.
     pub size: Size,
+    /// Whether it is maximized.
     pub maximized: bool,
     /// The size to remember: the last one while not maximized.
     restore: Size,
@@ -303,6 +318,7 @@ impl Window {
     pub fn compact(&self) -> bool {
         self.size.width < crate::widget::shell::RAIL_COMPACT_BELOW
     }
+    /// Whether this is the app's main window.
     pub fn is_main(&self) -> bool {
         self.kind == MAIN
     }
@@ -327,6 +343,7 @@ pub struct Core {
     pub id: &'static str,
     /// The product name ("ewe Files").
     pub name: &'static str,
+    /// The app's version.
     pub version: &'static str,
     /// The launch arguments.
     pub args: Args,
@@ -416,6 +433,7 @@ pub fn exit<M>() -> Task<M> {
 
 /// An ewe app. Implement it and call [`run`].
 pub trait App: Sized + 'static {
+    /// The app's own message type.
     type Message: Clone + std::fmt::Debug + Send + 'static;
 
     /// Binary name = Wayland app_id = `StartupWMClass` (`"ewe-files"`).
@@ -433,10 +451,13 @@ pub trait App: Sized + 'static {
     /// Build the state. `core.args` holds the launch arguments.
     fn init(core: &Core) -> (Self, Task<Self::Message>);
 
+    /// Handle a message; the task runs next.
     fn update(&mut self, core: &Core, message: Self::Message) -> Task<Self::Message>;
 
+    /// Build the window's content.
     fn view<'a>(&'a self, core: &'a Core) -> Element<'a, Self::Message>;
 
+    /// What the app listens to (timers, events); none by default.
     fn subscription(&self) -> Subscription<Self::Message> {
         Subscription::none()
     }
@@ -497,12 +518,19 @@ pub trait App: Sized + 'static {
 /// The runtime's own messages around the app's.
 #[derive(Debug, Clone)]
 pub enum Message<M> {
+    /// A message for the app.
     App(M),
+    /// `theme-tokens.json` changed.
     Theme(Arc<ewe_tokens::Tokens>),
+    /// A second launch handed over its arguments.
     Activate(Args),
+    /// A window opened, with its size.
     Opened(window::Id, Size),
+    /// A window closed.
     Closed(window::Id),
+    /// A window got a new size, in logical pixels.
     Resized(window::Id, Size),
+    /// A window was maximized or restored.
     Maximized(window::Id, bool),
     /// A key press: the key, its modifiers, whether a widget consumed it.
     Key(Key, Modifiers, bool),

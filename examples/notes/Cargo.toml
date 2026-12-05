@@ -1,0 +1,23 @@
+[package]
+name = "example-notes"
+description = "ewe Notes: a small real libewe app — rail, list, editor, dialog, toast, search, settings, i18n"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+name = "ewe_notes"
+path = "src/lib.rs"
+
+[[bin]]
+name = "ewe-notes"
+path = "src/main.rs"
+
+[dependencies]
+libewe = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+[dev-dependencies]
+libewe = { workspace = true, features = ["test-utils"] }

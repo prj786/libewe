@@ -103,17 +103,26 @@ pub fn current_desktops() -> Vec<String> {
 /// The well-known folders of `xdg-user-dirs`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum UserDir {
+    /// `XDG_DESKTOP_DIR` (`~/Desktop`).
     Desktop,
+    /// `XDG_DOCUMENTS_DIR` (`~/Documents`).
     Documents,
+    /// `XDG_DOWNLOAD_DIR` (`~/Downloads`).
     Download,
+    /// `XDG_MUSIC_DIR` (`~/Music`).
     Music,
+    /// `XDG_PICTURES_DIR` (`~/Pictures`).
     Pictures,
+    /// `XDG_PUBLICSHARE_DIR` (`~/Public`).
     PublicShare,
+    /// `XDG_TEMPLATES_DIR` (`~/Templates`).
     Templates,
+    /// `XDG_VIDEOS_DIR` (`~/Videos`).
     Videos,
 }
 
 impl UserDir {
+    /// Every user directory, in this order.
     pub const ALL: [UserDir; 8] = [
         UserDir::Desktop,
         UserDir::Documents,

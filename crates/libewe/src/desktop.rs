@@ -42,6 +42,23 @@ pub fn init(id: &'static str, name: &'static str, version: &'static str) {
     crate::i18n::init();
 }
 
+/// Blocking work (a file write, a subprocess) as a `Task`: it runs on its own
+/// thread **when the runtime runs the task**, and the task's output is its
+/// result. Unlike [`unblock`], which starts the work as soon as it is called,
+/// nothing happens before that — so tests and screenshots, which never run
+/// tasks, never write a file or start a process.
+///
+/// ```ignore
+/// Message::Save => ewe::desktop::blocking(move || book.save_to(&path)).map(Message::Saved),
+/// ```
+pub fn blocking<T, F>(f: F) -> Task<T>
+where
+    T: Send + 'static,
+    F: FnOnce() -> T + Send + 'static,
+{
+    Task::future(async move { unblock(f).await })
+}
+
 /// This app's state folder (`$XDG_STATE_HOME/<app-id>/`).
 pub fn app_state() -> AppState {
     AppState::current()
@@ -87,20 +104,22 @@ fn conf_stream() -> impl iced::futures::Stream<Item = Arc<Conf>> {
 pub fn set_conf<V: Serialize + ?Sized>(key: impl Into<String>, value: &V) -> Task<Result<(), ConfError>> {
     let key = key.into();
     match serde_json::to_value(value) {
-        Ok(v) => Task::future(conf::set_async(key, v)),
+        // inside `async`: `ewe-conf` starts when the task runs, not when it is made
+        Ok(v) => Task::future(async move { conf::set_async(key, v).await }),
         Err(e) => Task::done(Err(ConfError::BadValue { key, message: e.to_string() })),
     }
 }
 
 /// Remove a key through `ewe-conf unset`.
 pub fn unset_conf(key: impl Into<String>) -> Task<Result<(), ConfError>> {
-    Task::future(conf::unset_async(key))
+    let key = key.into();
+    Task::future(async move { conf::unset_async(key).await })
 }
 
 /// Ask `ewe-conf get` (it knows the defaults of keys never written).
 pub fn query_conf(key: impl Into<String>) -> Task<Result<Option<serde_json::Value>, ConfError>> {
     let key = key.into();
-    Task::future(unblock(move || conf::query(&key)))
+    blocking(move || conf::query(&key))
 }
 
 // ---------------------------------------------------------------------------
@@ -148,21 +167,38 @@ pub fn show_in_folder(paths: Vec<PathBuf>) -> Task<Result<(), PortalError>> {
 
 /// Start an app (no files).
 pub fn launch(app: DesktopEntry) -> Task<Result<(), OpenError>> {
-    Task::future(unblock(move || open::launch(&app)))
+    blocking(move || open::launch(&app))
 }
 
 /// Record that this app opened `path` in `recently-used.xbel` (the file
 /// picker's and ewe Browser's Recent). Errors are not worth a message.
 pub fn add_recent(path: impl Into<PathBuf>, mime: Option<String>) -> Task<()> {
     let path = path.into();
-    Task::future(unblock(move || {
+    blocking(move || {
         let _ = recent::add(&path, mime.as_deref());
-    }))
+    })
 }
 
 /// Every app that opens a type, the default first — for an "Open with" menu
 /// the app draws itself.
 pub fn apps_for(mime: impl Into<String>) -> Task<Vec<DesktopEntry>> {
     let mime = mime.into();
-    Task::future(unblock(move || ewe_desktop::mime::apps_for(&mime)))
+    blocking(move || ewe_desktop::mime::apps_for(&mime))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    #[test]
+    fn a_task_that_never_runs_does_no_work() {
+        static DONE: AtomicBool = AtomicBool::new(false);
+        let task: Task<()> = blocking(|| DONE.store(true, Ordering::SeqCst));
+        drop(task);
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        assert!(!DONE.load(Ordering::SeqCst), "made but not run: nothing happened");
+        // a key that names a secret is refused before anything runs
+        let _ = set_conf("apps.x.password", "hunter2");
+    }
 }

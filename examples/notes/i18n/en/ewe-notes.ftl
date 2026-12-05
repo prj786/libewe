@@ -1,0 +1,31 @@
+# ewe Notes — English, the source of every other language.
+
+notes-all = All notes
+notes-pinned = Pinned
+notes-settings = Settings
+notes-search = Search notes
+notes-new = New note
+notes-empty = No notes yet
+notes-nothing-found = Nothing found
+notes-none-open = No note open
+notes-none-open-hint = Pick one from the list or start a new one.
+notes-untitled = Untitled
+notes-write = Write something
+notes-pin = Pin
+notes-unpin = Unpin
+notes-delete = Delete
+notes-delete-title = Delete this note?
+notes-delete-body = “{ $title }” will be gone from every computer.
+notes-deleted = Deleted “{ $title }”
+notes-undo = Undo
+notes-not-saved = Couldn't save: { $reason }
+notes-settings-description = How the list looks and in what order
+notes-everywhere = Everywhere
+notes-everywhere-help = Kept in ewe.conf and synced with your account.
+notes-previews = Show previews
+notes-previews-help = The first line of each note under its title
+notes-this-computer = On this computer
+notes-this-computer-help = Kept in the app's state. It is not synced.
+notes-sort = Sort by
+notes-sort-recent = Recent
+notes-sort-title = Title

@@ -64,7 +64,9 @@ impl SubDir {
 /// One theme's `index.theme`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ThemeIndex {
+    /// The theme's folder name (`Adwaita`).
     pub name: String,
+    /// `Inherits`: the themes to look in next, in order.
     pub inherits: Vec<String>,
     dirs: Vec<SubDir>,
 }

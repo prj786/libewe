@@ -14,7 +14,11 @@ what is specific to this repo.
 | `crates/ewe-tokens/` | the v3 design tokens, typed; reads + watches `~/.config/quickshell/theme-tokens.json`; no UI toolkit |
 | `crates/ewe-desktop/` | desktop integration, no UI toolkit: `ewe.conf` (read by dotted key, watched, written only through `ewe-conf set`), app state (`$XDG_STATE_HOME/<app-id>/`), XDG, desktop entries, icon theme, default apps (`mimeapps.list`, read only), open, `recently-used.xbel`, portals, notifications, Fluent i18n, panic → journal; libewe wraps it as `ewe::{desktop,dialog,notify,i18n}` |
 | `crates/libewe/` (lib `ewe`) | the toolkit: `theme` (Theme + every iced Catalog), `font`, `icon`, `typography`, `widget/*` (components; `virtual_list` for data at scale), `focus` (Tab order, ring, scroll into view), `selection` (the selection model), `shortcuts` (the shortcut map), `app` (runtime: windows, remembered sizes, shortcuts); `API.md` is the builder vocabulary every component follows |
-| `examples/gallery/` | `ewe-gallery` (every component, a real app) and `ewe-shot` (headless PNGs); its `data` page is the 100 000-row list, the grid, the shortcut map and a second window |
+| `examples/gallery/` | `ewe-gallery` (every component, a real app) and `ewe-shot` (headless PNGs, golden hashes in `tests/golden/`); its `data` page is the 100 000-row list, the grid, the shortcut map and a second window |
+| `examples/hello/`, `examples/notes/` | the smallest app, and a small real one (rail, list, editor, dialog, toast, search, settings, i18n) |
+| `crates/cargo-ewe/` | `cargo ewe new / check / shot / lint`; the app templates are in `templates/` |
+| `crates/libewe/src/test*` | `ewe::test` (feature `test-utils`): simulator helpers, pinned schemes, goldens, the shot runner |
+| `docs/GUIDE.md` | the developer guide |
 | `assets/fonts/` | Geist/Geist Mono static instances + Lucide.ttf (generated, see `tools/`) |
 | `tools/` | `gen-defaults.sh` (built-in schemes from the real `ewe-theme`), `gen-lucide.py`, `font-instance.py` |
 
@@ -55,7 +59,11 @@ so in your report and pick the closest documented pattern.
 3. **Both schemes, always.** Every component must read in Ewe Dark and Ewe
    Light. Components never branch on the scheme or mode — they read roles.
 4. **No overshoot, no bounce.** Motion uses `t.motion.{fast,base,slow}()` and
-   `ewe_tokens::Easing` (OutCubic / InOutCubic); Reduce motion makes them zero.
+   `ewe_tokens::Easing` (OutCubic / InOutCubic). The durations are as
+   `ewe-theme` wrote them — the animation speed is already applied, never
+   divide again. Under Reduce motion `base`/`slow` equal `fast` (fades keep
+   their time) and anything that *moves* (a slide, a thumb, a zoom) takes
+   `t.motion.travel(d)`, which is zero then. Stills use `Motion::still()`.
 5. **Writing:** US English, sentence case, verbs on buttons
    (`design/system/guidelines/30-writing.md`).
 6. Every CLI prints one JSON object and exits 0 (`ewe-shot` does).
@@ -70,6 +78,13 @@ cargo clippy --workspace
 EWE_DESKTOP_PRIVATE_BUS=1 dbus-run-session -- cargo test -p ewe-desktop --test bus -- --ignored
 ICED_TEST_BACKEND=tiny-skia cargo run -q -p libewe-gallery --bin ewe-shot -- --out target/shots <page-slug>…
 ```
+
+The gallery's pixels are checked against `examples/gallery/tests/golden`
+(`ewe-shot --check examples/gallery/tests/golden`; CI does it). When a look
+changes on purpose: `ewe-shot --update`, look at the PNGs, commit the hashes.
+A template change under `crates/cargo-ewe/templates/` is proven by generating
+an app (`cargo run -p cargo-ewe -- new ewe-try --path . --dir /tmp/x`) and
+running `cargo ewe check` and `cargo ewe shot` in it (CI does both layouts).
 
 Then **look at the PNGs** (`target/shots/<page>-{dark,light}-tiny-skia.png`)
 and compare with `view/<Name>.html` and the card. Overlays (menus, popovers,

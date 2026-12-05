@@ -70,20 +70,25 @@ pub enum FilterRule {
 /// A named file filter ("Pictures": `image/*`).
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct FileFilter {
+    /// The name the picker shows ("Pictures").
     pub name: String,
+    /// What it lets through: globs and MIME types.
     pub rules: Vec<FilterRule>,
 }
 
 impl FileFilter {
+    /// A filter with this name and no rules yet.
     pub fn new(name: impl Into<String>) -> FileFilter {
         FileFilter { name: name.into(), rules: Vec::new() }
     }
 
+    /// Add a glob (`*.png`).
     pub fn glob(mut self, pattern: impl Into<String>) -> FileFilter {
         self.rules.push(FilterRule::Glob(pattern.into()));
         self
     }
 
+    /// Add a MIME type (`image/*`).
     pub fn mime(mut self, mime: impl Into<String>) -> FileFilter {
         self.rules.push(FilterRule::Mime(mime.into()));
         self
@@ -110,18 +115,23 @@ type ChoiceWire = (String, String, Vec<(String, String)>, String);
 /// `"true"`/`"false"`) or a drop-down.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
 pub struct Choice {
+    /// The id the answer comes back under ([`Picked::choices`]).
     pub id: String,
+    /// The text next to the control.
     pub label: String,
     /// `(id, label)` per option; empty = a checkbox.
     pub options: Vec<(String, String)>,
+    /// The starting value: an option id, or `"true"` / `"false"`.
     pub default: String,
 }
 
 impl Choice {
+    /// A checkbox, on or off to start.
     pub fn checkbox(id: impl Into<String>, label: impl Into<String>, on: bool) -> Choice {
         Choice { id: id.into(), label: label.into(), options: Vec::new(), default: on.to_string() }
     }
 
+    /// A drop-down of `(id, label)` options, starting at the option `default`.
     pub fn select(
         id: impl Into<String>,
         label: impl Into<String>,
@@ -151,16 +161,23 @@ fn path_bytes(p: &Path) -> Vec<u8> {
 /// What [`open_file`] asks.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct OpenRequest {
+    /// The picker's title ("Open image").
     pub title: String,
+    /// The accept button's label; `None` = the picker's own.
     pub accept_label: Option<String>,
+    /// Allow picking more than one.
     pub multiple: bool,
     /// Pick folders instead of files.
     pub directory: bool,
+    /// Block the asking window while the picker is open (default yes).
     pub modal: bool,
+    /// The file filters, in order.
     pub filters: Vec<FileFilter>,
     /// The index of the filter that starts selected.
     pub current_filter: Option<usize>,
+    /// The folder to start in.
     pub current_folder: Option<PathBuf>,
+    /// Extra controls in the picker.
     pub choices: Vec<Choice>,
     /// `wayland:<handle>` / `x11:<xid>` of the asking window; empty = none
     /// (ewe's picker is an overlay and needs none).
@@ -185,37 +202,46 @@ impl Default for OpenRequest {
 }
 
 impl OpenRequest {
+    /// A request with this title; everything else at its default.
     pub fn new(title: impl Into<String>) -> OpenRequest {
         OpenRequest { title: title.into(), ..Default::default() }
     }
+    /// Set [`OpenRequest::accept_label`].
     pub fn accept_label(mut self, label: impl Into<String>) -> Self {
         self.accept_label = Some(label.into());
         self
     }
+    /// Set [`OpenRequest::multiple`].
     pub fn multiple(mut self, on: bool) -> Self {
         self.multiple = on;
         self
     }
+    /// Set [`OpenRequest::directory`].
     pub fn directory(mut self, on: bool) -> Self {
         self.directory = on;
         self
     }
+    /// Add a file filter.
     pub fn filter(mut self, filter: FileFilter) -> Self {
         self.filters.push(filter);
         self
     }
+    /// Set [`OpenRequest::current_filter`].
     pub fn current_filter(mut self, index: usize) -> Self {
         self.current_filter = Some(index);
         self
     }
+    /// Set [`OpenRequest::current_folder`].
     pub fn folder(mut self, folder: impl Into<PathBuf>) -> Self {
         self.current_folder = Some(folder.into());
         self
     }
+    /// Add an extra control.
     pub fn choice(mut self, choice: Choice) -> Self {
         self.choices.push(choice);
         self
     }
+    /// Set [`OpenRequest::parent_window`].
     pub fn parent(mut self, handle: impl Into<String>) -> Self {
         self.parent_window = handle.into();
         self
@@ -225,17 +251,25 @@ impl OpenRequest {
 /// What [`save_file`] asks.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct SaveRequest {
+    /// The picker's title ("Save image").
     pub title: String,
+    /// The accept button's label; `None` = the picker's own.
     pub accept_label: Option<String>,
+    /// Block the asking window while the picker is open (default yes).
     pub modal: bool,
     /// The suggested file name ("Untitled.txt").
     pub current_name: Option<String>,
+    /// The folder to start in.
     pub current_folder: Option<PathBuf>,
     /// An existing file being saved again ("Save as" on an open document).
     pub current_file: Option<PathBuf>,
+    /// The file filters, in order.
     pub filters: Vec<FileFilter>,
+    /// The index of the filter that starts selected.
     pub current_filter: Option<usize>,
+    /// Extra controls in the picker.
     pub choices: Vec<Choice>,
+    /// `wayland:<handle>` / `x11:<xid>` of the asking window; empty = none.
     pub parent_window: String,
 }
 
@@ -257,37 +291,46 @@ impl Default for SaveRequest {
 }
 
 impl SaveRequest {
+    /// A request with this title; everything else at its default.
     pub fn new(title: impl Into<String>) -> SaveRequest {
         SaveRequest { title: title.into(), ..Default::default() }
     }
+    /// Set [`SaveRequest::accept_label`].
     pub fn accept_label(mut self, label: impl Into<String>) -> Self {
         self.accept_label = Some(label.into());
         self
     }
+    /// Set [`SaveRequest::current_name`].
     pub fn name(mut self, name: impl Into<String>) -> Self {
         self.current_name = Some(name.into());
         self
     }
+    /// Set [`SaveRequest::current_folder`].
     pub fn folder(mut self, folder: impl Into<PathBuf>) -> Self {
         self.current_folder = Some(folder.into());
         self
     }
+    /// Set [`SaveRequest::current_file`].
     pub fn file(mut self, file: impl Into<PathBuf>) -> Self {
         self.current_file = Some(file.into());
         self
     }
+    /// Add a file filter.
     pub fn filter(mut self, filter: FileFilter) -> Self {
         self.filters.push(filter);
         self
     }
+    /// Set [`SaveRequest::current_filter`].
     pub fn current_filter(mut self, index: usize) -> Self {
         self.current_filter = Some(index);
         self
     }
+    /// Add an extra control.
     pub fn choice(mut self, choice: Choice) -> Self {
         self.choices.push(choice);
         self
     }
+    /// Set [`SaveRequest::parent_window`].
     pub fn parent(mut self, handle: impl Into<String>) -> Self {
         self.parent_window = handle.into();
         self
@@ -477,6 +520,7 @@ pub struct OpenUriOptions {
     pub writable: bool,
     /// An xdg-activation token, so the opened app may take focus.
     pub activation_token: Option<String>,
+    /// `wayland:<handle>` / `x11:<xid>` of the asking window; empty = none.
     pub parent_window: String,
 }
 

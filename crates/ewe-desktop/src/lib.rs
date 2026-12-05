@@ -44,6 +44,8 @@
 //! `watch` (notify), `dbus` (zbus: portals, notifications), `i18n` (Fluent) —
 //! all on by default; a CLI that only reads `ewe.conf` can turn them off.
 
+#![warn(missing_docs)]
+
 pub mod conf;
 pub mod crash;
 pub mod entry;
@@ -81,6 +83,7 @@ pub struct Identity {
     pub id: &'static str,
     /// The product name (`"ewe Files"`).
     pub name: &'static str,
+    /// The app's version (`"0.1.0-beta"`).
     pub version: &'static str,
 }
 

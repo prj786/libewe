@@ -1,0 +1,53 @@
+//! The view states `cargo ewe shot` draws, in Ewe Dark and Ewe Light, into
+//! `target/shots/`, and checks against the hashes in `tests/golden/`.
+//!
+//! ```text
+//! cargo ewe shot                 # PNGs only: look at them
+//! cargo ewe shot --update        # write tests/golden (look at the PNGs first)
+//! cargo ewe shot --check         # what CI runs: did any pixel change?
+//! ```
+//!
+//! States are built with demo data, never `App::init` (which reads the
+//! person's files). Steps (`.click("Say hello")`, `.key("Tab")`) run before
+//! the shot. Leave toasts out of goldens: their timer line moves.
+
+use ewe::iced::Size;
+use ewe::test::shot::{Shots, State};
+use {{crate}}::prefs::{Prefs, ViewState};
+use {{crate}}::{{{Type}}{{#shell}}, Page{{/shell}}};
+
+{{#shell}}
+fn demo(page: Page) -> {{Type}} {
+    {{crate}}::i18n();
+    {{Type}}::new(Prefs { name: "Ana".into() }, ViewState { page, compact: false })
+}
+
+fn main() {
+    Shots::<{{Type}}>::new()
+        .golden_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/golden"))
+        .state("home", || demo(Page::Home))
+        .state("settings", || demo(Page::Settings))
+        // below 720px the rail folds to icons
+        .push(State::new("narrow", || demo(Page::Home)).size(Size::new(600.0, 640.0)))
+        // a step before the shot: Tab focuses the rail's first page (the focus ring)
+        .push(State::new("focus", || demo(Page::Home)).key("Tab"))
+        .run()
+}
+{{/shell}}
+{{#single}}
+fn demo() -> {{Type}} {
+    {{crate}}::i18n();
+    {{Type}}::new(Prefs { name: "Ana".into() }, ViewState::default())
+}
+
+fn main() {
+    Shots::<{{Type}}>::new()
+        .golden_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/golden"))
+        .state("home", demo)
+        .state("settings", || demo().with_settings_open())
+        .push(State::new("narrow", demo).size(Size::new(600.0, 640.0)))
+        // a step before the shot: Tab focuses the settings button (the focus ring)
+        .push(State::new("focus", demo).key("Tab"))
+        .run()
+}
+{{/single}}

@@ -1,0 +1,31 @@
+[package]
+name = "{{app_id}}"
+description = "{{name}}, an ewe app"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+rust-version = "1.88"
+publish = false
+
+# The app is a library (so tests and examples can build its views) and one binary.
+[lib]
+name = "{{crate}}"
+path = "src/lib.rs"
+
+[[bin]]
+name = "{{app_id}}"
+path = "src/main.rs"
+
+[dependencies]
+# libewe: the ewe toolkit (iced + ewe's design system + desktop integration)
+libewe = {{libewe}}
+serde = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+# ewe::test: the simulator, pinned schemes, screenshots and goldens (tests and examples only)
+libewe = {{libewe_test}}
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true

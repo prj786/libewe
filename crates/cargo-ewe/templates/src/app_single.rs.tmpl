@@ -1,0 +1,206 @@
+//! The app: its state, what can happen ([`Message`]), how the state changes
+//! (`update`) and what it looks like (`view`). One window: a header bar over
+//! the content, settings in a sheet.
+//!
+//! - Every word on screen goes through `tr!`; the catalogues are in `i18n/`.
+//! - Every size and colour comes from the theme: the components size
+//!   themselves, and anything else reads `ewe::theme::tokens()`. Never a raw
+//!   number or colour (`cargo ewe check` looks).
+//! - Nothing in `update` touches the disk: saving runs in a `Task`, so tests
+//!   and screenshots (which never run tasks) cannot write anything.
+
+use std::sync::Arc;
+
+use ewe::app::{App, Core};
+use ewe::desktop::{Conf, ConfError};
+use ewe::prelude::*;
+use ewe::tr;
+use ewe::widget::list::Density;
+use ewe::widget::{
+    Sheet, ToastEvent, Toasts, button, card, header_bar, icon_button, list, list_row, page, row, section_header, sheet,
+    switch, text_field, toast, toaster, window, with_sheet,
+};
+
+use crate::prefs::{self, Prefs, ViewState};
+
+/// The id of the name field: tests click it to focus it.
+pub const NAME_FIELD: &str = "name";
+
+/// What the window lists: a message id and a Lucide icon each.
+const NEXT_STEPS: [(&str, &str); 3] =
+    [("{{slug}}-next-view", "layout-dashboard"), ("{{slug}}-next-words", "languages"), ("{{slug}}-next-check", "check")];
+
+/// Everything that can happen in the app.
+#[derive(Debug, Clone)]
+pub enum Message {
+    /// The settings button in the header bar.
+    OpenSettings,
+    /// The settings sheet closed (its close button, Esc, a click outside).
+    CloseSettings,
+    /// The hello button.
+    SayHello,
+    /// Settings → Compact list (app state, this computer).
+    Compact(bool),
+    /// Settings → Your name, as it is typed.
+    NameTyped(String),
+    /// Settings → Save: write the name to `ewe.conf`.
+    SaveName,
+    /// What `ewe-conf` answered.
+    NameSaved(Result<(), ConfError>),
+    /// `ewe.conf` changed: ewe Settings, another computer, a text editor.
+    ConfChanged(Arc<Conf>),
+    /// A toast timed out or was closed.
+    Toast(ToastEvent),
+}
+
+/// {{name}}.
+pub struct {{Type}} {
+    prefs: Prefs,
+    view: ViewState,
+    /// The settings sheet is open.
+    settings_open: bool,
+    /// The name field as typed (saved only on Save).
+    name: String,
+    toasts: Toasts<Message>,
+}
+
+impl {{Type}} {
+    /// The app with these saved values: what `init` builds after reading
+    /// them, and what tests and screenshots build directly.
+    pub fn new(prefs: Prefs, view: ViewState) -> Self {
+        let name = prefs.name.clone();
+        {{Type}} { prefs, view, settings_open: false, name, toasts: Toasts::new() }
+    }
+
+    /// The same, with the settings sheet open (screenshots, tests).
+    pub fn with_settings_open(mut self) -> Self {
+        self.settings_open = true;
+        self
+    }
+
+    fn greeting(&self) -> String {
+        match self.prefs.name.trim() {
+            "" => tr!("{{slug}}-hello"),
+            name => tr!("{{slug}}-hello-name", name = name),
+        }
+    }
+
+    /// Remember the view on this computer, off the UI thread, when the task runs.
+    fn save_view(&self) -> Task<Message> {
+        let view = self.view.clone();
+        ewe::desktop::blocking(move || view.save()).discard()
+    }
+
+    fn content(&self) -> Element<'_, Message> {
+        let density = if self.view.compact { Density::Dense } else { Density::Default };
+        let steps = NEXT_STEPS.iter().map(|(id, icon)| list_row(tr!(id)).icon(icon).density(density).into());
+        page()
+            .title(self.greeting())
+            .description(tr!("{{slug}}-home-description"))
+            .push(
+                card()
+                    .accent_icon("sparkles")
+                    .title(tr!("{{slug}}-welcome"))
+                    .description(tr!("{{slug}}-welcome-text"))
+                    .action(button(tr!("{{slug}}-say-hello")).primary().on_press(Message::SayHello)),
+            )
+            .push(section_header(tr!("{{slug}}-next")).overline())
+            .push(list(steps))
+            .into()
+    }
+
+    fn settings(&self) -> Sheet<'_, Message> {
+        let changed = self.name.trim() != self.prefs.name.trim();
+        sheet(tr!("{{slug}}-settings"))
+            .on_close(Message::CloseSettings)
+            .push(section_header(tr!("{{slug}}-this-computer")).description(tr!("{{slug}}-this-computer-help")))
+            .push(list([list_row(tr!("{{slug}}-compact"))
+                .description(tr!("{{slug}}-compact-help"))
+                .trailing(switch(self.view.compact).on_toggle(Message::Compact))
+                .into()]))
+            .push(section_header(tr!("{{slug}}-everywhere")).description(tr!("{{slug}}-everywhere-help")))
+            .push(
+                text_field(tr!("{{slug}}-name-placeholder"), &self.name)
+                    .id(NAME_FIELD)
+                    .label(tr!("{{slug}}-name"))
+                    .helper(tr!("{{slug}}-name-help"))
+                    .on_input(Message::NameTyped)
+                    .on_submit(Message::SaveName),
+            )
+            .footer(row![button(tr!("{{slug}}-save")).primary().on_press_maybe(changed.then_some(Message::SaveName))])
+    }
+}
+
+impl App for {{Type}} {
+    type Message = Message;
+    const ID: &'static str = "{{app_id}}";
+    const NAME: &'static str = "{{name}}";
+    const VERSION: &'static str = env!("CARGO_PKG_VERSION");
+
+    fn init(_core: &Core) -> (Self, Task<Message>) {
+        (Self::new(Prefs::load(), ViewState::load()), Task::none())
+    }
+
+    fn update(&mut self, _core: &Core, message: Message) -> Task<Message> {
+        match message {
+            Message::OpenSettings => {
+                self.settings_open = true;
+                Task::none()
+            }
+            Message::CloseSettings => {
+                self.settings_open = false;
+                Task::none()
+            }
+            Message::SayHello => {
+                self.toasts.push(toast(self.greeting()).icon("hand"));
+                Task::none()
+            }
+            Message::Compact(on) => {
+                self.view.compact = on;
+                self.save_view()
+            }
+            Message::NameTyped(name) => {
+                self.name = name;
+                Task::none()
+            }
+            Message::SaveName => prefs::save_name(self.name.trim()).map(Message::NameSaved),
+            Message::NameSaved(Ok(())) => {
+                self.prefs.name = self.name.trim().to_string();
+                self.toasts.push(toast(tr!("{{slug}}-saved")).success());
+                Task::none()
+            }
+            Message::NameSaved(Err(e)) => {
+                self.toasts.push(toast(tr!("{{slug}}-not-saved", reason = e.to_string())).danger());
+                Task::none()
+            }
+            Message::ConfChanged(conf) => {
+                let fresh = Prefs::from_conf(&conf);
+                // follow the file, unless the person is typing a new name
+                if self.name.trim() == self.prefs.name.trim() {
+                    self.name = fresh.name.clone();
+                }
+                self.prefs = fresh;
+                Task::none()
+            }
+            // a toast's action hands its message back: send it on
+            Message::Toast(event) => match self.toasts.update(event) {
+                Some(m) => Task::done(m),
+                None => Task::none(),
+            },
+        }
+    }
+
+    fn view<'a>(&'a self, _core: &'a Core) -> Element<'a, Message> {
+        let header = header_bar(Self::NAME)
+            .action(icon_button("settings", tr!("{{slug}}-settings")).on_press(Message::OpenSettings));
+        let base = toaster(window(header, self.content()), &self.toasts, Message::Toast);
+        with_sheet(base, self.settings_open.then(|| self.settings()))
+    }
+
+    fn subscription(&self) -> Subscription<Message> {
+        Subscription::batch([
+            ewe::desktop::conf_changes().map(Message::ConfChanged),
+            self.toasts.subscription().map(Message::Toast),
+        ])
+    }
+}

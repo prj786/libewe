@@ -503,7 +503,7 @@ impl LayerState {
     fn step(&mut self, now: Instant, distance: f32, motion: &ewe_tokens::Motion) -> bool {
         if std::mem::take(&mut self.animate) {
             // timed when it starts: Reduce motion may have changed since
-            let mut tween = Tween::new(1.0).timing(motion.base(), motion.ease_base);
+            let mut tween = Tween::new(1.0).timing(motion.travel(motion.base()), motion.ease_base);
             tween.go(0.0, now);
             self.slide = Some(tween);
         }

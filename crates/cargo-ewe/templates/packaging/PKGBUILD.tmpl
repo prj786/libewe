@@ -1,0 +1,57 @@
+# Maintainer: Your Name <you@example.org>
+#
+# {{name}} ({{app_id}}): an ewe app built on libewe. Arch only, like ewe:
+# built from the git tag with cargo (Cargo.lock is committed), installed with
+# its desktop entry, icon and the licences of the faces libewe embeds.
+
+pkgname={{app_id}}
+# The git tag may carry -beta; an Arch pkgver may not contain a hyphen
+# (v0.1.0-beta → 0.1.0beta, which sorts below 0.1.0). The archive follows the
+# tag, so the source URL and the directory below use _tag, never pkgver.
+_tag=v0.1.0
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="{{name}}, an ewe app"
+arch=('x86_64' 'aarch64')
+url="https://github.com/YOU/{{app_id}}"
+license=('GPL-3.0-or-later')
+depends=('gcc-libs' 'glibc' 'fontconfig' 'libxkbcommon' 'wayland' 'vulkan-icd-loader')
+optdepends=(
+  'ewe: the desktop around it (theme-tokens.json, ewe-conf, the portals)'
+  'noto-fonts: Georgian and the other scripts Geist has no letters for'
+)
+makedepends=('rust' 'cargo' 'git')
+# Arch's makepkg LTO breaks linking some crates; Rust-level LTO stays on in Cargo.toml.
+options=(!lto !debug)
+source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/$_tag.tar.gz")
+sha256sums=('SKIP')
+
+prepare() {
+  cd "$srcdir/$pkgname-${_tag#v}"
+  export RUSTUP_TOOLCHAIN=stable
+  cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
+}
+
+build() {
+  cd "$srcdir/$pkgname-${_tag#v}"
+  export RUSTUP_TOOLCHAIN=stable
+  export CARGO_TARGET_DIR=target
+  cargo build --frozen --release --bin {{app_id}}
+}
+
+check() {
+  cd "$srcdir/$pkgname-${_tag#v}"
+  export RUSTUP_TOOLCHAIN=stable
+  ICED_TEST_BACKEND=tiny-skia cargo test --frozen
+}
+
+package() {
+  cd "$srcdir/$pkgname-${_tag#v}"
+  install -Dm755 "target/release/{{app_id}}" "$pkgdir/usr/bin/{{app_id}}"
+  install -Dm644 "data/{{app_id}}.desktop" "$pkgdir/usr/share/applications/{{app_id}}.desktop"
+  install -Dm644 "data/icons/{{app_id}}.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/{{app_id}}.svg"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  # Geist (SIL OFL) and Lucide (ISC) are compiled into the binary by libewe
+  install -Dm644 data/licenses/GEIST-LICENSE "$pkgdir/usr/share/licenses/$pkgname/GEIST-LICENSE"
+  install -Dm644 data/licenses/LUCIDE-LICENSE "$pkgdir/usr/share/licenses/$pkgname/LUCIDE-LICENSE"
+}

@@ -1,0 +1,140 @@
+//! {{name}} under `ewe::test`: what clicks and keys send, and what the view
+//! shows after an update. The simulator never runs a `Task`, so nothing here
+//! writes `ewe.conf` or app state.
+//!
+//! Pin the scheme first (`test::dark()`), then build the app and its view:
+//! sizes, colours and the language are read while the view is built.
+
+use ewe::app::App;
+use ewe::test::{self, Named};
+use {{crate}}::app::NAME_FIELD;
+use {{crate}}::prefs::{Prefs, ViewState};
+use {{crate}}::{{{Type}}, Message{{#shell}}, Page{{/shell}}};
+
+{{#shell}}
+fn app(page: Page) -> {{Type}} {
+    {{crate}}::i18n();
+    {{Type}}::new(Prefs { name: "Ana".into() }, ViewState { page, compact: false })
+}
+
+#[test]
+fn the_rail_switches_pages() {
+    let pin = test::dark();
+    let (app, core) = (app(Page::Home), test::core::<{{Type}}>());
+    let mut ui = pin.app(&app, &core);
+    ui.click_text("Settings");
+    assert!(matches!(ui.messages()[..], [Message::Go(Page::Settings)]));
+}
+
+#[test]
+fn tab_and_enter_work_like_a_click() {
+    let pin = test::dark();
+    let (app, core) = (app(Page::Settings), test::core::<{{Type}}>());
+    let mut ui = pin.app(&app, &core);
+    ui.tab(); // the first stop: the rail's first page
+    ui.press(Named::Enter);
+    assert!(matches!(ui.messages()[..], [Message::Go(Page::Home)]));
+}
+
+#[test]
+fn the_hello_button_says_hello() {
+    let pin = test::dark();
+    let (app, core) = (app(Page::Home), test::core::<{{Type}}>());
+    let mut ui = pin.app(&app, &core);
+    assert!(ui.has_text("Hello, Ana"));
+    ui.click_text("Say hello");
+    assert!(matches!(ui.messages()[..], [Message::SayHello]));
+}
+
+#[test]
+fn enter_in_the_name_field_saves_it() {
+    let pin = test::dark();
+    let (app, core) = (app(Page::Settings), test::core::<{{Type}}>());
+    let mut ui = pin.app(&app, &core);
+    ui.click_id(NAME_FIELD);
+    ui.type_text("!");
+    ui.press(Named::Enter);
+    let messages = ui.messages();
+    assert!(matches!(messages.first(), Some(Message::NameTyped(name)) if name.contains('!')), "{messages:?}");
+    assert!(matches!(messages.last(), Some(Message::SaveName)), "{messages:?}");
+}
+
+#[test]
+fn a_saved_name_shows_on_the_home_page() {
+    let pin = test::dark();
+    let (mut app, core) = (app(Page::Home), test::core::<{{Type}}>());
+    // the task (ewe-conf) is not run; its answer is sent by hand
+    let _ = app.update(&core, Message::NameTyped("Nino".into()));
+    let _ = app.update(&core, Message::NameSaved(Ok(())));
+    let mut ui = pin.app(&app, &core);
+    assert!(ui.has_text("Hello, Nino"));
+}
+
+#[test]
+fn georgian_reads_georgian() {
+    let pin = test::dark();
+    test::language("ka");
+    let (app, core) = (app(Page::Home), test::core::<{{Type}}>());
+    let mut ui = pin.app(&app, &core);
+    assert!(ui.has_text("მთავარი"), "the rail's first page");
+}
+{{/shell}}
+{{#single}}
+fn app() -> {{Type}} {
+    {{crate}}::i18n();
+    {{Type}}::new(Prefs { name: "Ana".into() }, ViewState::default())
+}
+
+#[test]
+fn the_settings_button_opens_settings() {
+    let pin = test::dark();
+    let (app, core) = (app(), test::core::<{{Type}}>());
+    let mut ui = pin.app(&app, &core);
+    ui.tab(); // the first stop: the header bar's settings button
+    ui.press(Named::Enter);
+    assert!(matches!(ui.messages()[..], [Message::OpenSettings]));
+}
+
+#[test]
+fn the_hello_button_says_hello() {
+    let pin = test::dark();
+    let (app, core) = (app(), test::core::<{{Type}}>());
+    let mut ui = pin.app(&app, &core);
+    assert!(ui.has_text("Hello, Ana"));
+    ui.click_text("Say hello");
+    assert!(matches!(ui.messages()[..], [Message::SayHello]));
+}
+
+#[test]
+fn enter_in_the_name_field_saves_it() {
+    let pin = test::dark();
+    let (app, core) = (app().with_settings_open(), test::core::<{{Type}}>());
+    let mut ui = pin.app(&app, &core);
+    ui.click_id(NAME_FIELD);
+    ui.type_text("!");
+    ui.press(Named::Enter);
+    let messages = ui.messages();
+    assert!(matches!(messages.first(), Some(Message::NameTyped(name)) if name.contains('!')), "{messages:?}");
+    assert!(matches!(messages.last(), Some(Message::SaveName)), "{messages:?}");
+}
+
+#[test]
+fn a_saved_name_shows_in_the_window() {
+    let pin = test::dark();
+    let (mut app, core) = (app(), test::core::<{{Type}}>());
+    // the task (ewe-conf) is not run; its answer is sent by hand
+    let _ = app.update(&core, Message::NameTyped("Nino".into()));
+    let _ = app.update(&core, Message::NameSaved(Ok(())));
+    let mut ui = pin.app(&app, &core);
+    assert!(ui.has_text("Hello, Nino"));
+}
+
+#[test]
+fn georgian_reads_georgian() {
+    let pin = test::dark();
+    test::language("ka");
+    let (app, core) = (app(), test::core::<{{Type}}>());
+    let mut ui = pin.app(&app, &core);
+    assert!(ui.has_text("მისალმება"), "the hello button");
+}
+{{/single}}

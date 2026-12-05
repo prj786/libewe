@@ -37,6 +37,8 @@
 //! with `outline-offset: border-width-1` ([`Ring::Outside`], buttons, switches)
 //! or `-border-width-1` ([`Ring::Inside`], nav items, list rows, menu items).
 
+#![warn(missing_docs)]
+
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::renderer::{self, Quad};
 use iced::advanced::widget::operation::{self, Focusable as FocusableState, Operation};
@@ -158,10 +160,12 @@ impl<'a, Message: Clone + 'a> Focusable<'a, Message> {
         self.on_activate = Some(message);
         self
     }
+    /// Like [`Focusable::on_activate`]; `None` = Enter and Space do nothing.
     pub fn on_activate_maybe(mut self, message: Option<Message>) -> Self {
         self.on_activate = message;
         self
     }
+    /// Where the ring sits. Defaults to [`Ring::Outside`].
     pub fn ring(mut self, ring: Ring) -> Self {
         self.ring = ring;
         self
@@ -794,6 +798,7 @@ pub fn group<'a, Message>(content: impl Into<Element<'a, Message>>) -> Group<'a,
 }
 
 impl<'a, Message: 'a> Group<'a, Message> {
+    /// Which arrow keys move focus. Defaults to [`Axis::Vertical`].
     pub fn axis(mut self, axis: Axis) -> Self {
         self.axis = axis;
         self

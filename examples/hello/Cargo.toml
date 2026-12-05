@@ -1,0 +1,14 @@
+[package]
+name = "example-hello"
+description = "ewe Hello: the smallest libewe app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[[bin]]
+name = "ewe-hello"
+path = "src/main.rs"
+
+[dependencies]
+libewe = { workspace = true }
