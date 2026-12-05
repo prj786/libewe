@@ -22,7 +22,8 @@
 //!
 //! - [`IconSize`] — the `icon-*` tokens (12 … 64px), for things drawn at an
 //!   icon's size: Icon, Spinner (sm … 2xl), Progress ring (xl 24, 2xl 32,
-//!   3xl 48 — the default — and 4xl, which the ring card draws at 96px).
+//!   3xl 48 — the default — and 4xl, which the ring card draws at 96px), App
+//!   icon (2xl 32 — the default —, 3xl 48, 4xl 64).
 //!
 //! Two scales stay their own, because their steps are neither: Avatar
 //! ([`crate::widget::AvatarSize`], six steps from 24 to 96px) and Dialog

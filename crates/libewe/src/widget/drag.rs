@@ -28,8 +28,8 @@
 //! area, in lists, grids or the sidebar.
 //!
 //! **Reorderable list.** Rows move by dragging them anywhere (not only a
-//! handle): the row lifts and follows the pointer, a 2px `accent` line shows
-//! where it lands, and [`Reorderable::on_reorder`] sends `(from, to)` — the
+//! handle): the row lifts and follows the pointer, the rows it passes make
+//! room where it will land, and [`Reorderable::on_reorder`] sends `(from, to)` — the
 //! index it ends at, as [`move_item`] applies it. From the keyboard, Alt+Up
 //! and Alt+Down move the row that holds the focus, and focus moves with it.
 //!
@@ -134,6 +134,7 @@ impl<'a, K: DragKey, Message> DragSource<'a, K, Message> {
 struct TargetState<K> {
     key: K,
     accept: bool,
+    radius: f32,
     hovered: bool,
 }
 
@@ -142,6 +143,7 @@ pub struct DropTarget<'a, K, Message> {
     content: Element<'a, Message>,
     key: K,
     accept: bool,
+    radius: Option<f32>,
 }
 
 /// Make `content` a drop target named `key` (inside a [`drag_area`]).
@@ -149,7 +151,7 @@ pub fn drop_target<'a, K: DragKey, Message>(
     content: impl Into<Element<'a, Message>>,
     key: K,
 ) -> DropTarget<'a, K, Message> {
-    DropTarget { content: content.into(), key, accept: true }
+    DropTarget { content: content.into(), key, accept: true, radius: None }
 }
 
 impl<'a, K: DragKey, Message> DropTarget<'a, K, Message> {
@@ -159,12 +161,18 @@ impl<'a, K: DragKey, Message> DropTarget<'a, K, Message> {
         self.accept = accept;
         self
     }
+    /// The corner radius of what it wraps, so the drop look follows it (a
+    /// card: `rounded`). Defaults to `primary`.
+    pub fn radius(mut self, radius: f32) -> Self {
+        self.radius = Some(radius);
+        self
+    }
 }
 
 /// A widget that wraps one element and keeps `S` in its tree, reported to
 /// operations as custom state.
 macro_rules! passthrough {
-    ($ty:ident, $state:ident, $init:expr, $refresh:expr, $before_draw:expr) => {
+    ($ty:ident, $state:ident, $init:expr, $refresh:expr, $paint:expr) => {
         impl<'a, K: DragKey, Message> Widget<Message, Theme, Renderer> for $ty<'a, K, Message> {
             fn tag(&self) -> tree::Tag {
                 tree::Tag::of::<$state<K>>()
@@ -240,7 +248,8 @@ macro_rules! passthrough {
                 cursor: mouse::Cursor,
                 viewport: &Rectangle,
             ) {
-                ($before_draw)(tree.state.downcast_ref::<$state<K>>(), renderer, theme, layout.bounds());
+                let state = tree.state.downcast_ref::<$state<K>>();
+                ($paint)(state, renderer, theme, layout.bounds(), false);
                 self.content.as_widget().draw(
                     &tree.children[0],
                     renderer,
@@ -250,6 +259,7 @@ macro_rules! passthrough {
                     cursor,
                     viewport,
                 );
+                ($paint)(state, renderer, theme, layout.bounds(), true);
             }
             fn mouse_interaction(
                 &self,
@@ -302,23 +312,43 @@ passthrough!(
         st.preview = s.preview.clone();
         st.enabled = s.enabled;
     },
-    |_st: &SourceState<K>, _r: &mut Renderer, _t: &Theme, _b: Rectangle| {}
+    |_st: &SourceState<K>, _r: &mut Renderer, _t: &Theme, _b: Rectangle, _after: bool| {}
 );
 
 passthrough!(
     DropTarget,
     TargetState,
-    |s: &DropTarget<'_, K, Message>| TargetState { key: s.key.clone(), accept: s.accept, hovered: false },
+    |s: &DropTarget<'_, K, Message>| TargetState {
+        key: s.key.clone(),
+        accept: s.accept,
+        radius: s.radius.unwrap_or_else(|| theme::tokens().shape.primary),
+        hovered: false,
+    },
     |s: &DropTarget<'_, K, Message>, st: &mut TargetState<K>| {
         st.key = s.key.clone();
         st.accept = s.accept;
+        st.radius = s.radius.unwrap_or_else(|| theme::tokens().shape.primary);
     },
-    |st: &TargetState<K>, r: &mut Renderer, t: &Theme, b: Rectangle| {
+    |st: &TargetState<K>, r: &mut Renderer, t: &Theme, b: Rectangle, after: bool| {
         if st.hovered && st.accept {
-            draw_surface(r, t, &Container::DropTarget, b);
+            // the wash under the content, the outline over it (content with
+            // its own surface, a card, would hide an outline drawn first)
+            drop_look(r, t, b, st.radius, after);
         }
     }
 );
+
+/// The drop look: `accent-subtle` under the content, the `accent` outline over it.
+fn drop_look(renderer: &mut Renderer, theme: &Theme, bounds: Rectangle, radius: f32, outline_only: bool) {
+    use iced::advanced::Renderer as _;
+    let paint = <Theme as iced::widget::container::Catalog>::style(theme, &Container::DropTarget);
+    let border = iced::Border { radius: radius.into(), ..paint.border };
+    let fill = if outline_only { None } else { paint.background };
+    renderer.fill_quad(
+        renderer::Quad { bounds, border, shadow: Default::default(), snap: true },
+        fill.unwrap_or(iced::Background::Color(iced::Color::TRANSPARENT)),
+    );
+}
 
 /// Fill `bounds` with a container class's background and border.
 fn draw_surface(renderer: &mut Renderer, theme: &Theme, class: &Container<'_>, bounds: Rectangle) {
@@ -465,11 +495,14 @@ struct AreaState<K> {
     press: Option<(Point, K, Preview)>,
     drag: Option<Active<K>>,
     modifiers: Modifiers,
+    /// The preview chip's widget state: it must outlive one `overlay` call,
+    /// or its text is laid out in one and drawn empty from another.
+    chip: Option<Tree>,
 }
 
 impl<K> Default for AreaState<K> {
     fn default() -> Self {
-        AreaState { press: None, drag: None, modifiers: Modifiers::default() }
+        AreaState { press: None, drag: None, modifiers: Modifiers::default(), chip: None }
     }
 }
 
@@ -607,16 +640,21 @@ impl<'a, K: DragKey, Message: 'a> Widget<Message, Theme, Renderer> for DragArea<
                 _ => {}
             }
         }
+        let dragging = tree.state.downcast_ref::<AreaState<K>>().drag.is_some();
         self.content.as_widget_mut().update(
             &mut tree.children[0],
             event,
             layout.children().next().expect("content"),
-            cursor,
+            // while dragging nothing under the pointer is hovered
+            if dragging { mouse::Cursor::Unavailable } else { cursor },
             renderer,
             clipboard,
             shell,
             viewport,
         );
+        if dragging {
+            return;
+        }
         match event {
             // a press is noted even when a button under it took it
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
@@ -660,13 +698,16 @@ impl<'a, K: DragKey, Message: 'a> Widget<Message, Theme, Renderer> for DragArea<
         cursor: mouse::Cursor,
         viewport: &Rectangle,
     ) {
+        // while dragging nothing under the pointer is hovered: the target's
+        // drop look is the only answer
+        let dragging = tree.state.downcast_ref::<AreaState<K>>().drag.is_some();
         self.content.as_widget().draw(
             &tree.children[0],
             renderer,
             theme,
             style,
             layout.children().next().expect("content"),
-            cursor,
+            if dragging { mouse::Cursor::Unavailable } else { cursor },
             viewport,
         );
     }
@@ -705,11 +746,25 @@ impl<'a, K: DragKey, Message: 'a> Widget<Message, Theme, Renderer> for DragArea<
         translation: Vector,
     ) -> Option<overlay::Element<'b, Message, Theme, Renderer>> {
         let Tree { state, children, .. } = tree;
-        let preview = state
-            .downcast_ref::<AreaState<K>>()
-            .drag
-            .as_ref()
-            .map(|d| overlay::Element::new(Box::new(PreviewChip::new(&d.preview, d.at + translation))));
+        let state = state.downcast_mut::<AreaState<K>>();
+        let preview = match &state.drag {
+            Some(d) => {
+                let element = chip(&d.preview);
+                let at = d.at + translation;
+                let tree = match &mut state.chip {
+                    Some(t) => {
+                        t.diff(&element);
+                        t
+                    }
+                    slot => slot.insert(Tree::new(&element)),
+                };
+                Some(overlay::Element::new(Box::new(PreviewChip { element, tree, at })))
+            }
+            None => {
+                state.chip = None;
+                None
+            }
+        };
         let inner = self.content.as_widget_mut().overlay(
             &mut children[0],
             layout.children().next().expect("content"),
@@ -731,35 +786,30 @@ impl<'a, K: DragKey, Message: 'a> From<DragArea<'a, K, Message>> for Element<'a,
 }
 
 /// The chip that follows the pointer.
-struct PreviewChip<'a, Message> {
+struct PreviewChip<'a, 'b, Message> {
     element: Element<'a, Message>,
-    tree: Tree,
+    tree: &'b mut Tree,
     at: Point,
 }
 
-impl<'a, Message: 'a> PreviewChip<'a, Message> {
-    fn new(p: &Preview, at: Point) -> Self {
-        let t = theme::tokens();
-        let s = &t.size;
-        let mut line = row![].spacing(s.space_s).align_y(Alignment::Center);
-        if let Some(i) = &p.icon {
-            line = line.push(icon(i).class(TextClass::Secondary));
-        }
-        line = line.push(container(ellipsis(p.label.clone()).style(Type::Body)).max_width(s.panel_sm / 2.0));
-        if p.count > 1 {
-            line = line.push(badge_count(p.count));
-        }
-        let element: Element<'a, Message> =
-            container(line).padding(Padding::from([s.space_xs, s.space_s])).class(Container::Lifted).into();
-        let tree = Tree::new(&element);
-        PreviewChip { element, tree, at }
+/// The chip's content: the source's icon and label, a count from 2.
+fn chip<'a, Message: 'a>(p: &Preview) -> Element<'a, Message> {
+    let t = theme::tokens();
+    let s = &t.size;
+    let mut line = row![].spacing(s.space_s).align_y(Alignment::Center);
+    if let Some(i) = &p.icon {
+        line = line.push(icon(i).class(TextClass::Secondary));
     }
+    line = line.push(container(ellipsis(p.label.clone()).style(Type::Body)).max_width(s.panel_sm / 2.0));
+    if p.count > 1 {
+        line = line.push(badge_count(p.count));
+    }
+    container(line).padding(Padding::from([s.space_xs, s.space_s])).class(Container::Lifted).into()
 }
 
-impl<'a, Message> Overlay<Message, Theme, Renderer> for PreviewChip<'a, Message> {
+impl<'a, 'b, Message> Overlay<Message, Theme, Renderer> for PreviewChip<'a, 'b, Message> {
     fn layout(&mut self, renderer: &Renderer, bounds: Size) -> layout::Node {
-        let node =
-            self.element.as_widget_mut().layout(&mut self.tree, renderer, &layout::Limits::new(Size::ZERO, bounds));
+        let node = self.element.as_widget_mut().layout(self.tree, renderer, &layout::Limits::new(Size::ZERO, bounds));
         let size = node.size();
         // below and to the right of the pointer, so the target stays visible
         let off = theme::tokens().size.space_s;
@@ -776,7 +826,7 @@ impl<'a, Message> Overlay<Message, Theme, Renderer> for PreviewChip<'a, Message>
         layout: Layout<'_>,
         cursor: mouse::Cursor,
     ) {
-        self.element.as_widget().draw(&self.tree, renderer, theme, style, layout, cursor, &layout.bounds());
+        self.element.as_widget().draw(self.tree, renderer, theme, style, layout, cursor, &layout.bounds());
     }
 }
 
@@ -833,6 +883,16 @@ pub fn landing(from: usize, slot: usize) -> Option<usize> {
         Some(slot - 1)
     } else {
         Some(slot)
+    }
+}
+
+/// How far row `i` moves (by `step`, a row and a gap) while row `from` is
+/// lifted over insertion `slot`: the rows it passes make room.
+fn shift(i: usize, from: usize, slot: usize, step: f32) -> f32 {
+    match landing(from, slot) {
+        Some(to) if to > from && i > from && i <= to => -step,
+        Some(to) if to < from && i >= to && i < from => step,
+        _ => 0.0,
     }
 }
 
@@ -971,10 +1031,13 @@ impl<'a, Message: 'a> Widget<Message, Theme, Renderer> for Reorderable<'a, Messa
                 _ => {}
             }
         }
+        // while a row is lifted the others get no pointer (no hover look)
+        let dragging = tree.state.downcast_ref::<ListState>().drag.is_some();
+        let inner = if dragging { mouse::Cursor::Unavailable } else { cursor };
         for ((r, t), l) in self.rows.iter_mut().zip(&mut tree.children).zip(layout.children()) {
-            r.as_widget_mut().update(t, event, l, cursor, renderer, clipboard, shell, viewport);
+            r.as_widget_mut().update(t, event, l, inner, renderer, clipboard, shell, viewport);
         }
-        if self.on_reorder.is_none() {
+        if self.on_reorder.is_none() || dragging {
             return;
         }
         match event {
@@ -1030,29 +1093,24 @@ impl<'a, Message: 'a> Widget<Message, Theme, Renderer> for Reorderable<'a, Messa
         cursor: mouse::Cursor,
         viewport: &Rectangle,
     ) {
+        use iced::advanced::Renderer as _;
         let drag = tree.state.downcast_ref::<ListState>().drag;
+        // the lifted row is drawn in the overlay; the rows between its place
+        // and where it lands move over to open the gap it will drop into
+        let step = drag.and_then(|d| layout.children().nth(d.from)).map_or(0.0, |l| l.bounds().height + self.spacing);
+        let cursor = if drag.is_some() { mouse::Cursor::Unavailable } else { cursor };
         for (i, ((r, t), l)) in self.rows.iter().zip(&tree.children).zip(layout.children()).enumerate() {
-            // the lifted row leaves its place empty; it is drawn in the overlay
-            if drag.is_some_and(|d| d.from == i) || !l.bounds().intersects(viewport) {
+            let dy = drag.map_or(0.0, |d| shift(i, d.from, d.slot, step));
+            if drag.is_some_and(|d| d.from == i) || !(l.bounds() + Vector::new(0.0, dy)).intersects(viewport) {
                 continue;
             }
-            r.as_widget().draw(t, renderer, theme, style, l, cursor, viewport);
-        }
-        if let Some(d) = drag
-            && landing(d.from, d.slot).is_some()
-        {
-            let rows = Self::bounds(layout);
-            let tk = theme.tokens();
-            let thick = tk.shape.border_2;
-            let b = layout.bounds();
-            let gap = self.spacing / 2.0;
-            let y = match d.slot {
-                0 => rows[0].y - gap,
-                n if n >= rows.len() => rows[rows.len() - 1].y + rows[rows.len() - 1].height + gap,
-                n => (rows[n - 1].y + rows[n - 1].height + rows[n].y) / 2.0,
-            };
-            let line = Rectangle { x: b.x, y: y - thick / 2.0, width: b.width, height: thick };
-            draw_surface(renderer, theme, &Container::fill_rounded(tk.color.accent, tk.shape.full), line);
+            if dy == 0.0 {
+                r.as_widget().draw(t, renderer, theme, style, l, cursor, viewport);
+            } else {
+                renderer.with_translation(Vector::new(0.0, dy), |renderer| {
+                    r.as_widget().draw(t, renderer, theme, style, l, cursor, viewport);
+                });
+            }
         }
     }
 
@@ -1148,6 +1206,17 @@ mod tests {
         assert_eq!(v, ['b', 'c', 'a', 'd']);
         move_item(&mut v, 3, 0);
         assert_eq!(v, ['d', 'b', 'c', 'a']);
+    }
+
+    #[test]
+    fn passed_rows_make_room() {
+        // row 0 lifted over slot 3 (lands third): rows 1 and 2 move up
+        let moved: Vec<f32> = (0..4).map(|i| shift(i, 0, 3, 36.0)).collect();
+        assert_eq!(moved, [0.0, -36.0, -36.0, 0.0]);
+        // row 3 lifted over slot 1: rows 1 and 2 move down
+        let moved: Vec<f32> = (0..4).map(|i| shift(i, 3, 1, 36.0)).collect();
+        assert_eq!(moved, [0.0, 36.0, 36.0, 0.0]);
+        assert!((0..4).all(|i| shift(i, 2, 3, 36.0) == 0.0), "over its own place: nothing moves");
     }
 
     #[test]

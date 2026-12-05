@@ -90,6 +90,15 @@ it (`one_tooltip_takes_a_plain_label_or_a_rich_tip`).
   iced_widget 0.14.2) — leave the unused side `Shrink`.
 - No text ellipsis in `text` (use `widget::ellipsis` for one-line labels) and
   no letter spacing (tracking).
+- tiny-skia ignores an image's own clip bounds and border radius: a
+  `ContentFit::Cover` picture spills out of its box unless drawn inside
+  `renderer.with_layer(bounds)` (`widget::image` does it; wgpu clips anyway).
+- `overlay()` is called again between layout and draw: an overlay that builds
+  its own element must keep that element's `Tree` in the widget's state
+  (`widget::drag`'s preview chip), or its text is laid out and drawn empty.
+- iced 0.14 buttons cache their hover status on `RedrawRequested`: while a
+  drag captures the pointer, update children with `mouse::Cursor::Unavailable`
+  or the row under the pointer stays hovered.
 - Only `text_input` / `text_editor` take keyboard focus upstream. libewe's
   `focus` layer adds the rest: wrap a control in `focus::focusable(..)
   .on_activate(msg)` and it is a Tab stop with the ring; the runtime's

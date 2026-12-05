@@ -1,6 +1,6 @@
 //! Split view: a side pane and a main pane with a draggable divider. No card
 //! of its own: the divider is the FilePicker's "1px `border-subtle` rule
-//! [that] separates the column from the folder pane", the side pane's sizes
+//! \[that\] separates the column from the folder pane", the side pane's sizes
 //! follow the App shell rail and the Places column.
 //!
 //! ```ignore

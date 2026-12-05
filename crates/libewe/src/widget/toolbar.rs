@@ -353,18 +353,21 @@ impl<'a, Message: Clone + 'a> From<Toolbar<'a, Message>> for Element<'a, Message
         let size = tb.size;
         let mut children = Vec::new();
         let mut kinds = Vec::new();
-        let mut folding: Vec<Vec<Entry<'a, Message>>> = Vec::new();
+        // each foldable tool's entries, and whether a separator came before it
+        let mut folding: Vec<(bool, Vec<Entry<'a, Message>>)> = Vec::new();
+        let mut separated = false;
         for slot in tb.slots {
             match slot {
                 Slot::Item(item) => {
                     let rank = (!item.keep).then(|| {
-                        folding.push(item.entries.clone());
+                        folding.push((std::mem::take(&mut separated), item.entries.clone()));
                         folding.len() - 1
                     });
                     kinds.push(Kind::Item { rank, grow: item.grow });
                     children.push((item.inline)(size));
                 }
                 Slot::Separator => {
+                    separated = true;
                     kinds.push(Kind::Separator);
                     children.push(vertical_divider().into());
                 }
@@ -378,7 +381,11 @@ impl<'a, Message: Clone + 'a> From<Toolbar<'a, Message>> for Element<'a, Message
         let more_label = crate::tr!("libewe-more");
         for k in 0..folding.len() {
             let mut m: Menu<'a, Message> = menu();
-            for entries in &folding[k..] {
+            for (j, (after_separator, entries)) in folding[k..].iter().enumerate() {
+                // a separator between two folded tools is a divider in the menu
+                if j > 0 && *after_separator {
+                    m = m.divider();
+                }
                 for e in entries.iter().cloned() {
                     m = match e {
                         Entry::Group(h) => m.group(h),
@@ -532,7 +539,9 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for ToolbarRow<'a
             }
             let s = node.size();
             out.push(node.move_to(Point::new(x, (height - s.height) / 2.0)));
-            x += s.width + gap;
+            // a growing tool holds its whole share, even when its content is narrower
+            let room = if growing.contains(&i) { s.width.max(grow_share) } else { s.width };
+            x += room + gap;
         }
         tree.state.downcast_mut::<RowState>().visible = visible;
         layout::Node::with_children(Size::new(width, height), out)

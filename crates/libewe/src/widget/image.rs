@@ -26,7 +26,7 @@
 //!   returns a `Task` that decodes on one of a few shared worker threads
 //!   (at most four), so a folder of photos never blocks a frame. EXIF
 //!   orientation is applied. SVG is not decoded here (draw it with
-//!   [`crate::widget::app_icon`] or iced's `svg`).
+//!   [`crate::widget::app_icon()`] or iced's `svg`).
 //! - **Thumbnails:** [`ImageSource::thumbnail`] first reads the freedesktop
 //!   thumbnail cache (`~/.cache/thumbnails/{normal,large}/<md5 of the URI>.png`,
 //!   checked against the file's `Thumb::MTime`), **read only** — libewe never
@@ -37,15 +37,18 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, mpsc};
 
+use iced::advanced::layout::{self, Layout};
+use iced::advanced::widget::{Tree, Widget};
+use iced::advanced::{mouse, renderer};
 use iced::widget::{container, image as iced_image};
-use iced::{ContentFit, Length, Task};
+use iced::{ContentFit, Length, Rectangle, Task};
 
 pub use iced::widget::image::Handle;
 
-use crate::Element;
 use crate::icon::icon;
-use crate::theme::{self, Container};
+use crate::theme::{self, Container, Theme};
 use crate::widget::skeleton::{SkeletonShape, skeleton};
+use crate::{Element, Renderer};
 
 // ---------------------------------------------------------------------------
 // Sources and states
@@ -551,7 +554,7 @@ impl Corner {
     }
 }
 
-/// An image. Build with [`image`].
+/// An image. Build with [`image()`].
 #[derive(Debug, Clone)]
 pub struct Image {
     state: ImageState,
@@ -618,16 +621,21 @@ impl<'a, Message: 'a> From<Image> for Element<'a, Message> {
             _ => None,
         };
         match i.state {
-            ImageState::Ready(handle) => iced_image(handle)
-                .width(i.width)
-                .height(i.height)
-                .content_fit(match i.fit {
-                    Fit::Contain => ContentFit::Contain,
-                    Fit::Cover => ContentFit::Cover,
-                })
-                .filter_method(iced_image::FilterMethod::Linear)
-                .border_radius(radius)
-                .into(),
+            ImageState::Ready(handle) => {
+                let picture: Element<'a, Message> = iced_image(handle)
+                    .width(i.width)
+                    .height(i.height)
+                    .content_fit(match i.fit {
+                        Fit::Contain => ContentFit::Contain,
+                        Fit::Cover => ContentFit::Cover,
+                    })
+                    .filter_method(iced_image::FilterMethod::Linear)
+                    .border_radius(radius)
+                    .into();
+                // a covering picture is larger than its box; wgpu clips it to
+                // the box, tiny-skia only clips to a layer
+                if i.fit == Fit::Cover { Element::new(Clip { content: picture }) } else { picture }
+            }
             ImageState::Loading => {
                 let mut sk = skeleton(SkeletonShape::Block).radius(radius);
                 sk = sk.width(match i.width {
@@ -661,6 +669,44 @@ impl<'a, Message: 'a> From<Image> for Element<'a, Message> {
                     .into()
             }
         }
+    }
+}
+
+/// Draws its content inside a layer clipped to its bounds.
+struct Clip<'a, Message> {
+    content: Element<'a, Message>,
+}
+
+impl<'a, Message> Widget<Message, Theme, Renderer> for Clip<'a, Message> {
+    fn children(&self) -> Vec<Tree> {
+        vec![Tree::new(&self.content)]
+    }
+    fn diff(&self, tree: &mut Tree) {
+        tree.diff_children(std::slice::from_ref(&self.content));
+    }
+    fn size(&self) -> iced::Size<Length> {
+        self.content.as_widget().size()
+    }
+    fn layout(&mut self, tree: &mut Tree, renderer: &Renderer, limits: &layout::Limits) -> layout::Node {
+        let child = self.content.as_widget_mut().layout(&mut tree.children[0], renderer, limits);
+        layout::Node::with_children(child.size(), vec![child])
+    }
+    fn draw(
+        &self,
+        tree: &Tree,
+        renderer: &mut Renderer,
+        theme: &Theme,
+        style: &renderer::Style,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+    ) {
+        use iced::advanced::Renderer as _;
+        let Some(clip) = layout.bounds().intersection(viewport) else { return };
+        let inner = layout.children().next().expect("picture");
+        renderer.with_layer(clip, |r| {
+            self.content.as_widget().draw(&tree.children[0], r, theme, style, inner, cursor, &clip);
+        });
     }
 }
 

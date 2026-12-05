@@ -2,7 +2,7 @@
 //! notes, help pages and app descriptions. No card of its own: headings are
 //! the `h1`…`h4` styles, paragraphs `body`, code Geist Mono (`mono`) in a
 //! `surface-sunken` well (inline code: a `slight` sunken highlight), links
-//! `accent-text`, quotes `text-secondary` behind a 2px `border-strong` bar,
+//! `accent-text`, quotes `text-secondary` behind a 2px `border-strong` rule,
 //! rules a 1px Divider, tables iced's with `border-subtle` lines.
 //!
 //! ```ignore
@@ -15,7 +15,7 @@
 //!
 //! Without [`Markdown::on_link`] links still show, but do nothing. Images
 //! show their alt text (iced draws no remote images); load pictures with
-//! [`crate::widget::image`] if a page needs them. Table headers look like
+//! [`crate::widget::image()`] if a page needs them. Table headers look like
 //! their cells (iced keeps a parsed row's cells private).
 
 use iced::advanced::layout::{self, Layout};
@@ -23,12 +23,12 @@ use iced::advanced::renderer;
 use iced::advanced::widget::{Operation, Tree};
 use iced::advanced::{Clipboard, Shell, Widget, overlay};
 use iced::widget::markdown::{Bullet, HeadingLevel, Settings, Style, Text, Viewer};
-use iced::widget::{Column, column, container, rich_text, row, scrollable, space};
+use iced::widget::{Column, column, container, rich_text, row, rule, scrollable};
 use iced::{Event, Length, Padding, Pixels, Rectangle, Size, Vector, mouse};
 
 pub use iced::widget::markdown::{Content, Item, Uri, parse};
 
-use crate::theme::{self, Container, Theme, markdown_style};
+use crate::theme::{self, Container, Divider, Theme, markdown_style};
 use crate::typography::Type;
 use crate::widget::divider::divider;
 use crate::{Element, Renderer, font};
@@ -122,8 +122,10 @@ impl<'a> Viewer<'a, Uri, Theme, Renderer> for Ewe {
         let t = theme::tokens();
         let s = &t.size;
         let ts = Type::Mono.style();
+        // spans carry their own font: give them the code face
+        let style = Style { font: settings.style.code_block_font, ..settings.style };
         let code = Column::with_children(lines.iter().map(|line| {
-            rich_text(line.spans(settings.style))
+            rich_text(line.spans(style))
                 .on_link_click(Self::on_link_click)
                 .font(font::for_style(&ts))
                 .size(ts.size)
@@ -148,9 +150,7 @@ impl<'a> Viewer<'a, Uri, Theme, Renderer> for Ewe {
 
     fn quote(&self, settings: Settings, contents: &'a [Item]) -> Element<'a, Uri> {
         let t = theme::tokens();
-        let bar = container(space().width(t.shape.border_2).height(Length::Fill))
-            .height(Length::Fill)
-            .class(Container::fill_rounded(t.color.border_strong, t.shape.full));
+        let bar = rule::vertical(t.shape.border_2).class(Divider::Strong);
         container(
             row![
                 bar,
