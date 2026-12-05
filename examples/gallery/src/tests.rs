@@ -155,8 +155,9 @@ fn tab_walks_every_enabled_control_in_order() {
     let (g, c) = (Gallery::demo(Page::Focus), core());
     let mut sim = sim(&g, &c);
     // Tab + Enter on every stop: the rail, the scheme switcher, then the page.
-    // Thirty stops cover the whole page; the walk wraps afterwards.
-    for _ in 0..30 {
+    // One stop per rail page and nineteen more cover the whole page; the walk
+    // wraps afterwards.
+    for _ in 0..Page::ALL.len() + 19 {
         sim.tap_key(Key::Named(Named::Tab));
         sim.tap_key(Key::Named(Named::Enter));
     }
