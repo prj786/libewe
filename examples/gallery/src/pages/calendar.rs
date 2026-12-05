@@ -1,14 +1,14 @@
-//! Calendar and pickers: Calendar, the date and time fields, the file drop
-//! zone. Today is pinned to 17 September 2026 so the screenshots match the
+//! Calendar and pickers: Calendar, the date and time fields, the combined
+//! date and time picker, the file drop zone. Today is pinned to 17 September 2026 so the screenshots match the
 //! design system's views.
 
 use ewe::app::Core;
 use ewe::prelude::*;
 use ewe::theme::{Container, Text as TextClass};
-use ewe::widget::calendar::{Date, ENGLISH};
+use ewe::widget::calendar::{Date, DateText};
 use ewe::widget::{
-    DropState, HourCycle, TimeSegment, calendar, column, container, date_picker, file_drop_zone, file_row, page, row,
-    section_header, time_field,
+    DropState, Granularity, HourCycle, TimeSegment, calendar, column, container, date_picker, date_time_picker,
+    file_drop_zone, file_row, page, row, section_header, time_field,
 };
 
 use crate::{Gallery, Message};
@@ -80,10 +80,50 @@ pub fn view<'a>(g: &'a Gallery, _core: &'a Core) -> Element<'a, Message> {
             .spacing(s.space_xs),
         column![label("To"), time_field(time("to")).on_change(|v| Message::Time("to", v)).width(120.0)]
             .spacing(s.space_xs),
-        caption(ENGLISH.span(time("from"), time("to"))).class(TextClass::Muted),
+        caption(DateText::localized().span(time("from"), time("to"))).class(TextClass::Muted),
     ]
     .spacing(s.space_md)
     .align_y(Alignment::End);
+
+    // the combined field: one label, one helper or error, date and time side by side
+    let remind = g.settings.datetimes.get("remind").copied();
+    let set_remind = |v| Message::Settings(crate::pages::settings::Msg::DateTime("remind", v));
+    let morning = today.to_datetime(ewe::widget::calendar::time(9, 0));
+    let combined = row![
+        shown(
+            date_time_picker(remind)
+                .label("Remind me")
+                .helper("From 09:00 today")
+                .min(morning)
+                .today(today)
+                .on_change(set_remind),
+            "Date and time · 24-hour",
+        ),
+        shown(
+            date_time_picker(remind).granularity(Granularity::Date).label("Day").today(today).on_change(set_remind),
+            "Date only",
+        ),
+        shown(
+            date_time_picker(remind)
+                .granularity(Granularity::Time)
+                .hour_cycle(HourCycle::H12)
+                .label("Alarm")
+                .on_change(set_remind),
+            "Time only · 12-hour",
+        ),
+        shown(
+            date_time_picker(remind)
+                .label("Ends")
+                .error("Pick a time after the start")
+                .today(today)
+                .on_change(set_remind),
+            "Error",
+        ),
+    ]
+    .spacing(s.space_lg)
+    .align_y(Alignment::Start)
+    .wrap()
+    .vertical_spacing(s.space_lg);
 
     let zone = |state: DropState, title: &'a str, hint: &'a str| {
         file_drop_zone(title)
@@ -139,6 +179,8 @@ pub fn view<'a>(g: &'a Gallery, _core: &'a Core) -> Element<'a, Message> {
         .push(card(calendars))
         .push(section_header("Date and time").overline())
         .push(card(column![shown(date, "Date with calendar"), times, range].spacing(s.space_lg)))
+        .push(section_header("Date and time picker").overline())
+        .push(card(combined))
         .push(section_header("File drop zone").overline())
         .push(card(column![zones, live, files].spacing(s.space_md)))
         .max_width(1100.0)

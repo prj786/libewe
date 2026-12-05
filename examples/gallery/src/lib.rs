@@ -73,6 +73,10 @@ pub enum Message {
     OpenWindow,
     CloseWindow(window::Id),
     Quit,
+    /// The Cards page (app cards, media player, install wizard).
+    Cards(pages::cards::Msg),
+    /// The Settings page (settings page, appearance, accessibility, Wi-Fi, Bluetooth).
+    Settings(pages::settings::Msg),
 }
 
 #[derive(Default)]
@@ -99,6 +103,8 @@ pub struct Gallery {
     pub cells: Selection,
     /// The last item opened on the data page: `(which list, index)`.
     pub opened: Option<(&'static str, usize)>,
+    pub cards: pages::cards::State,
+    pub settings: pages::settings::State,
 }
 
 impl Gallery {
@@ -198,6 +204,8 @@ impl Gallery {
             Message::Activate(k, i) => self.opened = Some((k, i)),
             // handled by the runtime side (`App::update`): tasks
             Message::ScrollTo(_) | Message::OpenWindow | Message::CloseWindow(_) | Message::Quit => {}
+            Message::Cards(m) => self.cards.update(m),
+            Message::Settings(m) => self.settings.update(m),
         }
     }
 
@@ -299,6 +307,7 @@ impl App for Gallery {
             nav_shortcuts(nav_order(pages::groups()), Message::Nav),
             self.toasts.subscription().map(Message::Toast),
             file_drop_events().map(Message::Drop),
+            self.settings.subscription().map(Message::Settings),
         ])
     }
 

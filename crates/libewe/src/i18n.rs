@@ -77,15 +77,9 @@ macro_rules! tr {
 
 /// What libewe still says in English in code, and where it is going. Every
 /// accessible name and default label a widget shows by itself comes from the
-/// catalogue (`libewe-close`, `libewe-optional`, `libewe-shortcut-*` …); these
-/// are what is left, each with the reason it is not a catalogue id yet.
-pub const TO_MOVE: &[(&str, &str)] = &[
-    (
-        "calendar and date picker: month and weekday names, \"Previous month\", \"Next month\", \"Pick a date\"",
-        "widget::calendar::DateText (a locale table the app passes; ENGLISH is the default)",
-    ),
-    ("shortcut recorder: key names (Super, Ctrl, Alt, Shift, Space, Esc …)", "kept as printed on keycaps"),
-];
+/// catalogue (`libewe-close`, `libewe-optional`, `libewe-shortcut-*`, the
+/// calendar's month and weekday names, the key caps …); nothing is left.
+pub const TO_MOVE: &[(&str, &str)] = &[];
 
 #[cfg(test)]
 mod tests {
@@ -129,6 +123,35 @@ mod tests {
             "libewe-shortcut-clear",
             "libewe-shortcut-reset",
             "libewe-shortcut-conflict",
+            // the app-side cards (feat/cards)
+            "libewe-month-9",
+            "libewe-weekday-1",
+            "libewe-key-ctrl",
+            "libewe-app-install",
+            "libewe-app-installing",
+            "libewe-app-cancel-install",
+            "libewe-media-pause",
+            "libewe-media-queue",
+            "libewe-media-nothing-hint",
+            "libewe-continue",
+            "libewe-wizard-step",
+            "libewe-advanced",
+            "libewe-revert-countdown",
+            "libewe-revert-keep",
+            "libewe-scheme-new",
+            "libewe-wallpaper-add",
+            "libewe-interval-hours",
+            "libewe-look-corners",
+            "libewe-corner-large",
+            "libewe-reduce-motion",
+            "libewe-text-size",
+            "libewe-wifi-connected",
+            "libewe-wifi-password",
+            "libewe-wifi-join",
+            "libewe-bt-confirm-title",
+            "libewe-bt-passkey-error",
+            "libewe-bt-display-progress",
+            "libewe-bt-authorize-body",
         ];
         let en = message_ids(EN);
         let missing: Vec<&str> = used.iter().copied().filter(|id| !en.iter().any(|e| e == id)).collect();

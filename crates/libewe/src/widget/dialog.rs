@@ -246,6 +246,7 @@ impl<'a, Message: Clone + 'a> Dialog<'a, Message> {
                     .width(Length::Fill),
             );
         }
+        let has_foot = self.extra.is_some() || self.secondary.is_some() || self.primary.is_some();
         let mut foot = row![].spacing(s.space_s).align_y(Alignment::Center).width(Length::Fill);
         if let Some(e) = self.extra {
             foot = foot.push(e);
@@ -260,7 +261,11 @@ impl<'a, Message: Clone + 'a> Dialog<'a, Message> {
             let b = button(label).on_press_maybe(m).autofocus(modal && !has_body && !self.danger);
             foot = foot.push(if self.danger { b.danger() } else { b.primary() });
         }
-        col = col.push(foot);
+        // a dialog whose only button is in its body (Bluetooth's "Type this
+        // code": a full-width Cancel) has no footer row and no gap for one
+        if has_foot {
+            col = col.push(foot);
+        }
         container(col).padding(s.space_md).width(self.size.width()).class(Container::Dialog).into()
     }
 }

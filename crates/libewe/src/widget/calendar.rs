@@ -21,7 +21,7 @@
 //! The month shown is the widget's own (it follows the arrows and the
 //! keyboard) unless the app sets [`Calendar::month`]. Weeks start on Monday by
 //! default ([`Calendar::first_day`]); the words come from a [`DateText`]
-//! (English now, the i18n layer later).
+//! (the catalogue's in the person's language, [`DateText::localized`]).
 //!
 //! Keyboard (the focus layer): the calendar is one Tab stop; the arrows move
 //! the focused day by a day or a week, Page Up / Page Down by a month, Home and
@@ -49,8 +49,9 @@ use crate::{Element, Renderer, font};
 // Words
 // ---------------------------------------------------------------------------
 
-/// The words and formats of the date and time widgets, in one place so the
-/// i18n layer can swap them (Georgian names come later).
+/// The words and formats of the date and time widgets, in one place:
+/// [`DateText::localized`] (the catalogue's, the default) or a table of the
+/// app's own.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DateText {
     pub months: [&'static str; 12],
@@ -71,7 +72,7 @@ pub struct DateText {
     pub pick_a_date: &'static str,
 }
 
-/// US English.
+/// US English (the catalogue's fallback, and fixed text for tests).
 pub const ENGLISH: DateText = DateText {
     months: [
         "January",
@@ -100,6 +101,41 @@ pub const ENGLISH: DateText = DateText {
 };
 
 impl DateText {
+    /// The words in the person's language, from libewe's catalogue
+    /// (`libewe-month-1` …, `libewe-weekday-1` …); English where a word is
+    /// missing. Built once per language and kept: the date widgets use it
+    /// unless the app passes its own table.
+    pub fn localized() -> &'static DateText {
+        use std::sync::{Mutex, PoisonError};
+        static BUILT: Mutex<Vec<(String, &'static DateText)>> = Mutex::new(Vec::new());
+        let lang = crate::i18n::language();
+        let mut built = BUILT.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some((_, t)) = built.iter().find(|(l, _)| *l == lang) {
+            return t;
+        }
+        // one leaked table per language the process ever shows (one or two)
+        let word = |id: String, english: &'static str| -> &'static str {
+            let s = crate::i18n::tr(&id);
+            if s.is_empty() || s == id { english } else { Box::leak(s.into_boxed_str()) }
+        };
+        let e = &ENGLISH;
+        let table: &'static DateText = Box::leak(Box::new(DateText {
+            months: std::array::from_fn(|i| word(format!("libewe-month-{}", i + 1), e.months[i])),
+            months_short: std::array::from_fn(|i| word(format!("libewe-month-short-{}", i + 1), e.months_short[i])),
+            weekdays: std::array::from_fn(|i| word(format!("libewe-weekday-{}", i + 1), e.weekdays[i])),
+            previous_month: word("libewe-previous-month".into(), e.previous_month),
+            next_month: word("libewe-next-month".into(), e.next_month),
+            am: word("libewe-am".into(), e.am),
+            pm: word("libewe-pm".into(), e.pm),
+            hours: word("libewe-unit-hours".into(), e.hours),
+            minutes: word("libewe-unit-minutes".into(), e.minutes),
+            ends_tomorrow: word("libewe-ends-tomorrow".into(), e.ends_tomorrow),
+            pick_a_date: word("libewe-pick-a-date".into(), e.pick_a_date),
+        }));
+        built.push((lang, table));
+        table
+    }
+
     /// "September 2026".
     pub fn month_year(&self, year: i16, month: i8) -> String {
         format!("{} {year}", self.months[(month.clamp(1, 12) - 1) as usize])
@@ -194,7 +230,7 @@ pub fn calendar<'a, Message>(value: Option<Date>) -> Calendar<'a, Message> {
         month: None,
         on_change: None,
         on_month_change: None,
-        text: &ENGLISH,
+        text: DateText::localized(),
         focused: None,
     }
 }

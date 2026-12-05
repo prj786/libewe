@@ -41,10 +41,16 @@ pub const RAIL_COMPACT_BELOW: f32 = 720.0;
 /// Use the bold cut below ~48px: the regular cut's strokes fall under a pixel at
 /// 24px and blend to grey on either scheme.
 pub fn mark<'a, Message: 'a>(size: f32, bold: bool, tint: TextClass) -> Element<'a, Message> {
+    faded_mark(size, bold, tint, 1.0)
+}
+
+/// The sheep mark at an opacity a card states (the App card's featured banner
+/// carries it at 8% in the corner). A tint's alpha does not reach an SVG.
+pub fn faded_mark<'a, Message: 'a>(size: f32, bold: bool, tint: TextClass, opacity: f32) -> Element<'a, Message> {
     static REGULAR: &[u8] = include_bytes!("../../../../assets/logos/ewe-mark.svg");
     static BOLD: &[u8] = include_bytes!("../../../../assets/logos/ewe-mark-bold.svg");
     let handle = svg::Handle::from_memory(if bold { BOLD } else { REGULAR });
-    svg(handle).width(size).height(size).class(Svg::Tint(tint)).into()
+    svg(handle).width(size).height(size).class(Svg::Tint(tint)).opacity(opacity).into()
 }
 
 // ---------------------------------------------------------------------------

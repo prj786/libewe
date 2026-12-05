@@ -224,6 +224,68 @@ pub struct Shadows {
     pub float: Option<Shadow>,
 }
 
+/// One linear gradient (`gradient-ewellow`, `gradient-ember`, `gradient-night`):
+/// a CSS angle (0° points up, 90° right) and its stops (offset 0–1).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Gradient {
+    pub angle: f32,
+    pub stops: Vec<(f32, Rgba)>,
+}
+
+impl Gradient {
+    /// `{"kind":"linear","angle":135,"stops":[["#f3bb28",1,0],["#e6ad07",1,100]]}`;
+    /// anything else (a radial gradient, a broken entry) keeps the fallback.
+    fn read(v: Option<&Value>, fb: &Gradient) -> Gradient {
+        let Some(v) = v else { return fb.clone() };
+        if v.get("kind").and_then(Value::as_str) != Some("linear") {
+            return fb.clone();
+        }
+        let stops: Vec<(f32, Rgba)> = v
+            .get("stops")
+            .and_then(Value::as_array)
+            .map(|a| {
+                a.iter()
+                    .filter_map(|s| {
+                        let s = s.as_array()?;
+                        let c = Rgba::parse(s.first()?.as_str()?)?;
+                        let alpha = s.get(1).and_then(Value::as_f64).unwrap_or(1.0) as f32;
+                        let at = s.get(2).and_then(Value::as_f64).unwrap_or(0.0) as f32 / 100.0;
+                        Some((at.clamp(0.0, 1.0), c.with_alpha(c.a * alpha)))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        if stops.len() < 2 {
+            return fb.clone();
+        }
+        let angle = v.get("angle").and_then(Value::as_f64).map_or(fb.angle, |a| a as f32);
+        Gradient { angle, stops }
+    }
+}
+
+/// The linear gradients of the design system (`gradient-glow` is radial and
+/// not here: iced draws linear gradients only).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Gradients {
+    /// `gradient-ewellow`: the featured banner, album art without a cover.
+    pub ewellow: Gradient,
+    /// `gradient-ember`: card media without an image.
+    pub ember: Gradient,
+    /// `gradient-night`.
+    pub night: Gradient,
+}
+
+impl Gradients {
+    fn read(v: Option<&Value>, fb: &Gradients) -> Gradients {
+        let g = |k: &str, fb: &Gradient| Gradient::read(v.and_then(|v| v.get(k)), fb);
+        Gradients {
+            ewellow: g("gradient-ewellow", &fb.ewellow),
+            ember: g("gradient-ember", &fb.ember),
+            night: g("gradient-night", &fb.night),
+        }
+    }
+}
+
 /// Which family a type style uses.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Family {
@@ -476,6 +538,8 @@ pub struct Tokens {
     pub motion: Motion,
     pub opacity: Opacity,
     pub shadow: Shadows,
+    /// The linear gradients.
+    pub gradient: Gradients,
     pub surface: Surface,
     pub accessibility: Accessibility,
     /// The accent presets the Accent picker offers (Ewellow first).
@@ -558,6 +622,11 @@ impl Tokens {
             motion: Motion::ZERO,
             opacity: Opacity::ZERO,
             shadow: Shadows { sm: None, float: None },
+            gradient: Gradients {
+                ewellow: Gradient { angle: 0.0, stops: Vec::new() },
+                ember: Gradient { angle: 0.0, stops: Vec::new() },
+                night: Gradient { angle: 0.0, stops: Vec::new() },
+            },
             surface: Surface {
                 glass: false,
                 blur: false,
@@ -639,6 +708,7 @@ impl Tokens {
                 sm: Shadow::read(shadows.and_then(|s| s.get("shadow-sm")), fb.shadow.sm),
                 float: Shadow::read(shadows.and_then(|s| s.get("shadow-float")), fb.shadow.float),
             },
+            gradient: Gradients::read(v.get("gradient"), &fb.gradient),
             surface: Surface {
                 glass: b(surface, "glass", fs.glass),
                 blur: b(surface, "blur", fs.blur),

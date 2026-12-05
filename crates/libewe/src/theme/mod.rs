@@ -29,9 +29,44 @@ pub fn current() -> Theme {
     CURRENT.read().map(|t| t.clone()).unwrap_or_else(|e| e.into_inner().clone())
 }
 
+thread_local! {
+    /// Tokens a subtree is being built with ([`scoped`]); `None` outside one.
+    static SCOPED: std::cell::RefCell<Option<Arc<Tokens>>> = const { std::cell::RefCell::new(None) };
+}
+
 /// The active tokens (sizes, type styles, motion) — what widget constructors read.
+/// Inside [`scoped`] they are the scope's.
 pub fn tokens() -> Arc<Tokens> {
+    if let Some(t) = SCOPED.with(|s| s.borrow().clone()) {
+        return t;
+    }
     CURRENT.read().map(|t| t.tokens.clone()).unwrap_or_else(|e| e.into_inner().tokens.clone())
+}
+
+/// Build part of a view under other tokens — a preview of a look preset or a
+/// scheme drawn with that look's own sizes, radii and outlines. Constructors
+/// called inside `build` read `tokens` (layout); wrap the result in
+/// [`with_theme`] so it is painted with them too. Scopes nest; the previous
+/// tokens come back when `build` returns (or panics).
+pub fn scoped<R>(tokens: Arc<Tokens>, build: impl FnOnce() -> R) -> R {
+    struct Restore(Option<Arc<Tokens>>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            let previous = self.0.take();
+            SCOPED.with(|s| *s.borrow_mut() = previous);
+        }
+    }
+    let _restore = Restore(SCOPED.with(|s| s.borrow_mut().replace(tokens)));
+    build()
+}
+
+/// `content` painted with `theme` instead of the window's (what [`scoped`]
+/// builds, drawn with the same tokens).
+pub fn with_theme<'a, Message: 'a>(
+    theme: Theme,
+    content: impl Into<crate::Element<'a, Message>>,
+) -> crate::Element<'a, Message> {
+    iced::widget::themer(Some(theme), content).into()
 }
 
 /// Make `tokens` the active theme. The app runtime calls this when
