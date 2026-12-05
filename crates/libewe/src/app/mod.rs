@@ -486,7 +486,8 @@ pub trait App: Sized + 'static {
     }
 
     /// The view of one window. The main window (and any app that never opens
-    /// another) is [`App::view`]; an app with more windows matches on
+    /// another) is [`App::view`]; every other window — a second one of the
+    /// main kind too — is this, and an app with more kinds matches on
     /// `window.kind`. Every window's view sits in its own focus scope.
     fn view_window<'a>(&'a self, core: &'a Core, _window: &'a Window) -> Element<'a, Self::Message> {
         self.view(core)
@@ -587,7 +588,9 @@ pub fn run<A: App>() -> iced::Result {
 
     let mut daemon = iced::daemon(move || boot::<A>(args.clone(), settings.clone()), update::<A>, view::<A>)
         .title(|r: &Runtime<A>, id: window::Id| match r.core.window(id) {
-            Some(w) if !w.is_main() => r.app.window_title(&r.core, w),
+            // the main window is `title()`; every other one — a second
+            // window of the main kind too — names itself
+            Some(w) if Some(w.id) != r.core.window => r.app.window_title(&r.core, w),
             _ => r.app.title(),
         })
         .theme(|_: &Runtime<A>, _: window::Id| theme::current())
@@ -728,8 +731,11 @@ fn update<A: App>(r: &mut Runtime<A>, message: Message<A::Message>) -> Task<Mess
 
 fn view<A: App>(r: &Runtime<A>, id: window::Id) -> Element<'_, Message<A::Message>> {
     // Every window's view sits in a focus scope: Tab / Shift+Tab / Escape (see `crate::focus`).
+    // the main window is `view()`; every other one — a second window of the
+    // main kind too (Ctrl+N in a file manager) — is `view_window()`. Routing
+    // by kind drew the main window's view in every window of its kind.
     let inner = match r.core.window(id) {
-        Some(w) if !w.is_main() => r.app.view_window(&r.core, w),
+        Some(w) if Some(w.id) != r.core.window => r.app.view_window(&r.core, w),
         _ => r.app.view(&r.core),
     };
     crate::focus::scope(inner.map(Message::App)).into()
@@ -765,6 +771,11 @@ fn subscription<A: App>(r: &Runtime<A>) -> Subscription<Message<A::Message>> {
 fn key_presses<M>(event: Event, status: iced::event::Status, _window: window::Id) -> Option<Message<M>> {
     match event {
         Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, .. }) => {
+            // a press that closed a menu, a dialog or a popover (or cancelled a
+            // drag) is spent: not even a global shortcut sees it
+            if crate::shortcuts::take_spent() {
+                return None;
+            }
             Some(Message::Key(key, modifiers, status == iced::event::Status::Captured))
         }
         _ => None,
