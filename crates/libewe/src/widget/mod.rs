@@ -46,6 +46,19 @@ pub mod tag;
 pub mod toast;
 pub mod tooltip;
 
+// App-side cards (feat/cards)
+pub mod accessibility_modes;
+pub mod app_card;
+pub mod bluetooth_pairing;
+pub mod date_time_picker;
+pub mod look_presets;
+pub mod media;
+pub mod scheme_card;
+pub mod settings;
+pub mod wallpaper_picker;
+pub mod wifi_picker;
+pub mod wizard;
+
 // Form controls (feat/controls)
 pub mod accent_picker;
 pub mod choice;
@@ -71,7 +84,7 @@ pub use card::{Card, card};
 pub use divider::{Divider, LabelAlign, divider, vertical_divider};
 pub use ellipsis::{Ellipsis, ellipsis};
 pub use empty_state::{EmptyState, empty_state};
-pub use kbd::{Kbd, kbd};
+pub use kbd::{Kbd, kbd, keycap_label};
 pub use key_value::{KeyValueItem, key_value, kv, shorten_middle};
 pub use link::{Link, link, link_span, quiet_link_span};
 pub use list::{Density, Lead, ListRow, SectionHeader, Well, list, list_in, list_row, section_header};
@@ -79,8 +92,8 @@ pub use meter::{Level, Meter, Thresholds, meter};
 pub use progress::{ProgressBar, ProgressTone, indeterminate, progress};
 pub use progress_ring::{ProgressRing, progress_ring};
 pub use shell::{
-    HeaderBar, HeaderVariant, NavGroup, NavItem, Page, RAIL_COMPACT_BELOW, SideNav, app_shell, header_bar, mark,
-    nav_order, nav_shortcut, nav_shortcuts, page, side_nav, window,
+    HeaderBar, HeaderVariant, NavGroup, NavItem, Page, RAIL_COMPACT_BELOW, SideNav, app_shell, faded_mark, header_bar,
+    mark, nav_order, nav_shortcut, nav_shortcuts, page, side_nav, window,
 };
 pub use size::{ControlSize, IconSize};
 pub use skeleton::{Skeleton, SkeletonShape, skeleton, skeleton_lines};
@@ -115,6 +128,22 @@ pub use menu::{ContextMenu, Menu, MenuButton, MenuItem, context_menu, menu, menu
 pub use popover::{Popover, popover, popover_button, with_popover};
 pub use toast::{Toast, ToastEvent, ToastId, Toasts, toast, toaster};
 pub use tooltip::{Tip, Tooltip, TooltipPosition, tip, tooltip};
+
+pub use accessibility_modes::{AccessibilityModes, AccessibilitySettings, accessibility_modes};
+pub use app_card::{AppAction, AppCard, AppCardVariant, AppInfo, AppSource, AppState, app_card};
+pub use bluetooth_pairing::{BluetoothDevice, BluetoothPairing, PairingRequest, bluetooth_pairing, passkey_ok};
+pub use date_time_picker::{DateTime, DateTimePicker, Granularity, date_time_picker};
+pub use look_presets::{CornerPreset, DensityPreset, Look, LookPresets, StrokePreset, look_presets, look_preview};
+pub use media::{Artwork, Cover, MediaPlayer, Player, PlayerCommand, Repeat, cover, format_time, media_player};
+pub use scheme_card::{ColorScheme, SchemeCard, SchemePalette, new_scheme_card, scheme_card};
+pub use settings::{
+    RevertCountdown, SettingsGroup, SettingsPage, ValueMenu, settings_group, settings_page, value_menu,
+};
+pub use wallpaper_picker::{
+    ChangeInterval, Wallpaper, WallpaperFit, WallpaperPicker, WallpaperSettings, interval_label, wallpaper_picker,
+};
+pub use wifi_picker::{Network, WifiPicker, WifiState, wifi_password_id, wifi_picker};
+pub use wizard::{InstallWizard, WizardChoice, install_wizard, wizard_choice};
 
 pub use iced::widget::{
     Column, Row, Space, Stack, column, combo_box, container, keyed_column, lazy, mouse_area, opaque, pick_list,

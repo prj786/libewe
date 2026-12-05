@@ -31,6 +31,9 @@ pub enum Variant {
     Ghost,
     /// Destructive actions that were confirmed first.
     Danger,
+    /// On an `accent` banner (App card's featured banner): `on-accent` fill
+    /// with `accent` text.
+    Inverse,
 }
 
 /// Every measurement of a button at one size, from the active tokens.
@@ -205,6 +208,7 @@ impl<'a, Message: Clone + 'a> From<Button<'a, Message>> for Element<'a, Message>
             Variant::Secondary => Class::Secondary,
             Variant::Ghost => Class::Ghost,
             Variant::Danger => Class::Danger,
+            Variant::Inverse => Class::Inverse,
         };
         // A loading button ignores clicks but keeps its variant's look (it is
         // busy, not disabled): no on_press, painted as the variant at rest.

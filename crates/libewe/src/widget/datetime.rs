@@ -6,7 +6,7 @@
 //! date_picker(self.start).on_change(Msg::Start).label("Start date") // Fn(Date) -> Msg
 //! time_field(self.from).on_change(Msg::From)                     // Fn(Time) -> Msg
 //! time_field(self.to).on_change(Msg::To).hour_cycle(HourCycle::H12)
-//! ewe::widget::calendar::ENGLISH.span(from, to)                  // "11 h · ends tomorrow"
+//! ewe::widget::DateText::localized().span(from, to)              // "11 h · ends tomorrow"
 //! ```
 //!
 //! **Date field:** a text-field look (`surface-sunken`, 1px `border-strong`,
@@ -34,7 +34,7 @@ use crate::focus::{self, Ring, focusable};
 use crate::icon::icon;
 use crate::theme::{self, Button as BtnClass, Container, Text as TextClass, Theme, outline};
 use crate::widget::anchor::{Anchored, Content, FocusOnOpen, Target};
-use crate::widget::calendar::{Date, DateText, ENGLISH, Time, Weekday, calendar};
+use crate::widget::calendar::{Date, DateText, Time, Weekday, calendar};
 use crate::widget::field::{FieldProps, field_props};
 use crate::{Element, Renderer, font};
 
@@ -107,7 +107,7 @@ pub fn date_picker<'a, Message>(value: Option<Date>) -> DatePicker<'a, Message> 
         first_day: Weekday::Monday,
         // the card's field: 200px, about seven controls
         width: Length::Fixed(7.0 * t.size.control_md + t.size.space_xs),
-        text: &ENGLISH,
+        text: DateText::localized(),
     }
 }
 
@@ -264,7 +264,7 @@ pub fn time_field<'a, Message>(value: Time) -> TimeField<'a, Message> {
         editing: None,
         props: FieldProps::default(),
         width: None,
-        text: &ENGLISH,
+        text: DateText::localized(),
     }
 }
 

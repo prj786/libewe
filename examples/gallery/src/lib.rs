@@ -60,6 +60,10 @@ pub enum Message {
     Date(&'static str, Date),
     Time(&'static str, Time),
     Drop(FileDropEvent),
+    /// The Cards page (app cards, media player, install wizard).
+    Cards(pages::cards::Msg),
+    /// The Settings page (settings page, appearance, accessibility, Wi-Fi, Bluetooth).
+    Settings(pages::settings::Msg),
 }
 
 #[derive(Default)]
@@ -81,6 +85,8 @@ pub struct Gallery {
     pub times: HashMap<&'static str, Time>,
     pub drop: FileDrop,
     pub dropped: Vec<PathBuf>,
+    pub cards: pages::cards::State,
+    pub settings: pages::settings::State,
 }
 
 impl Gallery {
@@ -171,6 +177,8 @@ impl Gallery {
                     self.dropped.push(path);
                 }
             }
+            Message::Cards(m) => self.cards.update(m),
+            Message::Settings(m) => self.settings.update(m),
         }
     }
 
@@ -234,6 +242,7 @@ impl App for Gallery {
             nav_shortcuts(nav_order(pages::groups()), Message::Nav),
             self.toasts.subscription().map(Message::Toast),
             file_drop_events().map(Message::Drop),
+            self.settings.subscription().map(Message::Settings),
         ])
     }
 

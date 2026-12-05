@@ -103,9 +103,10 @@ fn arrows_wrap_and_home_end_jump() {
     sim.tap_key(Key::Named(Named::Home));
     sim.tap_key(Key::Named(Named::Enter));
     let messages = sim.take_messages();
+    // the rail's last page (whichever group was added last), then its first
+    let last = *ewe::widget::nav_order(crate::pages::groups()).last().unwrap();
     assert!(
-        // the rail's last page, then its first
-        matches!(messages.as_slice(), [Message::Nav(Page::Calendar), Message::Nav(Page::Foundations)]),
+        matches!(messages.as_slice(), [Message::Nav(a), Message::Nav(Page::Foundations)] if *a == last),
         "{messages:?}"
     );
 }
@@ -155,8 +156,10 @@ fn tab_walks_every_enabled_control_in_order() {
     let (g, c) = (Gallery::demo(Page::Focus), core());
     let mut sim = sim(&g, &c);
     // Tab + Enter on every stop: the rail, the scheme switcher, then the page.
-    // Thirty stops cover the whole page; the walk wraps afterwards.
-    for _ in 0..30 {
+    // The rail's items plus nineteen stops cover the whole page; the walk
+    // wraps afterwards (the rail grows as pages are added).
+    let stops = ewe::widget::nav_order(crate::pages::groups()).len() + 19;
+    for _ in 0..stops {
         sim.tap_key(Key::Named(Named::Tab));
         sim.tap_key(Key::Named(Named::Enter));
     }

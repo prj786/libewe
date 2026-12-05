@@ -11,6 +11,7 @@
 //!
 //! Write keys as people see them (Super, Ctrl, Alt, Shift, Tab, Esc, Enter,
 //! Space, A, ← →) and list modifiers in the order Super, Ctrl, Alt, Shift.
+//! The named keys are printed in the person's language ([`keycap_label`]).
 
 use iced::widget::{Row, column, container, space, text};
 use iced::{Alignment, Padding, Pixels, Shadow, Vector};
@@ -40,7 +41,35 @@ impl Kbd {
     }
 }
 
+/// The cap a key name is printed as, in the person's language: the names
+/// libewe writes (`"Super"`, `"Ctrl"`, `"Esc"`, `"Page Up"` …, what
+/// [`crate::widget::Shortcut`] stores and parses) go through the catalogue
+/// (`libewe-key-*`); letters, digits, F-keys and arrows stay as they are.
+pub fn keycap_label(key: &str) -> String {
+    let id = match key {
+        "Super" => "libewe-key-super",
+        "Ctrl" => "libewe-key-ctrl",
+        "Alt" => "libewe-key-alt",
+        "Shift" => "libewe-key-shift",
+        "Space" => "libewe-key-space",
+        "Esc" => "libewe-key-esc",
+        "Enter" => "libewe-key-enter",
+        "Tab" => "libewe-key-tab",
+        "Backspace" => "libewe-key-backspace",
+        "Delete" => "libewe-key-delete",
+        "Insert" => "libewe-key-insert",
+        "Home" => "libewe-key-home",
+        "End" => "libewe-key-end",
+        "Page Up" => "libewe-key-page-up",
+        "Page Down" => "libewe-key-page-down",
+        "Print" => "libewe-key-print",
+        _ => return key.to_string(),
+    };
+    crate::tr!(id)
+}
+
 fn cap<'a, Message: 'a>(key: String, size: ControlSize) -> Element<'a, Message> {
+    let key = keycap_label(&key);
     let t = theme::tokens();
     let s = &t.size;
     let sh = &t.shape;
@@ -100,5 +129,14 @@ mod tests {
         assert_eq!(k.keys, vec!["Super", "Shift", "S"]);
         assert_eq!(k.size, ControlSize::Sm);
         assert_eq!(kbd(vec![String::from("Esc")]).size(ControlSize::Lg).size, ControlSize::Lg);
+    }
+
+    #[test]
+    fn named_caps_go_through_the_catalogue_and_letters_do_not() {
+        assert!(!keycap_label("Ctrl").starts_with("libewe-"));
+        assert!(!keycap_label("Page Down").is_empty());
+        assert_eq!(keycap_label("S"), "S");
+        assert_eq!(keycap_label("F5"), "F5");
+        assert_eq!(keycap_label("←"), "←");
     }
 }

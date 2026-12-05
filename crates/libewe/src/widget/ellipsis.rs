@@ -11,7 +11,8 @@
 //! ```
 //!
 //! Same feel as iced's `text`: size, line height, font, alignment, a theme
-//! class. Always one line (`Wrapping::None`). With `Length::Shrink` (the
+//! class. One line (`Wrapping::None`) unless [`Ellipsis::lines`] allows more:
+//! then it wraps at words and the last line ends in "…" (a two-line summary). With `Length::Shrink` (the
 //! default) it is as wide as the text up to the space available; with
 //! `Length::Fill` it takes the space and aligns the text in it.
 
@@ -44,6 +45,7 @@ pub struct Ellipsis {
     align_x: core_text::Alignment,
     align_y: Vertical,
     class: TextClass,
+    lines: usize,
 }
 
 /// One line of `content`, truncated with "…" when it does not fit.
@@ -58,6 +60,7 @@ pub fn ellipsis(content: impl Into<String>) -> Ellipsis {
         align_x: core_text::Alignment::Default,
         align_y: Vertical::Top,
         class: TextClass::Inherit,
+        lines: 1,
     }
 }
 
@@ -99,6 +102,12 @@ impl Ellipsis {
     pub fn center(self) -> Self {
         self.align_x(core_text::Alignment::Center).align_y(Vertical::Center)
     }
+    /// Wrap at words onto at most `lines` lines, the last one ending in "…"
+    /// when the text goes on (`-webkit-line-clamp`). 1 is the default.
+    pub fn lines(mut self, lines: usize) -> Self {
+        self.lines = lines.max(1);
+        self
+    }
     pub fn class(mut self, class: TextClass) -> Self {
         self.class = class;
         self
@@ -112,7 +121,12 @@ impl Ellipsis {
 /// Grapheme-safe: Georgian, CJK, combining marks and emoji sequences are never
 /// split. Returns "" when not even "…" fits.
 pub fn fit(content: &str, max_width: f32, measure: impl Fn(&str) -> f32) -> String {
-    if measure(content) <= max_width {
+    fit_with(content, |s| measure(s) <= max_width)
+}
+
+/// [`fit`] with any test of "fits" (a wrapped height for [`Ellipsis::lines`]).
+fn fit_with(content: &str, fits: impl Fn(&str) -> bool) -> String {
+    if fits(content) {
         return content.to_string();
     }
     let graphemes: Vec<&str> = content.graphemes(true).collect();
@@ -124,14 +138,14 @@ pub fn fit(content: &str, max_width: f32, measure: impl Fn(&str) -> f32) -> Stri
     let (mut lo, mut hi) = (0usize, graphemes.len());
     while lo < hi {
         let mid = (lo + hi).div_ceil(2);
-        if measure(&candidate(mid)) <= max_width {
+        if fits(&candidate(mid)) {
             lo = mid;
         } else {
             hi = mid - 1;
         }
     }
     let best = candidate(lo);
-    if measure(&best) <= max_width { best } else { String::new() }
+    if fits(&best) { best } else { String::new() }
 }
 
 struct State<P: core_text::Paragraph> {
@@ -148,6 +162,7 @@ struct Key<F> {
     align_x: core_text::Alignment,
     align_y: iced::alignment::Vertical,
     font: F,
+    lines: usize,
 }
 
 impl<P: core_text::Paragraph> Default for State<P> {
@@ -176,17 +191,22 @@ impl<Message> Widget<Message, Theme, Renderer> for Ellipsis {
             let max = limits.max();
             let size = self.size.unwrap_or_else(|| renderer.default_size());
             let font = self.font.unwrap_or_else(|| renderer.default_font());
+            let wrap = self.lines > 1;
             let make = |content: &str| {
                 <Renderer as core_text::Renderer>::Paragraph::with_text(core_text::Text {
                     content,
-                    bounds: Size::new(f32::INFINITY, max.height),
+                    bounds: if wrap {
+                        Size::new(max.width, f32::INFINITY)
+                    } else {
+                        Size::new(f32::INFINITY, max.height)
+                    },
                     size,
                     line_height: self.line_height,
                     font,
                     align_x: self.align_x,
                     align_y: self.align_y,
                     shaping: Shaping::Advanced,
-                    wrapping: Wrapping::None,
+                    wrapping: if wrap { Wrapping::WordOrGlyph } else { Wrapping::None },
                 })
             };
             let key = Key {
@@ -197,9 +217,16 @@ impl<Message> Widget<Message, Theme, Renderer> for Ellipsis {
                 align_x: self.align_x,
                 align_y: self.align_y,
                 font,
+                lines: self.lines,
             };
             if state.key.as_ref() != Some(&key) {
-                let shown = fit(&self.content, max.width, |s| make(s).min_width());
+                let shown = if wrap {
+                    // the most lines' worth of height, with a little slack for rounding
+                    let tall = self.line_height.to_absolute(size).0 * self.lines as f32 + 0.5;
+                    fit_with(&self.content, |s| make(s).min_bounds().height <= tall)
+                } else {
+                    fit(&self.content, max.width, |s| make(s).min_width())
+                };
                 state.paragraph = make(&shown);
                 state.key = Some(key);
             }
@@ -274,5 +301,13 @@ mod tests {
         assert_eq!(fit("e\u{301}e\u{301}e\u{301}", 20.0, ten_per_grapheme), "e\u{301}…");
         let family = "👨‍👩‍👧‍👦👨‍👩‍👧‍👦👨‍👩‍👧‍👦";
         assert_eq!(fit(family, 20.0, ten_per_grapheme), "👨‍👩‍👧‍👦…");
+    }
+
+    #[test]
+    fn a_line_limit_fits_by_any_test() {
+        // two "lines" of 50 units: a wrapped height stands in as the measure
+        let lines = |s: &str| (ten_per_grapheme(s) / 50.0).ceil();
+        assert_eq!(fit_with("A private and flexible app", |s| lines(s) <= 2.0), "A private…");
+        assert_eq!(fit_with("Short", |s| lines(s) <= 2.0), "Short");
     }
 }

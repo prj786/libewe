@@ -78,6 +78,10 @@ pub(crate) struct Look {
     /// shortcut. `accent_fill` adds the `accent-subtle` wash of the recorder.
     pub active: bool,
     pub accent_fill: bool,
+    /// A field opened inside a list row (the Wi-Fi picker's password row,
+    /// `.ewe-net__join`): `surface-base`, always the `focus-ring` outline,
+    /// the `secondary` radius.
+    pub inline: bool,
 }
 
 /// The fill and outline of the box, in the order the CSS cascade applies them
@@ -109,6 +113,10 @@ pub(crate) fn paint(
     if look.read_only {
         fill = None;
         line = c.border_subtle;
+    }
+    if look.inline {
+        fill = Some(c.surface_base);
+        line = c.focus_ring;
     }
     (fill, line)
 }
@@ -399,7 +407,11 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Frame<'a, Mes
         renderer.fill_quad(
             renderer::Quad {
                 bounds,
-                border: outline(line, t.shape.field_border_width, t.shape.primary),
+                border: outline(
+                    line,
+                    t.shape.field_border_width,
+                    if self.look.inline { t.shape.secondary } else { t.shape.primary },
+                ),
                 ..renderer::Quad::default()
             },
             fill.map(bg).unwrap_or(Background::Color(Color::TRANSPARENT)),

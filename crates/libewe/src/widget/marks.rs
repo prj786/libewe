@@ -65,3 +65,54 @@ pub(crate) fn dashed_circle(frame: &mut Frame, size: f32, width: f32, dash: f32,
         },
     );
 }
+
+/// A `surface-sunken` box with a dashed 1px `border-strong` edge (the "new"
+/// tile of a picker: New scheme, Add picture), which a container cannot
+/// draw, under `content`. `radius` is the card's corner token.
+pub(crate) fn dashed_box<'a, Message: 'a>(
+    content: impl Into<crate::Element<'a, Message>>,
+    radius: f32,
+) -> crate::Element<'a, Message> {
+    use iced::Length;
+    use iced::widget::{canvas, stack};
+    let frame = canvas::Canvas::new(DashedBox { radius }).width(Length::Fill).height(Length::Fill);
+    stack![content.into()].push_under(frame).into()
+}
+
+struct DashedBox {
+    radius: f32,
+}
+
+impl<Message> iced::widget::canvas::Program<Message, crate::Theme, Renderer> for DashedBox {
+    type State = ();
+
+    fn draw(
+        &self,
+        _state: &(),
+        renderer: &Renderer,
+        theme: &crate::Theme,
+        bounds: Rectangle,
+        _cursor: iced::mouse::Cursor,
+    ) -> Vec<iced::widget::canvas::Geometry<Renderer>> {
+        let t = theme.tokens();
+        let c = &t.color;
+        let w = t.shape.border_1;
+        let mut frame = Frame::new(renderer, bounds.size());
+        // the stroke is centred on the path: inset by half its width
+        let path = Path::rounded_rectangle(
+            Point::new(w / 2.0, w / 2.0),
+            iced::Size::new(bounds.width - w, bounds.height - w),
+            iced::border::radius((self.radius - w / 2.0).max(0.0)),
+        );
+        frame.fill(&path, crate::theme::color(c.surface_sunken));
+        let dash = [t.size.space_xs, t.size.space_xs];
+        frame.stroke(
+            &path,
+            Stroke {
+                line_dash: LineDash { segments: &dash, offset: 0 },
+                ..Stroke::default().with_color(crate::theme::color(c.border_strong)).with_width(w)
+            },
+        );
+        vec![frame.into_geometry()]
+    }
+}

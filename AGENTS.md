@@ -113,6 +113,17 @@ it (`one_tooltip_takes_a_plain_label_or_a_rich_tip`).
 - iced draws a layer's quads before its text, so a fill that must cover text
   (a badge on an icon) is drawn in `renderer.with_layer` — use
   `widget::paint::anchored`, which also lets it overflow like CSS `absolute`.
+- A container's `clip(true)` only narrows the viewport its children get; an
+  `image` ignores it, and the software renderer (tiny-skia, what `ewe-shot`
+  draws with) ignores an image's own clip bounds and `border_radius` too. A
+  covering picture (`ContentFit::Cover`) goes in `widget::paint::clipped`, a
+  layer cut to its box; the rounded corners show on wgpu only.
+- Most iced widgets settle their look (`status`) on `RedrawRequested`, not in
+  `draw`: a widget that keeps events from its children (a picture of
+  controls, `look_preview`) must still pass window events down, or buttons
+  and fields draw disabled.
+- `theme::scoped(tokens, || …)` builds a subtree under other tokens (layout),
+  `theme::with_theme` paints it with them: previews of a look preset.
 - A `Column`/`Row` takes on a `Fill` child's width when it is pushed; set
   `.width(Length::Shrink)` *after* the pushes for a max-content column (see
   `widget::key_value`). No negative margins: `Row::spacing` may be negative

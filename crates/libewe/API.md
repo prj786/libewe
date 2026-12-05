@@ -40,7 +40,33 @@ key-value copy button), `on_back` (a header bar's back arrow), `on_choose` (a
 drop zone's choose button), `on_custom` (the accent picker's custom swatch),
 `on_month_change` (a calendar page), `on_start` / `on_held` / `on_cancel` /
 `on_reset` (the shortcut recorder's recording), `on_paste` / `on_escape` (a
-text field), `on_action` (a textarea, as iced's text editor).
+text field), `on_action` (a textarea, as iced's text editor; an App card's
+button, with the `AppAction` it asks for — install, open, update, remove,
+cancel), `on_command` (a Media player's controls: `PlayerCommand`),
+`on_continue` (an Install wizard's Continue; its Back is `on_back`),
+`on_join` (a Wi-Fi network: `(ssid, Option<password>)`), `on_reveal` (a
+password's show/hide eye: `bool`), `on_enable` (Wi-Fi's "Turn on Wi-Fi"),
+`on_accept` / `on_reject` (a Bluetooth pairing request's Pair or Allow / Cancel
+or Deny, and Enter / Esc), `on_duplicate` / `on_export` (a Scheme card's menu;
+its Remove is `on_remove`), `on_add` (a picker's "add" tile: Wallpaper
+picker's Add picture).
+
+### How the app-side cards map their "What a build provides"
+
+- A card that *is a link* takes `on_press`: the App card's `onOpen` (the app's
+  page), the Scheme card's `onSelect` (apply it). `on_open` stays "a menu
+  opened".
+- A block of settings whose parts change together takes **one value and one
+  `on_change`** with the whole value: `wallpaper_picker(.., WallpaperSettings)`
+  (picture, fit, follow the scheme, interval), `look_presets(Look)`,
+  `accessibility_modes(AccessibilitySettings)`, `date_time_picker(DateTime)`.
+  The widget sends the new whole value; the app writes what changed.
+- The Settings page's Advanced accordion is `advanced_open(bool)` +
+  `on_toggle(Fn(bool))`, as an accordion.
+- A state the card names with several fields is one enum in the constructor or
+  a `state(..)` setter: `AppState`, `WifiState`, `PairingRequest`.
+- The widgets never read `ewe.conf` or the system: the app passes the data
+  (schemes, wallpapers, networks, devices) and does the work.
 
 Never: a callback hidden in an adjective (`copyable(msg)`, `clearable(msg)`),
 a noun (`back(msg)`), or two closures in one setter.
@@ -142,7 +168,9 @@ tooltip helper.
 - **No English in widgets.** Every label or accessible name a widget shows by
   itself is a `tr!("libewe-…")` id in `crates/libewe/i18n/{en,ka}/libewe.ftl`;
   new Georgian lines carry `# TODO: native review` until a native speaker
-  checks them. (Left: the calendar's `DateText` locale table, keycap names.)
+  checks them. The calendar's month and weekday names come from the catalogue
+  too (`DateText::localized()`, the date widgets' default), and the Kbd caps
+  print the named keys through it (`keycap_label`): nothing is left in code.
 
 ## Checklist for a new component
 

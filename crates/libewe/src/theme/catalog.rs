@@ -122,6 +122,27 @@ pub enum Button<'a> {
     },
     /// No chrome at all: for custom content that only needs a click.
     Plain,
+    /// The inverted button on an `accent` banner (App card's featured
+    /// banner): `on-accent` fill with `accent` text.
+    Inverse,
+    /// A large selectable card (Install wizard choices): `surface-raised` with
+    /// a `border-subtle` outline, `surface-hover` on hover; `selected` gets
+    /// `accent-subtle` and a 2px `accent-text` edge.
+    Choice {
+        selected: bool,
+    },
+    /// A picker tile that keeps its fill when picked (Scheme card):
+    /// `surface-raised`, `surface-hover` on hover; `selected` is a 2px
+    /// `accent-text` edge (1px border plus 1px inset).
+    Pick {
+        selected: bool,
+    },
+    /// A thumbnail frame (Wallpaper picker): a `border-subtle` outline,
+    /// `text-muted` on hover; `selected` is a 2px `accent` border. No fill:
+    /// the picture inside is padded by the edge so it never covers it.
+    Thumb {
+        selected: bool,
+    },
     Custom(StyleFn<'a, button::Style, button::Status>),
 }
 
@@ -321,6 +342,50 @@ impl button::Catalog for Theme {
                 shadow: Shadow::default(),
                 snap: true,
             },
+            Button::Inverse => match status {
+                Disabled => disabled_filled(s.primary),
+                Hovered => base(Some(mix_toward(c.on_accent, c.accent, 0.12)), None, c.accent, s.primary),
+                Pressed => base(Some(mix_toward(c.on_accent, c.accent, 0.24)), None, c.accent, s.primary),
+                Active => base(Some(c.on_accent), None, c.accent, s.primary),
+            },
+            Button::Choice { selected } => {
+                let text = if status == Disabled { c.text_disabled } else { c.text_primary };
+                if *selected {
+                    return button::Style {
+                        border: outline(c.accent_text, s.border_2, s.rounded),
+                        ..base(Some(c.accent_subtle), None, text, s.rounded)
+                    };
+                }
+                let fill = match status {
+                    Hovered => c.surface_hover,
+                    Pressed => c.surface_pressed,
+                    Active | Disabled => c.surface_raised,
+                };
+                base(Some(fill), Some(c.border_subtle), text, s.rounded)
+            }
+            Button::Pick { selected } => {
+                let text = if status == Disabled { c.text_disabled } else { c.text_primary };
+                let fill = match status {
+                    Hovered => c.surface_hover,
+                    Pressed => c.surface_pressed,
+                    Active | Disabled => c.surface_raised,
+                };
+                if *selected {
+                    return button::Style {
+                        border: outline(c.accent_text, s.border_2, s.rounded),
+                        ..base(Some(fill), None, text, s.rounded)
+                    };
+                }
+                base(Some(fill), Some(c.border_subtle), text, s.rounded)
+            }
+            Button::Thumb { selected } => {
+                let (line, width) = match (selected, status) {
+                    (true, _) => (c.accent, s.border_2),
+                    (false, Hovered | Pressed) => (c.text_muted, bw),
+                    (false, Active | Disabled) => (c.border_subtle, bw),
+                };
+                button::Style { border: outline(line, width, s.primary), ..base(None, None, c.text_primary, s.primary) }
+            }
             Button::Custom(f) => f(self, status),
         }
     }
@@ -439,7 +504,69 @@ pub enum Container<'a> {
         color: Rgba,
         radius: border::Radius,
     },
+    /// A design-system gradient, rounded by `radius`: the App card's featured
+    /// banner and the Cover placeholder (`gradient-ewellow`, `on-accent` text).
+    Gradient {
+        gradient: GradientRole,
+        radius: f32,
+    },
+    /// An app icon placeholder (`.ewe-appicon`): `surface-hover` with a
+    /// `border-subtle` outline; `on_accent` is the featured banner's
+    /// (`surface-base`, no outline).
+    AppIcon {
+        radius: f32,
+        on_accent: bool,
+    },
+    /// A sunken box without an outline (a dialog's device or account box):
+    /// `surface-sunken`, `primary` radius, `text-secondary`.
+    Inset,
+    /// A code to compare or type (`.ewe-code`): `surface-sunken`, 1px
+    /// `border-strong`, `primary` radius.
+    Code,
+    /// The install wizard's frame: `surface-base`, `border-subtle`, `rounded`.
+    Wizard,
+    /// An icon tile in the solid accent (a picked choice): `accent`, `on-accent`,
+    /// `primary` radius.
+    TileSolid,
+    /// A 1px `border-subtle` outline with no fill, drawn over a picture
+    /// (the Wallpaper picker's preview), rounded by `radius`.
+    Outline {
+        radius: f32,
+    },
+    /// A radio circle that is only a picture of the choice (the whole Install
+    /// wizard choice card is the control): `surface-sunken` with a
+    /// `border-strong` ring, or `accent` when `on`.
+    RadioMark {
+        on: bool,
+    },
+    /// Paint that is data, not a role: a scheme's own palette in its preview.
+    /// `fill` and the optional 1px `line` come from that palette.
+    Swatch {
+        fill: Rgba,
+        line: Option<Rgba>,
+        radius: f32,
+    },
     Custom(Box<dyn Fn(&Theme) -> container::Style + 'a>),
+}
+
+/// The gradients a [`Container::Gradient`] can paint.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GradientRole {
+    /// `gradient-ewellow`.
+    Ewellow,
+    /// `gradient-ember`.
+    Ember,
+    /// `gradient-night`.
+    Night,
+}
+
+/// A token gradient as an iced background.
+pub fn gradient(g: &ewe_tokens::Gradient) -> Background {
+    let mut linear = iced::gradient::Linear::new(iced::Degrees(g.angle));
+    for (at, c) in &g.stops {
+        linear = linear.add_stop(*at, color(*c));
+    }
+    Background::Gradient(linear.into())
 }
 
 impl<'a> Container<'a> {
@@ -541,6 +668,45 @@ impl container::Catalog for Theme {
                 border: Border { radius: *radius, ..rounded(0.0) },
                 ..container::Style::default()
             },
+            Container::Gradient { gradient: g, radius } => {
+                let g = match g {
+                    GradientRole::Ewellow => &t.gradient.ewellow,
+                    GradientRole::Ember => &t.gradient.ember,
+                    GradientRole::Night => &t.gradient.night,
+                };
+                container::Style {
+                    background: Some(gradient(g)),
+                    text_color: Some(color(c.on_accent)),
+                    border: rounded(*radius),
+                    ..container::Style::default()
+                }
+            }
+            Container::AppIcon { radius, on_accent: false } => {
+                surf(c.surface_hover, Some(c.border_subtle), *radius, none)
+            }
+            Container::AppIcon { radius, on_accent: true } => surf(c.surface_base, None, *radius, none),
+            Container::Inset => container::Style {
+                text_color: Some(color(c.text_secondary)),
+                ..surf(c.surface_sunken, None, s.primary, none)
+            },
+            Container::Code => surf(c.surface_sunken, Some(c.border_strong), s.primary, none),
+            Container::Wizard => surf(c.surface_base, Some(c.border_subtle), s.rounded, none),
+            Container::TileSolid => {
+                container::Style { text_color: Some(color(c.on_accent)), ..surf(c.accent, None, s.primary, none) }
+            }
+            Container::Outline { radius } => {
+                container::Style { border: outline(c.border_subtle, bw, *radius), ..container::Style::default() }
+            }
+            Container::RadioMark { on: false } => surf(c.surface_sunken, Some(c.border_strong), s.full, none),
+            Container::RadioMark { on: true } => surf(c.accent, Some(c.accent), s.full, none),
+            Container::Swatch { fill, line, radius } => container::Style {
+                background: Some(bg(*fill)),
+                border: match line {
+                    Some(l) => outline(*l, bw, *radius),
+                    None => rounded(*radius),
+                },
+                ..container::Style::default()
+            },
             Container::Custom(f) => f(self),
         }
     }
@@ -566,6 +732,9 @@ pub enum Text {
     Tone(Tone),
     /// Any role, by value (swatch labels and the like).
     Role(Rgba),
+    /// `on-accent` at an opacity the card states (the featured banner's
+    /// kicker .72 and its reason .8).
+    OnAccentFaded(f32),
 }
 
 impl text::Catalog for Theme {
@@ -587,6 +756,7 @@ impl text::Catalog for Theme {
             Text::OnAccent => c.on_accent,
             Text::Tone(tone) => tone.strong(c),
             Text::Role(r) => *r,
+            Text::OnAccentFaded(a) => c.on_accent.with_alpha(c.on_accent.a * a),
         };
         text::Style { color: Some(color(pick)) }
     }

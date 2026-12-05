@@ -165,3 +165,17 @@ fn accent_presets_are_read_with_fallback() {
     assert_eq!(p.len(), 1);
     assert_eq!(p[0].ink.to_hex(), "#ffffff");
 }
+
+#[test]
+fn linear_gradients_are_read_with_their_angle_and_stops() {
+    let d = Tokens::ewe_dark();
+    let g = &d.gradient.ewellow;
+    assert_eq!(g.angle, 135.0);
+    assert_eq!(g.stops.len(), 2);
+    assert_eq!(g.stops[0].0, 0.0);
+    assert_eq!(g.stops[1].0, 1.0);
+    assert_eq!(g.stops[0].1, Rgba::parse("#f3bb28").unwrap());
+    // ember follows the scheme: dark in Ewe Dark, light in Ewe Light
+    let light = Tokens::ewe_light();
+    assert!(light.gradient.ember.stops[0].1.luminance() > d.gradient.ember.stops[0].1.luminance());
+}
