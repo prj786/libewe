@@ -98,6 +98,7 @@ pub mod notify;
 pub mod selection;
 pub mod shortcuts;
 pub mod theme;
+pub mod transfer;
 pub mod typography;
 pub mod widget;
 

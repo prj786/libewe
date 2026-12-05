@@ -33,11 +33,22 @@
 //! index it ends at, as [`move_item`] applies it. From the keyboard, Alt+Up
 //! and Alt+Down move the row that holds the focus, and focus moves with it.
 //!
-//! **Out of scope:** dragging files out to other apps or in from them (the
-//! window's file drops are [`crate::widget::file_drop_events`]). iced 0.14 has
-//! no drag source for the system; that needs a Wayland data-device offer.
+//! **Files, with other apps.** A source that carries files
+//! ([`DragSource::files`]) keeps its chip while it moves inside the window;
+//! the moment the pointer leaves the window with the button held, the drag is
+//! handed to the system ([`crate::transfer`]) with the chip as its icon, so
+//! the files can land in another app (the in-app drag ends; the outcome comes
+//! through [`crate::transfer::events`]). The other way round, a system drag
+//! hovering the window — from Nautilus, a browser, another ewe window — lights
+//! the [`drop_target`] under it exactly like an in-app drag, and the drop
+//! reaches [`DragArea::on_drop_files`] with the target's key, the paths and
+//! whether it is a copy. One drop code path for a file manager: its own rows
+//! and anyone else's. A system drag is answered per position (accept over a
+//! target that takes it, "no drop" elsewhere; Ctrl held asks for a copy).
+//! Apps with several windows say which one the area is in ([`DragArea::window`]).
 
 use std::any::Any;
+use std::path::PathBuf;
 
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::renderer;
@@ -45,10 +56,11 @@ use iced::advanced::widget::{Id, Operation, Tree, operation::Scrollable, tree};
 use iced::advanced::{Clipboard, Overlay, Shell, Widget, overlay};
 use iced::keyboard::{self, Modifiers, key::Named};
 use iced::widget::{container, row};
-use iced::{Alignment, Event, Length, Padding, Point, Rectangle, Size, Vector, mouse};
+use iced::{Alignment, Event, Length, Padding, Point, Rectangle, Size, Vector, mouse, window};
 
 use crate::icon::icon;
 use crate::theme::{self, Container, Text as TextClass, Theme};
+use crate::transfer::{self, Action, Actions, Response};
 use crate::typography::Type;
 use crate::widget::badge::badge_count;
 use crate::widget::ellipsis::ellipsis;
@@ -66,6 +78,22 @@ pub struct Dropped<K> {
     pub source: K,
     pub target: K,
     /// Ctrl was held: copy instead of move.
+    pub copy: bool,
+}
+
+/// Files dropped from a system drag (another app, or one of our windows):
+/// what [`DragArea::on_drop_files`] gets.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FilesDropped<K> {
+    /// The accepting target under the drop, if any (none: empty space in the area).
+    pub target: Option<K>,
+    /// The files, in the source's order.
+    pub paths: Vec<PathBuf>,
+    /// Text, when the source offered no files.
+    pub text: Option<String>,
+    /// Where it landed, in the window's coordinates.
+    pub position: Point,
+    /// A copy was settled on (else a move: the destination moves the files).
     pub copy: bool,
 }
 
@@ -93,6 +121,7 @@ struct SourceState<K> {
     key: K,
     preview: Preview,
     enabled: bool,
+    files: Vec<PathBuf>,
 }
 
 /// Something that can be dragged. Build with [`drag_source`].
@@ -101,6 +130,7 @@ pub struct DragSource<'a, K, Message> {
     key: K,
     preview: Preview,
     enabled: bool,
+    files: Vec<PathBuf>,
 }
 
 /// Make `content` draggable as `key` (inside a [`drag_area`]).
@@ -108,7 +138,7 @@ pub fn drag_source<'a, K: DragKey, Message>(
     content: impl Into<Element<'a, Message>>,
     key: K,
 ) -> DragSource<'a, K, Message> {
-    DragSource { content: content.into(), key, preview: Preview::default(), enabled: true }
+    DragSource { content: content.into(), key, preview: Preview::default(), enabled: true, files: Vec::new() }
 }
 
 impl<'a, K: DragKey, Message> DragSource<'a, K, Message> {
@@ -127,6 +157,12 @@ impl<'a, K: DragKey, Message> DragSource<'a, K, Message> {
     /// A source that cannot be dragged now (a file being renamed).
     pub fn enabled(mut self, enabled: bool) -> Self {
         self.enabled = enabled;
+        self
+    }
+    /// The files this source carries (the selection when it is part of one):
+    /// the drag can leave the window and land in another app.
+    pub fn files(mut self, paths: impl IntoIterator<Item = PathBuf>) -> Self {
+        self.files = paths.into_iter().collect();
         self
     }
 }
@@ -306,11 +342,17 @@ macro_rules! passthrough {
 passthrough!(
     DragSource,
     SourceState,
-    |s: &DragSource<'_, K, Message>| SourceState { key: s.key.clone(), preview: s.preview.clone(), enabled: s.enabled },
+    |s: &DragSource<'_, K, Message>| SourceState {
+        key: s.key.clone(),
+        preview: s.preview.clone(),
+        enabled: s.enabled,
+        files: s.files.clone(),
+    },
     |s: &DragSource<'_, K, Message>, st: &mut SourceState<K>| {
         st.key = s.key.clone();
         st.preview = s.preview.clone();
         st.enabled = s.enabled;
+        st.files = s.files.clone();
     },
     |_st: &SourceState<K>, _r: &mut Renderer, _t: &Theme, _b: Rectangle, _after: bool| {}
 );
@@ -402,7 +444,7 @@ macro_rules! walking {
 struct FindSource<K> {
     at: Point,
     walk: Walk,
-    found: Option<(K, Preview)>,
+    found: Option<(K, Preview, Vec<PathBuf>)>,
 }
 
 impl<K: DragKey> Operation for FindSource<K> {
@@ -412,17 +454,28 @@ impl<K: DragKey> Operation for FindSource<K> {
             && s.enabled
             && self.walk.contains(bounds, self.at)
         {
-            self.found = Some((s.key.clone(), s.preview.clone()));
+            self.found = Some((s.key.clone(), s.preview.clone(), s.files.clone()));
         }
     }
 }
 
-/// The innermost target under `at` (not the source itself), and whether it accepts.
+/// The innermost target under `at` (not the source itself, when there is
+/// one), and whether it accepts.
 struct FindTarget<K> {
     at: Point,
-    source: K,
+    source: Option<K>,
     walk: Walk,
     found: Option<(K, bool)>,
+}
+
+impl<K: DragKey> FindTarget<K> {
+    fn at(at: Point, source: Option<K>) -> Self {
+        FindTarget { at, source, walk: Walk::default(), found: None }
+    }
+    /// The accepting target under the point, if any.
+    fn accepting(&self) -> Option<K> {
+        self.found.as_ref().filter(|(_, ok)| *ok).map(|(k, _)| k.clone())
+    }
 }
 
 impl<K: DragKey> Operation for FindTarget<K> {
@@ -431,7 +484,7 @@ impl<K: DragKey> Operation for FindTarget<K> {
         if let Some(s) = state.downcast_mut::<TargetState<K>>()
             && self.walk.contains(bounds, self.at)
         {
-            self.found = Some((s.key.clone(), s.accept && s.key != self.source));
+            self.found = Some((s.key.clone(), s.accept && self.source.as_ref() != Some(&s.key)));
         }
     }
 }
@@ -461,12 +514,14 @@ pub struct DragArea<'a, K, Message> {
     content: Element<'a, Message>,
     on_drop: Option<Box<dyn Fn(Dropped<K>) -> Message + 'a>>,
     on_drag: Option<Box<dyn Fn(Option<K>) -> Message + 'a>>,
+    on_drop_files: Option<Box<dyn Fn(FilesDropped<K>) -> Message + 'a>>,
+    window: Option<window::Id>,
 }
 
 /// The region `content` covers takes drags from its [`drag_source`]s to its
 /// [`drop_target`]s. One around the app's view is the usual pattern.
 pub fn drag_area<'a, K: DragKey, Message>(content: impl Into<Element<'a, Message>>) -> DragArea<'a, K, Message> {
-    DragArea { content: content.into(), on_drop: None, on_drag: None }
+    DragArea { content: content.into(), on_drop: None, on_drag: None, on_drop_files: None, window: None }
 }
 
 impl<'a, K: DragKey, Message> DragArea<'a, K, Message> {
@@ -481,19 +536,45 @@ impl<'a, K: DragKey, Message> DragArea<'a, K, Message> {
         self.on_drag = Some(Box::new(f));
         self
     }
+    /// Files from a system drag (another app, or one of our own windows
+    /// after a handover) landed in the area: the accepting target under the
+    /// drop, if any, the paths, and whether it is a copy. With it, the area
+    /// lights its targets under a system drag and answers the compositor per
+    /// position. Without it, system drags are not the area's business.
+    pub fn on_drop_files(mut self, f: impl Fn(FilesDropped<K>) -> Message + 'a) -> Self {
+        self.on_drop_files = Some(Box::new(f));
+        self
+    }
+    /// The window this area is drawn in (`core.window`, or the `Window`'s id
+    /// in `view_window`), so a drag over another of the app's windows does not
+    /// light this one. One-window apps can leave it.
+    pub fn window(mut self, id: Option<window::Id>) -> Self {
+        self.window = id;
+        self
+    }
 }
 
 struct Active<K> {
     source: K,
     preview: Preview,
+    files: Vec<PathBuf>,
     at: Point,
     /// The target under the pointer and whether it accepts.
     over: Option<(K, bool)>,
 }
 
+/// A system drag hovering the area, as last seen.
+#[derive(Debug, Clone, PartialEq)]
+struct SystemHover<K> {
+    at: Point,
+    over: Option<(K, bool)>,
+    copy: bool,
+}
+
 struct AreaState<K> {
-    press: Option<(Point, K, Preview)>,
+    press: Option<(Point, K, Preview, Vec<PathBuf>)>,
     drag: Option<Active<K>>,
+    system: Option<SystemHover<K>>,
     modifiers: Modifiers,
     /// The preview chip's widget state: it must outlive one `overlay` call,
     /// or its text is laid out in one and drawn empty from another.
@@ -502,8 +583,15 @@ struct AreaState<K> {
 
 impl<K> Default for AreaState<K> {
     fn default() -> Self {
-        AreaState { press: None, drag: None, modifiers: Modifiers::default(), chip: None }
+        AreaState { press: None, drag: None, system: None, modifiers: Modifiers::default(), chip: None }
     }
+}
+
+/// Whether an in-app drag that carries files has left the window: the
+/// pointer is outside the area's bounds while the button is still held
+/// (Wayland keeps sending motion to the pressed surface).
+fn left_window(area: Rectangle, at: Point, carries_files: bool) -> bool {
+    carries_files && !area.contains(at)
 }
 
 impl<'a, K: DragKey, Message> DragArea<'a, K, Message> {
@@ -520,14 +608,77 @@ impl<'a, K: DragKey, Message> DragArea<'a, K, Message> {
         let Some(source) = tree.state.downcast_ref::<AreaState<K>>().drag.as_ref().map(|d| d.source.clone()) else {
             return;
         };
-        let mut find = FindTarget { at, source, walk: Walk::default(), found: None };
+        let mut find = FindTarget::at(at, Some(source));
         self.operate_content(tree, layout, renderer, &mut find);
-        let over = find.found.as_ref().filter(|(_, ok)| *ok).map(|(k, _)| k.clone());
+        let over = find.accepting();
         self.operate_content(tree, layout, renderer, &mut MarkTargets { over });
         if let Some(d) = tree.state.downcast_mut::<AreaState<K>>().drag.as_mut() {
             d.at = at;
             d.over = find.found;
         }
+    }
+
+    /// A system drag over the window: light the target under it, answer the
+    /// compositor, and deliver a drop with the target's key. Runs on every
+    /// redraw (the runtime redraws after each transfer event).
+    fn system_sync(
+        &mut self,
+        tree: &mut Tree,
+        layout: Layout<'_>,
+        renderer: &Renderer,
+        shell: &mut Shell<'_, Message>,
+    ) {
+        if let Some((drag, payload, action)) = transfer::take_drop(self.window) {
+            let mut find = FindTarget::<K>::at(drag.position, None);
+            self.operate_content(tree, layout, renderer, &mut find);
+            self.operate_content(tree, layout, renderer, &mut MarkTargets::<K> { over: None });
+            tree.state.downcast_mut::<AreaState<K>>().system = None;
+            if let Some(f) = &self.on_drop_files {
+                shell.publish(f(FilesDropped {
+                    target: find.accepting(),
+                    paths: payload.paths,
+                    text: payload.text,
+                    position: drag.position,
+                    copy: action == Action::Copy,
+                }));
+            }
+            shell.request_redraw();
+            return;
+        }
+        let copy = tree.state.downcast_ref::<AreaState<K>>().modifiers.control();
+        match transfer::hovering(self.window) {
+            Some(drag) => {
+                let mut find = FindTarget::<K>::at(drag.position, None);
+                self.operate_content(tree, layout, renderer, &mut find);
+                let now = SystemHover { at: drag.position, over: find.found.clone(), copy };
+                let state = tree.state.downcast_mut::<AreaState<K>>();
+                if state.system.as_ref() == Some(&now) {
+                    return;
+                }
+                let accept = find.accepting().is_some();
+                state.system = Some(now);
+                self.operate_content(tree, layout, renderer, &mut MarkTargets { over: find.accepting() });
+                transfer::respond(Response { accept, preferred: if copy { Action::Copy } else { Action::Move } });
+                shell.request_redraw();
+            }
+            None => {
+                if tree.state.downcast_mut::<AreaState<K>>().system.take().is_some() {
+                    self.operate_content(tree, layout, renderer, &mut MarkTargets::<K> { over: None });
+                    shell.request_redraw();
+                }
+            }
+        }
+    }
+
+    /// The in-app drag left the window carrying files: hand it to the system
+    /// with the chip as its icon. True when the system took it.
+    fn hand_over(&mut self, tree: &mut Tree) -> bool {
+        let state = tree.state.downcast_ref::<AreaState<K>>();
+        let Some(d) = &state.drag else { return false };
+        let scale = transfer::likely_scale(self.window).ceil() as u32;
+        let off = theme::tokens().size.space_s;
+        let icon = transfer::icon::render(chip::<()>(&d.preview), scale, (-off, -off));
+        transfer::begin_drag(d.files.clone(), Actions::CopyOrMove, icon)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -610,13 +761,34 @@ impl<'a, K: DragKey, Message: 'a> Widget<Message, Theme, Renderer> for DragArea<
         viewport: &Rectangle,
     ) {
         if let Event::Keyboard(keyboard::Event::ModifiersChanged(m)) = event {
-            tree.state.downcast_mut::<AreaState<K>>().modifiers = *m;
+            let state = tree.state.downcast_mut::<AreaState<K>>();
+            state.modifiers = *m;
+            // Ctrl changes what a hovering system drag asks for
+            if state.system.is_some() {
+                state.system = None;
+                self.system_sync(tree, layout, renderer, shell);
+            }
+        }
+        if self.on_drop_files.is_some()
+            && let Event::Window(window::Event::RedrawRequested(_)) = event
+        {
+            self.system_sync(tree, layout, renderer, shell);
         }
         if tree.state.downcast_ref::<AreaState<K>>().drag.is_some() {
             match event {
                 Event::Mouse(mouse::Event::CursorMoved { .. }) => {
                     if let Some(p) = cursor.position() {
                         self.hover(tree, layout, renderer, p);
+                        let carries = tree
+                            .state
+                            .downcast_ref::<AreaState<K>>()
+                            .drag
+                            .as_ref()
+                            .is_some_and(|d| !d.files.is_empty());
+                        if left_window(layout.bounds(), p, carries) && self.hand_over(tree) {
+                            self.finish(false, tree, layout, renderer, clipboard, shell, viewport);
+                            return;
+                        }
                     }
                     shell.request_redraw();
                     shell.capture_event();
@@ -661,19 +833,19 @@ impl<'a, K: DragKey, Message: 'a> Widget<Message, Theme, Renderer> for DragArea<
                 let found = cursor.position().and_then(|at| {
                     let mut find = FindSource::<K> { at, walk: Walk::default(), found: None };
                     self.operate_content(tree, layout, renderer, &mut find);
-                    find.found.map(|(k, p)| (at, k, p))
+                    find.found.map(|(k, p, files)| (at, k, p, files))
                 });
                 tree.state.downcast_mut::<AreaState<K>>().press = found;
             }
             Event::Mouse(mouse::Event::CursorMoved { .. }) => {
                 let state = tree.state.downcast_mut::<AreaState<K>>();
                 let Some(p) = cursor.position() else { return };
-                if let Some((origin, key, preview)) = state.press.take() {
+                if let Some((origin, key, preview, files)) = state.press.take() {
                     if !far(origin, p) {
-                        state.press = Some((origin, key, preview));
+                        state.press = Some((origin, key, preview, files));
                         return;
                     }
-                    state.drag = Some(Active { source: key.clone(), preview, at: p, over: None });
+                    state.drag = Some(Active { source: key.clone(), preview, files, at: p, over: None });
                     if let Some(f) = &self.on_drag {
                         shell.publish(f(Some(key)));
                     }
@@ -1217,6 +1389,71 @@ mod tests {
         let moved: Vec<f32> = (0..4).map(|i| shift(i, 3, 1, 36.0)).collect();
         assert_eq!(moved, [0.0, 36.0, 36.0, 0.0]);
         assert!((0..4).all(|i| shift(i, 2, 3, 36.0) == 0.0), "over its own place: nothing moves");
+    }
+
+    #[test]
+    fn a_file_drag_leaves_the_window_only_outside_the_area_while_carrying_files() {
+        let area = Rectangle { x: 0.0, y: 0.0, width: 800.0, height: 600.0 };
+        assert!(!left_window(area, Point::new(10.0, 10.0), true), "inside: stays an in-app drag");
+        assert!(left_window(area, Point::new(-5.0, 10.0), true), "left of the window");
+        assert!(left_window(area, Point::new(10.0, 650.0), true), "below the window");
+        assert!(!left_window(area, Point::new(-5.0, 10.0), false), "no files: never handed over");
+    }
+
+    /// The operation protocol as a scrollable runs it: `scrollable` announces
+    /// its translation, `traverse` applies it to what is inside.
+    fn run_scrolled<K: DragKey>(
+        find: &mut FindTarget<K>,
+        translation: Vector,
+        inner: &mut [(Rectangle, TargetState<K>)],
+    ) {
+        let outer = Rectangle { x: 0.0, y: 0.0, width: 300.0, height: 200.0 };
+        find.scrollable(None, outer, outer, translation, &mut Scroll);
+        find.traverse(&mut |op| {
+            for (b, st) in inner.iter_mut() {
+                op.custom(None, *b, st as &mut dyn Any);
+            }
+        });
+    }
+
+    struct Scroll;
+    impl Scrollable for Scroll {
+        fn snap_to(&mut self, _: iced::widget::scrollable::RelativeOffset<Option<f32>>) {}
+        fn scroll_to(&mut self, _: iced::widget::scrollable::AbsoluteOffset<Option<f32>>) {}
+        fn scroll_by(&mut self, _: iced::widget::scrollable::AbsoluteOffset, _: Rectangle, _: Rectangle) {}
+    }
+
+    fn target(key: &'static str, y: f32, accept: bool) -> (Rectangle, TargetState<&'static str>) {
+        (Rectangle { x: 0.0, y, width: 300.0, height: 40.0 }, TargetState { key, accept, radius: 4.0, hovered: false })
+    }
+
+    #[test]
+    fn the_hit_test_adds_the_scroll_offset() {
+        // rows at 0, 40, 80 … inside a list scrolled down by 100px: the row
+        // drawn at y=10 is the third one (its unscrolled bounds start at 80)
+        let mut rows =
+            vec![target("a", 0.0, true), target("b", 40.0, true), target("c", 80.0, true), target("d", 120.0, false)];
+        let mut find = FindTarget::<&str>::at(Point::new(10.0, 10.0), None);
+        run_scrolled(&mut find, Vector::new(0.0, 100.0), &mut rows);
+        assert_eq!(find.found, Some(("c", true)));
+        assert_eq!(find.accepting(), Some("c"));
+        // the same point unscrolled is the first row
+        let mut find = FindTarget::<&str>::at(Point::new(10.0, 10.0), None);
+        run_scrolled(&mut find, Vector::ZERO, &mut rows);
+        assert_eq!(find.found, Some(("a", true)));
+        // a target that does not accept is found but not accepting
+        let mut find = FindTarget::<&str>::at(Point::new(10.0, 25.0), None);
+        run_scrolled(&mut find, Vector::new(0.0, 100.0), &mut rows);
+        assert_eq!(find.found, Some(("d", false)));
+        assert_eq!(find.accepting(), None);
+        // an in-app drag never lands on its own source
+        let mut find = FindTarget::at(Point::new(10.0, 10.0), Some("a"));
+        run_scrolled(&mut find, Vector::ZERO, &mut rows);
+        assert_eq!(find.found, Some(("a", false)));
+        // outside every row: nothing
+        let mut find = FindTarget::<&str>::at(Point::new(10.0, 190.0), None);
+        run_scrolled(&mut find, Vector::ZERO, &mut rows);
+        assert_eq!(find.found, None);
     }
 
     #[test]

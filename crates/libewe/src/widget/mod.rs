@@ -134,8 +134,8 @@ pub use textarea::{Textarea, textarea};
 pub use about::{About, about, debug_info};
 pub use app_icon::{AppIcon, app_icon};
 pub use drag::{
-    DragArea, DragKey, DragSource, DropTarget, Dropped, Reorderable, drag_area, drag_source, drop_target, move_item,
-    reorderable,
+    DragArea, DragKey, DragSource, DropTarget, Dropped, FilesDropped, Reorderable, drag_area, drag_source, drop_target,
+    move_item, reorderable,
 };
 pub use icon_grid::{GridTile, IconGrid, grid_tile, icon_grid};
 pub use image::{

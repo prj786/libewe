@@ -532,6 +532,11 @@ pub enum Message<M> {
     Resized(window::Id, Size),
     /// A window was maximized or restored.
     Maximized(window::Id, bool),
+    /// A window's scale factor changed (for drag icons).
+    Rescaled(window::Id, f32),
+    /// The transfer worker reported something: widgets read the shared state
+    /// on the redraw this message causes.
+    Transfer(crate::transfer::Event),
     /// A key press: the key, its modifiers, whether a widget consumed it.
     Key(Key, Modifiers, bool),
     /// Write the changed window states (one tick after the last change).
@@ -659,9 +664,12 @@ fn update<A: App>(r: &mut Runtime<A>, message: Message<A::Message>) -> Task<Mess
             r.core.windows.retain(|w| w.id != id);
             r.core.windows.push(w);
             let w = r.core.windows.last().cloned().expect("just pushed");
-            r.app.window_opened(&r.core, &w).map(Message::App)
+            // the window's Wayland surface, for drops in and drags out
+            let attach = crate::transfer::attach(id).discard();
+            Task::batch([attach, r.app.window_opened(&r.core, &w).map(Message::App)])
         }
         Message::Closed(id) => {
+            crate::transfer::detach(id);
             let Some(i) = r.core.windows.iter().position(|w| w.id == id) else { return Task::none() };
             let w = r.core.windows.remove(i);
             r.core.remember(&w);
@@ -694,6 +702,11 @@ fn update<A: App>(r: &mut Runtime<A>, message: Message<A::Message>) -> Task<Mess
             }
             Task::none()
         }
+        Message::Rescaled(id, scale) => {
+            crate::transfer::set_scale(id, scale);
+            Task::none()
+        }
+        Message::Transfer(_) => Task::none(),
         Message::Key(key, modifiers, captured) => {
             let map = r.app.shortcuts();
             match map.dispatch(&key, modifiers, captured).cloned() {
@@ -731,9 +744,13 @@ fn subscription<A: App>(r: &Runtime<A>) -> Subscription<Message<A::Message>> {
             window::Event::Opened { size, .. } => Some(Message::Opened(id, size)),
             window::Event::Closed => Some(Message::Closed(id)),
             window::Event::Resized(size) => Some(Message::Resized(id, size)),
+            window::Event::Rescaled(scale) => Some(Message::Rescaled(id, scale)),
             _ => None,
         }),
     ];
+    if crate::transfer::in_use() {
+        subs.push(crate::transfer::events().map(Message::Transfer));
+    }
     if !r.app.shortcuts().is_empty() {
         subs.push(iced::event::listen_with(key_presses::<A::Message>));
     }
