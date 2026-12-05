@@ -73,6 +73,10 @@ impl<'a, Message> Accordion<'a, Message> {
         self.on_toggle = Some(Box::new(f));
         self
     }
+    pub fn on_toggle_maybe(mut self, f: Option<impl Fn(usize, bool) -> Message + 'a>) -> Self {
+        self.on_toggle = f.map(|f| Box::new(f) as Box<dyn Fn(usize, bool) -> Message + 'a>);
+        self
+    }
 }
 
 /// Lucide's `chevron-down` (`m6 9 6 6 6-6` on its 24 grid), turned by `turn`
