@@ -84,6 +84,19 @@ layout logic with `iced_test::Simulator` (`click`, `point_at`) instead.
   borders): apps draw their own header (`widget::shell::header_bar`).
 - The bundled Lucide font mixes old and new names; `icon::codepoint` resolves
   both through `ALIASES`. A missing name draws `circle-help` and logs in debug.
+- Animate with `crate::motion`. Loops and small tweens are self-driven
+  canvases (`motion::looping`, `motion::tweened`): they ask for frames only
+  while visible and moving, with no subscription and no message per frame.
+  Layout that changes over time keeps a `motion::Tween` in app state and
+  subscribes to `motion::frames(animating)`. Reduce motion: tweens cut; working
+  loops (spinner) run 3× slower; decorative ones (shimmer) stop.
+- iced draws a layer's quads before its text, so a fill that must cover text
+  (a badge on an icon) is drawn in `renderer.with_layer` — use
+  `widget::paint::anchored`, which also lets it overflow like CSS `absolute`.
+- A `Column`/`Row` takes on a `Fill` child's width when it is pushed; set
+  `.width(Length::Shrink)` *after* the pushes for a max-content column (see
+  `widget::key_value`). No negative margins: `Row::spacing` may be negative
+  (avatar stacks).
 - zbus's default `RequestName` flags are `AllowReplacement | ReplaceExisting |
   DoNotQueue`: a `connection::Builder::name()` that does not clear the first
   two lets every new process steal the name (`app/single.rs` clears them).

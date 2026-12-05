@@ -17,6 +17,8 @@ use ewe::widget::{ControlSize, app_shell, button, column, nav_order, nav_shortcu
 pub mod pages;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_display;
 
 pub use pages::Page;
 
