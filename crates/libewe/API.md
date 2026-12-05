@@ -139,8 +139,11 @@ a noun (`back(msg)`), or two closures in one setter.
 - Kept on their own because they are neither: `AvatarSize` (six steps, 24 …
   96px), `DialogSize` (widths). Row height is `Density` (List rows and the
   Virtual list — a row with a description is `Tall`; `row_height(px)` for the
-  rest), not a size; a Virtual grid takes `cell(Size)` and `gap(px)`; Table
-  says `dense()`; Card and Empty state say `compact()`.
+  rest), not a size; a Virtual grid takes `cell(Size)` and `gap(px)` — the
+  cell's width is the least a column takes, and the columns stretch to share
+  the width like CSS `repeat(auto-fill, minmax(w, 1fr))` (`stretch(false)`:
+  exact cells, the block centred); Table says `dense()`; Card and Empty state
+  say `compact()`.
 
 `widget::size` documents the table in code; a new component adds its row there
 and here.

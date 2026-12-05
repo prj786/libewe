@@ -252,6 +252,29 @@ fn a_grid_moves_by_rows_and_columns() {
 }
 
 #[test]
+fn a_grid_stretches_its_columns_to_the_width_unless_told_not_to() {
+    let cells = |stretch: bool| -> Element<'static, Msg> {
+        virtual_grid(100, |i| text(format!("Cell {i}")).into())
+            .cell(Size::new(96.0, 96.0))
+            .gap(8.0)
+            .stretch(stretch)
+            .on_select(Msg::Pick)
+            .into()
+    };
+    let centre = |s: &mut Sim<'_>, label: &str| s.find(label).expect("on screen").bounds().center().x;
+    // 600px: five columns (5 × 96 + 4 × 8 = 512); stretched, each is 113.6 wide
+    let mut s = sim(cells(true));
+    let (first, fifth) = (centre(&mut s, "Cell 0"), centre(&mut s, "Cell 4"));
+    assert!((first - 56.8).abs() < 1.0, "the first column starts at x 0: {first}");
+    assert!((fifth - (600.0 - 56.8)).abs() < 1.0, "the last ends at the right edge: {fifth}");
+    assert!(s.find("Cell 5").is_ok(), "the sixth cell starts the second row");
+    // exact cells: the 512px block is centred, 44px in
+    let mut s = sim(cells(false));
+    let first = centre(&mut s, "Cell 0");
+    assert!((first - (44.0 + 48.0)).abs() < 1.0, "{first}");
+}
+
+#[test]
 fn tab_into_a_scrollable_scrolls_the_focused_button_into_view() {
     let buttons = column((0..40).map(|i| button(format!("Button {i}")).on_press(Msg::Press(i)).into())).spacing(8);
     let mut s = sim(scrollable(buttons).height(Length::Fill));
