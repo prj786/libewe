@@ -214,7 +214,7 @@ ewe-gallery` (`--page=controls` opens a page).
 | `alert` — `inline_alert` | Inline alert | Feedback |
 | `empty_state` | Empty state | Feedback |
 | `progress`, `progress_ring`, `spinner`, `skeleton`, `meter`, `steps` | Progress bar, Progress ring, Spinner, Skeleton, Meter, Step indicator | Feedback |
-| `menu` — `menu_button`, `context_menu` | Menu | Menus and overlays |
+| `menu` — `menu_button`, `context_menu`, `menu_at` | Menu | Menus and overlays |
 | `popover` | Popover | Menus and overlays |
 | `tooltip` | Tooltip | Menus and overlays |
 | `dialog` — `dialog`, `alert_dialog`, `modal`, `sheet`, `with_sheet` | Dialog, Sheet | Menus and overlays |
@@ -559,7 +559,7 @@ back end stays, the front end becomes `view` + `update`.
 | `<Tabs>` | `tabs(selected).push(tab(..)).on_change(..)` |
 | `<Dialog>`, `<AlertDialog>` | `modal(base, Some(dialog(..)))`, `alert_dialog(..).danger()` |
 | `Sheet.svelte` | `with_sheet(base, Some(sheet(..)))` |
-| `<DropdownMenu>`, `<ContextMenu>` | `menu_button(trigger, menu())`, `context_menu(content, menu())` |
+| `<DropdownMenu>`, `<ContextMenu>` | `menu_button(trigger, menu())`, `context_menu(content, menu())`; a menu in app state: `menu_at(base, Some((MenuAt::Pointer, menu()))).on_close(..)` |
 | `<Popover>`, `<Tooltip>` | `popover`, `tooltip(content, "tip")` |
 | toasts (sonner) | `Toasts` in the state, `toaster(..)`, `toast(..).action(..)` |
 | `<Badge>`, `<Avatar>`, `<Separator>` | `badge`, `avatar`, `divider` |

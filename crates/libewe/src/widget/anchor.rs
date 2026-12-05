@@ -12,7 +12,8 @@
 //! - **Closing:** Esc, a click outside, or — for menus and pickers — any
 //!   message the content publishes (choosing an item closes the whole menu).
 //! - **Open state** is either the widget's own (a trigger that toggles it, a
-//!   right-click) or the app's (`with_popover(anchor, Some(popover))`).
+//!   right-click) or the app's (`with_popover(anchor, Some(popover))`,
+//!   `menu_at(base, Some((at, menu)))`).
 
 use std::time::Instant;
 
@@ -148,6 +149,11 @@ pub(crate) struct State {
     pub by_keyboard: bool,
     /// Where a context menu was asked for (content coordinates).
     pub at: Point,
+    /// A layer (`menu_at`): where the last right press inside it landed…
+    pub pressed: Option<Point>,
+    /// …and what its menu is anchored to, fixed as it opens (content coordinates;
+    /// a point has no size).
+    pub anchor: Rectangle,
     pub levels: Vec<Level>,
 }
 
@@ -196,6 +202,25 @@ pub(crate) enum Target<'a, Message> {
     Plain(Element<'a, Message>),
     /// App content; a right-click inside opens the overlay at the pointer.
     Context(Element<'a, Message>),
+    /// App content under a menu the app opens at a place (`menu_at`): the
+    /// widget remembers where right presses land, the app says when it opens.
+    Layer(Element<'a, Message>),
+}
+
+/// Where a layer's menu opens (`menu_at`).
+#[derive(Debug, Clone, PartialEq)]
+pub enum MenuAt {
+    /// At the pointer: where the last right press inside the base landed —
+    /// a row's own right-click handler asked for the menu. The middle of the
+    /// base when there was none.
+    Pointer,
+    /// At a point of the base (the window's coordinates when the base is the
+    /// window).
+    Point(Point),
+    /// Under the widget with this id (a `container(..).id(..)`, a field, any
+    /// focusable), `space-xs` away like a menu button's menu: the Menu key at
+    /// the selection. The middle of the base when it is not in view.
+    Widget(Id),
 }
 
 pub(crate) enum Content<'a, Message> {
@@ -223,6 +248,8 @@ pub(crate) struct Anchored<'a, Message> {
     /// Focusables to pass over when focus moves in (a popover's header close
     /// button): focus lands on the next one, or the first when there is none.
     pub focus_skip: usize,
+    /// A layer's menu: where it opens.
+    pub at: MenuAt,
 }
 
 /// When an opening overlay moves keyboard focus into its content (its first
@@ -250,6 +277,7 @@ impl<'a, Message> Anchored<'a, Message> {
             ring_when_open: None,
             focus_on_open: FocusOnOpen::Keyboard,
             focus_skip: 0,
+            at: MenuAt::Pointer,
         }
     }
 
@@ -324,7 +352,7 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Anchored<'a, 
     fn children(&self) -> Vec<Tree> {
         let target = match &self.target {
             Target::Toggle(e) => Tree::new(e),
-            Target::Plain(e) | Target::Context(e) => Tree::new(e),
+            Target::Plain(e) | Target::Context(e) | Target::Layer(e) => Tree::new(e),
         };
         let mut v = vec![target];
         if let Some(c) = &self.content {
@@ -340,7 +368,7 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Anchored<'a, 
         }
         match &self.target {
             Target::Toggle(e) => tree.children[0].diff(e),
-            Target::Plain(e) | Target::Context(e) => tree.children[0].diff(e),
+            Target::Plain(e) | Target::Context(e) | Target::Layer(e) => tree.children[0].diff(e),
         }
         match &self.content {
             None => tree.children.truncate(1),
@@ -360,14 +388,14 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Anchored<'a, 
     fn size(&self) -> Size<Length> {
         match &self.target {
             Target::Toggle(e) => e.as_widget().size(),
-            Target::Plain(e) | Target::Context(e) => e.as_widget().size(),
+            Target::Plain(e) | Target::Context(e) | Target::Layer(e) => e.as_widget().size(),
         }
     }
 
     fn size_hint(&self) -> Size<Length> {
         match &self.target {
             Target::Toggle(e) => e.as_widget().size_hint(),
-            Target::Plain(e) | Target::Context(e) => e.as_widget().size_hint(),
+            Target::Plain(e) | Target::Context(e) | Target::Layer(e) => e.as_widget().size_hint(),
         }
     }
 
@@ -375,7 +403,7 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Anchored<'a, 
         let t = &mut tree.children[0];
         match &mut self.target {
             Target::Toggle(e) => e.as_widget_mut().layout(t, renderer, limits),
-            Target::Plain(e) | Target::Context(e) => e.as_widget_mut().layout(t, renderer, limits),
+            Target::Plain(e) | Target::Context(e) | Target::Layer(e) => e.as_widget_mut().layout(t, renderer, limits),
         }
     }
 
@@ -383,7 +411,9 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Anchored<'a, 
         let t = &mut tree.children[0];
         match &mut self.target {
             Target::Toggle(e) => e.as_widget_mut().operate(t, layout, renderer, operation),
-            Target::Plain(e) | Target::Context(e) => e.as_widget_mut().operate(t, layout, renderer, operation),
+            Target::Plain(e) | Target::Context(e) | Target::Layer(e) => {
+                e.as_widget_mut().operate(t, layout, renderer, operation)
+            }
         }
     }
 
@@ -427,6 +457,18 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Anchored<'a, 
             Target::Plain(e) => {
                 e.as_widget_mut().update(&mut children[0], event, layout, cursor, renderer, clipboard, shell, viewport);
             }
+            Target::Layer(e) => {
+                e.as_widget_mut().update(&mut children[0], event, layout, cursor, renderer, clipboard, shell, viewport);
+                // remembered whoever took the press (a row asking for its menu)
+                if let Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Right)) = event
+                    && let Some(p) = cursor.position_over(layout.bounds())
+                {
+                    state.pressed = Some(p);
+                    // a right press beside an open menu closed it; when the app
+                    // opens one again it starts over, here
+                    state.was_open = false;
+                }
+            }
             Target::Context(e) => {
                 e.as_widget_mut().update(&mut children[0], event, layout, cursor, renderer, clipboard, shell, viewport);
                 let right = matches!(event, Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Right)));
@@ -461,7 +503,7 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Anchored<'a, 
         let t = &tree.children[0];
         match &self.target {
             Target::Toggle(e) => e.as_widget().mouse_interaction(t, layout, cursor, viewport, renderer),
-            Target::Plain(e) | Target::Context(e) => {
+            Target::Plain(e) | Target::Context(e) | Target::Layer(e) => {
                 e.as_widget().mouse_interaction(t, layout, cursor, viewport, renderer)
             }
         }
@@ -481,7 +523,7 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Anchored<'a, 
         let t = &tree.children[0];
         match &self.target {
             Target::Toggle(e) => e.as_widget().draw(t, renderer, theme, style, layout, cursor, viewport),
-            Target::Plain(e) | Target::Context(e) => {
+            Target::Plain(e) | Target::Context(e) | Target::Layer(e) => {
                 e.as_widget().draw(t, renderer, theme, style, layout, cursor, viewport)
             }
         }
@@ -521,17 +563,38 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Anchored<'a, 
                     .as_widget_mut()
                     .overlay(target_tree, layout, renderer, viewport, translation)
                     .map(|inner| overlay::Element::new(Box::new(UnitOverlay { inner }))),
-                Target::Plain(e) | Target::Context(e) => {
+                Target::Plain(e) | Target::Context(e) | Target::Layer(e) => {
                     e.as_widget_mut().overlay(target_tree, layout, renderer, viewport, translation)
                 }
             };
         }
 
+        if let Target::Layer(e) = &mut self.target
+            && !state.was_open
+        {
+            // where the menu goes is settled once, as it opens
+            let bounds = layout.bounds();
+            state.anchor = match &self.at {
+                MenuAt::Pointer => Rectangle::new(state.pressed.unwrap_or(bounds.center()), Size::ZERO),
+                MenuAt::Point(p) => Rectangle::new(*p, Size::ZERO),
+                MenuAt::Widget(id) => {
+                    let mut find = FindBounds { id, offset: Vector::ZERO, pending: Vector::ZERO, found: None };
+                    e.as_widget_mut().operate(target_tree, layout, renderer, &mut find);
+                    find.found.unwrap_or(Rectangle::new(bounds.center(), Size::ZERO))
+                }
+            };
+        }
         let anchor = match self.target {
             Target::Context(_) => Rectangle::new(state.at + translation, Size::ZERO),
+            Target::Layer(_) => state.anchor + translation,
             _ => layout.bounds() + translation,
         };
-        let gap = if matches!(self.target, Target::Context(_)) { 0.0 } else { self.gap };
+        // a menu at a point touches it; one under a widget keeps the gap
+        let gap = match self.target {
+            Target::Context(_) => 0.0,
+            Target::Layer(_) if anchor.width == 0.0 && anchor.height == 0.0 => 0.0,
+            _ => self.gap,
+        };
         let closer = Closer { controlled: self.controlled.is_some(), on_close: self.on_close.as_ref() };
         let content_tree = &mut rest[0];
         if !state.was_open {
@@ -552,17 +615,28 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Anchored<'a, 
         if state.levels.is_empty() {
             state.levels.push(Level::default());
         }
+        // a layer keeps the overlays of what is under it (a tooltip, a dialog)
+        let under = match &mut self.target {
+            Target::Layer(e) => e.as_widget_mut().overlay(target_tree, layout, renderer, viewport, translation),
+            _ => None,
+        };
         match self.content.as_mut()? {
-            Content::Menu(m) => Some(overlay::Element::new(Box::new(MenuOverlay::new(
-                m,
-                content_tree,
-                state,
-                closer,
-                0,
-                anchor,
-                self.placement,
-                gap,
-            )))),
+            Content::Menu(m) => {
+                let menu = overlay::Element::new(Box::new(MenuOverlay::new(
+                    m,
+                    content_tree,
+                    state,
+                    closer,
+                    0,
+                    anchor,
+                    self.placement,
+                    gap,
+                )));
+                Some(match under {
+                    Some(under) => overlay::Group::with_children(vec![under, menu]).overlay(),
+                    None => menu,
+                })
+            }
             Content::Plain(e) => Some(overlay::Element::new(Box::new(PlainOverlay {
                 content: e,
                 tree: content_tree,
@@ -766,6 +840,69 @@ impl<Message> Overlay<Message, Theme, Renderer> for UnitOverlay<'_> {
 
     fn index(&self) -> f32 {
         self.inner.as_overlay().index()
+    }
+}
+
+/// The bounds of the widget with `id`, as drawn: what scrollables on the way
+/// moved their content by is taken off (they report it unscrolled).
+struct FindBounds<'i> {
+    id: &'i Id,
+    /// The scroll of the scrollables around the widget being visited.
+    offset: Vector,
+    /// A scrollable's scroll, for the children it is about to traverse.
+    pending: Vector,
+    found: Option<Rectangle>,
+}
+
+impl FindBounds<'_> {
+    fn hit(&mut self, id: Option<&Id>, bounds: Rectangle) {
+        if self.found.is_none() && id == Some(self.id) {
+            self.found = Some(bounds - self.offset);
+        }
+    }
+}
+
+impl Operation for FindBounds<'_> {
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
+        if self.found.is_some() {
+            return;
+        }
+        let outer = self.offset;
+        self.offset += self.pending;
+        self.pending = Vector::ZERO;
+        operate(self);
+        self.offset = outer;
+    }
+    fn container(&mut self, id: Option<&Id>, bounds: Rectangle) {
+        self.hit(id, bounds);
+    }
+    fn scrollable(
+        &mut self,
+        id: Option<&Id>,
+        bounds: Rectangle,
+        _content: Rectangle,
+        translation: Vector,
+        _state: &mut dyn iced::advanced::widget::operation::Scrollable,
+    ) {
+        self.hit(id, bounds);
+        self.pending = translation;
+    }
+    fn focusable(&mut self, id: Option<&Id>, bounds: Rectangle, _state: &mut dyn FocusableState) {
+        self.hit(id, bounds);
+    }
+    fn text_input(
+        &mut self,
+        id: Option<&Id>,
+        bounds: Rectangle,
+        _state: &mut dyn iced::advanced::widget::operation::TextInput,
+    ) {
+        self.hit(id, bounds);
+    }
+    fn text(&mut self, id: Option<&Id>, bounds: Rectangle, _text: &str) {
+        self.hit(id, bounds);
+    }
+    fn custom(&mut self, id: Option<&Id>, bounds: Rectangle, _state: &mut dyn std::any::Any) {
+        self.hit(id, bounds);
     }
 }
 

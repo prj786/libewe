@@ -95,7 +95,8 @@ a noun (`back(msg)`), or two closures in one setter.
 ### Deliberate exceptions
 
 - **Adders take `(label, message)`**: an item and what it does belong together —
-  `Dialog::primary_action` / `secondary_action`, `Toast::action`,
+  `Dialog::primary_action` / `secondary_action` / `action` (another answer,
+  a default button between them), `Toast::action`,
   `Breadcrumb::item`, `TextField::trailing_action(icon, label, msg)`,
   `Combobox::chosen(values, on_remove)`.
 - **Tasks are functions**: `virtual_list::scroll_to(id, index)`,
@@ -113,7 +114,12 @@ a noun (`back(msg)`), or two closures in one setter.
   `with_sheet(base, sheet)`, `with_popover(anchor, popover)`. `drag_area`
   is a layer too, but a builder (`drag_area(content).on_drop(..)`), and its
   sources and targets are wrappers: `drag_source(content, key)`,
-  `drop_target(content, key)`.
+  `drop_target(content, key)`. So is `menu_at(base, Some((MenuAt::Pointer,
+  menu)))` — a menu the app holds in its state, opened at the pointer (the
+  last right press inside `base`: a row asked for it), at a `Point`, or under
+  a `Widget(id)` (the Menu key at the selection) — because a `Menu` has no
+  close of its own: `.on_close(msg)` and `.from_keyboard(bool)` are on the
+  layer.
 - **Transfers are functions in `ewe::transfer`**, not builders: `drops()` /
   `events()` (subscriptions: `DropEvent::{Enter, Motion, Leave, Drop}`,
   `DragOutcome`), `respond(Response)` (synchronous, cheap: the answer to the
@@ -206,6 +212,7 @@ there are:
 | Sheet | on | on | closes |
 | Toast | on with an action, off when busy | — (toasts time out) | — |
 | Menu, Select, Combobox, Date picker | — | always | closes |
+| Menu the app holds (`menu_at`) | — | always | closes; choosing an item sends its message, then `on_close` |
 
 ## Tooltips
 

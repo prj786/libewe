@@ -147,14 +147,16 @@ pub use status::{StatusKind, StatusPage, status_empty, status_error, status_load
 pub use toolbar::{Tool, ToolChoice, ToolElement, ToolItem, Toolbar, tool, tool_choice, tool_element, toolbar};
 pub use tree::{TreeNode, TreeView, tree, tree_node};
 
-pub use anchor::{Placement, Trigger};
+pub use anchor::{MenuAt, Placement, Trigger};
 pub use calendar::{Calendar, Date, DateText, Time, Weekday, calendar};
 pub use datetime::{DatePicker, HourCycle, TimeField, TimeSegment, date_picker, time_field};
 pub use dialog::{Dialog, DialogSize, Sheet, SheetSide, alert_dialog, dialog, modal, sheet, with_sheet};
 pub use drop_zone::{
     DropState, FileDrop, FileDropEvent, FileDropZone, FileRow, file_drop_events, file_drop_zone, file_row,
 };
-pub use menu::{ContextMenu, Menu, MenuButton, MenuItem, context_menu, menu, menu_button, menu_item};
+pub use menu::{
+    ContextMenu, Menu, MenuButton, MenuItem, MenuLayer, context_menu, menu, menu_at, menu_button, menu_item,
+};
 pub use popover::{Popover, popover, popover_button, with_popover};
 pub use toast::{Toast, ToastEvent, ToastId, Toasts, toast, toaster};
 pub use tooltip::{Tip, Tooltip, TooltipPosition, tip, tooltip};
