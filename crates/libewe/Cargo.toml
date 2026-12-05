@@ -12,6 +12,8 @@ name = "ewe"
 
 [dependencies]
 ewe-tokens = { workspace = true }
+# ewe.conf, XDG, entries, icons, default apps, portals, notifications, i18n, crash log
+ewe-desktop = { workspace = true }
 iced = { workspace = true, features = ["wgpu", "tiny-skia", "wayland", "x11", "crisp", "thread-pool", "tokio", "advanced", "svg", "image", "canvas", "lazy", "markdown", "qr_code"] }
 serde = { workspace = true }
 serde_json = { workspace = true }

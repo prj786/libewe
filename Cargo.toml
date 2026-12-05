@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/ewe-tokens", "crates/libewe", "examples/gallery"]
+members = ["crates/ewe-tokens", "crates/ewe-desktop", "crates/libewe", "examples/gallery"]
 
 [workspace.package]
 version = "0.1.0-alpha.1"
@@ -11,6 +11,7 @@ rust-version = "1.88"
 
 [workspace.dependencies]
 ewe-tokens = { path = "crates/ewe-tokens" }
+ewe-desktop = { path = "crates/ewe-desktop" }
 libewe = { path = "crates/libewe" }
 iced = { version = "0.14", default-features = false }
 serde = { version = "1", features = ["derive"] }
