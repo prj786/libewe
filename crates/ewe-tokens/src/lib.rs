@@ -435,6 +435,36 @@ pub struct Accessibility {
     pub text_scale: f32,
 }
 
+/// One accent preset (`accent_presets` in the token file): what the Accent
+/// picker offers. `ink` is the check mark colour that reads on `color`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AccentPreset {
+    pub name: String,
+    pub color: Rgba,
+    pub ink: Rgba,
+}
+
+impl AccentPreset {
+    fn read_all(v: Option<&Value>, fb: &[AccentPreset]) -> Vec<AccentPreset> {
+        let Some(list) = v.and_then(Value::as_array) else { return fb.to_vec() };
+        let presets: Vec<AccentPreset> = list
+            .iter()
+            .filter_map(|p| {
+                let name = p.get("name")?.as_str()?.to_string();
+                let color = Rgba::parse(p.get("hex")?.as_str()?)?;
+                // a preset without ink gets whichever of black/white contrasts more
+                let ink = p.get("ink").and_then(Value::as_str).and_then(Rgba::parse).unwrap_or_else(|| {
+                    let black = Rgba::from_rgba8(0, 0, 0, 255);
+                    let white = Rgba::from_rgba8(255, 255, 255, 255);
+                    if color.contrast(black) >= color.contrast(white) { black } else { white }
+                });
+                Some(AccentPreset { name, color, ink })
+            })
+            .collect();
+        if presets.is_empty() { fb.to_vec() } else { presets }
+    }
+}
+
 /// Which scheme produced these tokens.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Scheme {
@@ -457,6 +487,8 @@ pub struct Tokens {
     pub shadow: Shadows,
     pub surface: Surface,
     pub accessibility: Accessibility,
+    /// The accent presets the Accent picker offers (Ewellow first).
+    pub accent_presets: Vec<AccentPreset>,
 }
 
 static DARK: OnceLock<Tokens> = OnceLock::new();
@@ -551,6 +583,7 @@ impl Tokens {
                 increase_contrast: false,
                 text_scale: 100.0,
             },
+            accent_presets: Vec::new(),
         }
     }
 
@@ -639,6 +672,7 @@ impl Tokens {
                 increase_contrast: b(acc, "increase_contrast", fa.increase_contrast),
                 text_scale: f(acc, "text_scale", fa.text_scale),
             },
+            accent_presets: AccentPreset::read_all(v.get("accent_presets"), &fb.accent_presets),
         })
     }
 }

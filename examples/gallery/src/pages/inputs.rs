@@ -4,9 +4,9 @@
 use ewe::app::Core;
 use ewe::prelude::*;
 use ewe::theme::{Container, Progress, TextField};
+use ewe::iced::widget::{checkbox, radio, slider};
 use ewe::widget::{
-    checkbox, column, container, page, pick_list, progress_bar, radio, row, rule, section_header, slider,
-    text_input, toggler,
+    column, container, page, pick_list, progress_bar, row, rule, section_header, text_input, toggler,
 };
 
 use crate::{Gallery, Message};

@@ -14,6 +14,7 @@ pub mod avatar;
 pub mod badge;
 pub mod breadcrumb;
 pub mod button;
+pub mod button_group;
 pub mod card;
 pub mod divider;
 pub mod ellipsis;
@@ -33,7 +34,21 @@ pub mod steps;
 pub mod table;
 pub mod tabs;
 pub mod tag;
-pub mod toggle;
+
+// Form controls (feat/controls)
+mod input;
+pub mod accent_picker;
+mod marks;
+pub mod choice;
+pub mod field;
+pub mod segmented;
+pub mod select;
+pub mod shortcut;
+pub mod slider;
+pub mod stepper;
+pub mod switch;
+pub mod text_field;
+pub mod textarea;
 
 pub use accordion::{Accordion, AccordionItem, accordion, accordion_item};
 pub use alert::{InlineAlert, inline_alert};
@@ -61,10 +76,23 @@ pub use tag::{Tag, TagSize, tag};
 pub use shell::{
     NavGroup, NavItem, app_shell, header_bar, mark, nav_order, nav_shortcut, nav_shortcuts, page, side_nav, window,
 };
-pub use toggle::{check, radio_button, switch};
+
+pub use accent_picker::{AccentPicker, accent_picker};
+pub use button_group::{ButtonGroup, GroupItem, SplitButton, button_group, split_button};
+pub use choice::{Checkbox, Radio, RadioGroup, RadioOption, check, checkbox, radio, radio_button, radio_group};
+pub use field::{Field, field, helper_line};
+pub use input::FieldMetrics;
+pub use segmented::{Segment, SegmentedControl, segmented};
+pub use select::{Combobox, Select, combobox, select};
+pub use shortcut::{Shortcut, ShortcutRecorder, shortcut_recorder};
+pub use slider::{Slider, SliderSize, slider};
+pub use stepper::{NumberStepper, number_stepper};
+pub use switch::{Switch, SwitchRow, SwitchSize, switch, switch_row};
+pub use text_field::{SearchField, TextField, search_field, text_field};
+pub use textarea::{Textarea, textarea};
 
 pub use iced::widget::{
-    Column, Row, Space, Stack, checkbox, column, combo_box, container, keyed_column, lazy,
-    mouse_area, opaque, pick_list, progress_bar, radio, responsive, row, rule, scrollable, slider,
-    rich_text, space, span, stack, text, text_editor, text_input, toggler,
+    Column, Row, Space, Stack, column, combo_box, container, keyed_column, lazy, mouse_area, opaque,
+    pick_list, progress_bar, responsive, rich_text, row, rule, scrollable, space, span, stack, text,
+    text_editor, text_input, toggler,
 };

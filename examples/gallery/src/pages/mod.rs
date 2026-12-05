@@ -12,6 +12,7 @@ use ewe::widget::{NavGroup, NavItem};
 use crate::{Gallery, Message};
 
 mod buttons;
+pub mod controls;
 mod display;
 mod feedback;
 pub mod focus;
@@ -31,6 +32,7 @@ pub enum Page {
     Feedback,
     Layout,
     Focus,
+    Controls,
 }
 
 impl Page {
@@ -43,6 +45,7 @@ impl Page {
         Page::Feedback,
         Page::Layout,
         Page::Focus,
+        Page::Controls,
     ];
 
     /// The page's name in screenshots and `--page=`.
@@ -52,6 +55,7 @@ impl Page {
             Page::Buttons => "buttons",
             Page::Inputs => "inputs",
             Page::Lists => "lists",
+            Page::Controls => "controls",
             Page::Display => "display",
             Page::Feedback => "feedback",
             Page::Layout => "layout",
@@ -70,6 +74,7 @@ static GROUPS: LazyLock<Vec<NavGroup<Page>>> = LazyLock::new(|| {
         NavGroup::new(vec![
             NavItem::new(Page::Buttons, "Buttons", "mouse-pointer-click"),
             NavItem::new(Page::Inputs, "Inputs", "text-cursor-input"),
+            NavItem::new(Page::Controls, "Form controls", "sliders-horizontal"),
             NavItem::new(Page::Lists, "Lists and settings", "list").badge("3"),
             NavItem::new(Page::Display, "Display", "tag"),
             NavItem::new(Page::Feedback, "Feedback", "loader-circle"),
@@ -90,6 +95,7 @@ pub fn view<'a>(g: &'a Gallery, core: &'a Core) -> Element<'a, Message> {
         Page::Buttons => buttons::view(g, core),
         Page::Inputs => inputs::view(g, core),
         Page::Lists => lists::view(g, core),
+        Page::Controls => controls::view(g, core),
         Page::Display => display::view(g, core),
         Page::Feedback => feedback::view(g, core),
         Page::Layout => layout::view(g, core),
