@@ -327,7 +327,7 @@ fn steppers(g: &Gallery) -> Element<'_, Message> {
     column![
         wrap(vec![
             cell("Default", number_stepper(n("stepper", 4.0), set("stepper")).range(0..=32), s.control_2xl * 2.5),
-            cell("Focus target", number_stepper(n("stepper-12", 12.0), set("stepper-12")).range(0..=32), s.control_2xl * 2.5),
+            cell("Two digits", number_stepper(n("stepper-12", 12.0), set("stepper-12")).range(0..=32), s.control_2xl * 2.5),
             cell("At minimum", number_stepper(1, set("min")).range(1..=10), s.control_2xl * 2.5),
             cell("Error", number_stepper(99, set("err")).range(0..=999).invalid(true), s.control_2xl * 2.5),
             cell("Disabled", number_stepper(4, set("dis")).disabled(true), s.control_2xl * 2.5),

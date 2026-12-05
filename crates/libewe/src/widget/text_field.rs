@@ -46,7 +46,6 @@ pub struct TextField<'a, Message> {
     disabled: bool,
     invalid: bool,
     mono: bool,
-    centered: bool,
     id: Option<iced::widget::Id>,
     width: Length,
     label: Option<String>,
@@ -76,7 +75,6 @@ pub fn text_field<'a, Message>(placeholder: impl Into<String>, value: impl Into<
         disabled: false,
         invalid: false,
         mono: false,
-        centered: false,
         id: None,
         width: Length::Fill,
         label: None,
@@ -219,19 +217,16 @@ impl<'a, Message: Clone + 'a> From<TextField<'a, Message>> for Element<'a, Messa
         if disabled {
             // nothing to type into: the value (or placeholder) as plain text
             let shown = if f.value.is_empty() { f.placeholder.clone() } else { f.value.clone() };
-            let mut words = text(shown)
+            let words = text(shown)
                 .size(m.font_size)
                 .line_height(Pixels(m.line_height))
                 .font(face)
                 .wrapping(text::Wrapping::None)
                 .width(Length::Fill)
                 .class(TextClass::Disabled);
-            if f.centered {
-                words = words.align_x(iced::alignment::Horizontal::Center);
-            }
             content = content.push(words);
         } else {
-            let look = InputLook { m, face, secure: f.secure, centered: f.centered, id: f.id.clone() };
+            let look = InputLook { m, face, secure: f.secure, id: f.id.clone() };
             let input: Element<'a, Message> = if f.read_only {
                 filter_map(look.apply(text_input(&f.placeholder, &f.value)).on_input(|_| ()), |()| None::<Message>)
             } else {
@@ -308,7 +303,6 @@ struct InputLook {
     m: super::input::FieldMetrics,
     face: iced::Font,
     secure: bool,
-    centered: bool,
     id: Option<iced::widget::Id>,
 }
 
@@ -322,9 +316,6 @@ impl InputLook {
             .secure(self.secure)
             .width(Length::Fill)
             .class(InputClass::Bare);
-        if self.centered {
-            input = input.align_x(iced::alignment::Horizontal::Center);
-        }
         if let Some(id) = self.id.clone() {
             input = input.id(id);
         }

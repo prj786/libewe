@@ -56,9 +56,9 @@ static GROUPS: LazyLock<Vec<NavGroup<Page>>> = LazyLock::new(|| {
         NavGroup::new(vec![
             NavItem::new(Page::Buttons, "Buttons", "mouse-pointer-click"),
             NavItem::new(Page::Inputs, "Inputs", "text-cursor-input"),
+            NavItem::new(Page::Controls, "Form controls", "sliders-horizontal"),
             NavItem::new(Page::Lists, "Lists and settings", "list").badge("3"),
             NavItem::new(Page::Focus, "Keyboard focus", "keyboard"),
-            NavItem::new(Page::Controls, "Form controls", "sliders-horizontal"),
         ])
         .heading("Components"),
     ]

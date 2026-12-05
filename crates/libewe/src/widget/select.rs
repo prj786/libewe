@@ -246,6 +246,8 @@ where
 // Combobox
 // ---------------------------------------------------------------------------
 
+type RemoveFn<'a, Message> = Box<dyn Fn(usize) -> Message + 'a>;
+
 /// A combobox. Build with [`combobox`].
 pub struct Combobox<'a, T, Message>
 where
@@ -259,7 +261,7 @@ where
     label: Option<String>,
     helper: Option<String>,
     error: Option<String>,
-    chosen: Option<(Vec<String>, Box<dyn Fn(usize) -> Message + 'a>)>,
+    chosen: Option<(Vec<String>, RemoveFn<'a, Message>)>,
 }
 
 /// A combobox over the options in `state` (which the app owns, built with
