@@ -1,0 +1,44 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    # ewe is Arch-only: build and test on Arch
+    container: archlinux:base-devel
+    steps:
+      - name: Packages
+        run: pacman -Syu --noconfirm --needed rust git pkgconf fontconfig libxkbcommon wayland vulkan-icd-loader noto-fonts jq
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            ~/.cargo/bin
+            target
+          key: cargo-${{ hashFiles('Cargo.lock') }}
+          restore-keys: cargo-
+      - name: cargo ewe
+        run: test -x ~/.cargo/bin/cargo-ewe || cargo install --locked --git https://github.com/prj786/libewe cargo-ewe
+      # fmt, clippy -D warnings, tests and the token lint; one JSON object, `ok` says
+      - name: Check
+        run: |
+          export PATH="$HOME/.cargo/bin:$PATH"
+          cargo ewe check | tee check.json
+          jq -e .ok check.json
+      # every view state in Ewe Dark and Ewe Light; against tests/golden once it exists
+      - name: Screenshots
+        run: |
+          export PATH="$HOME/.cargo/bin:$PATH"
+          if [ -d tests/golden ]; then cargo ewe shot --check | tee shots.json; else cargo ewe shot | tee shots.json; fi
+          jq -e .ok shots.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shots
+          path: target/shots/*.png

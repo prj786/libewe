@@ -521,6 +521,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "cargo-ewe"
+version = "0.1.0-alpha.1"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
 name = "cc"
 version = "1.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1019,6 +1026,22 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+]
+
+[[package]]
+name = "example-hello"
+version = "0.1.0-alpha.1"
+dependencies = [
+ "libewe",
+]
+
+[[package]]
+name = "example-notes"
+version = "0.1.0-alpha.1"
+dependencies = [
+ "libewe",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -2109,8 +2132,10 @@ dependencies = [
  "iced",
  "iced_test",
  "jiff",
+ "png 0.18.1",
  "serde",
  "serde_json",
+ "sha2",
  "tokio",
  "unicode-segmentation",
  "zbus",

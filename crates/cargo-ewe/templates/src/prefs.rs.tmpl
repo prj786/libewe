@@ -1,0 +1,107 @@
+//! What the app saves, and where. ewe has two places, and the rule of thumb
+//! is: if restoring a computer from the cloud should bring it back, it is
+//! `ewe.conf`; if it describes this window on this screen, it is app state.
+//!
+//! - **`ewe.conf`** (`apps.{{app_id}}.*`): what the person chose and wants on
+//!   every computer — here, the name the app greets. Read straight from the
+//!   file, written **only through `ewe-conf`** ([`save_name`] →
+//!   `ewe::desktop::set_conf`), which checks, writes, applies and syncs it.
+//!   Never a secret: the file syncs to the cloud (secrets go in the keyring).
+//! - **App state** (`$XDG_STATE_HOME/{{app_id}}/view.json`): what this app
+//!   remembers on this computer — {{#shell}}the last page and {{/shell}}the compact list. Never synced;
+//!   losing it costs nothing.
+
+use ewe::desktop::{AppState, Conf, ConfError};
+use ewe::iced::Task;
+use serde::{Deserialize, Serialize};
+{{#shell}}
+
+use crate::app::Page;
+{{/shell}}
+
+/// The `ewe.conf` key of the name.
+pub const NAME_KEY: &str = "apps.{{app_id}}.name";
+
+/// The person's choices, from `ewe.conf`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Prefs {
+    /// The name to greet; empty for none.
+    pub name: String,
+}
+
+impl Prefs {
+    /// Read `ewe.conf` now (a small file; fine in `init`).
+    pub fn load() -> Prefs {
+        Prefs::from_conf(&ewe::desktop::conf())
+    }
+
+    /// Pick the app's keys out of a parsed `ewe.conf`.
+    pub fn from_conf(conf: &Conf) -> Prefs {
+        Prefs { name: conf.get_or(NAME_KEY, String::new()) }
+    }
+}
+
+/// Write the name through `ewe-conf`, off the UI thread.
+pub fn save_name(name: &str) -> Task<Result<(), ConfError>> {
+    ewe::desktop::set_conf(NAME_KEY, name)
+}
+
+/// What the app remembers on this computer.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ViewState {
+{{#shell}}
+    /// The page that was open.
+    pub page: Page,
+{{/shell}}
+    /// Compact list rows.
+    pub compact: bool,
+}
+
+impl ViewState {
+    /// The file's name in the app's state folder (`view.json`).
+    pub const FILE: &'static str = "view";
+
+    /// Read it; the defaults when it was never saved or no longer parses.
+    pub fn load() -> ViewState {
+        ViewState::load_from(&ewe::desktop::app_state())
+    }
+
+    /// Read it from a given state folder (tests).
+    pub fn load_from(state: &AppState) -> ViewState {
+        state.load_or_default(Self::FILE)
+    }
+
+    /// Write it (atomically). Blocks: call it from a `Task`.
+    pub fn save(&self) -> std::io::Result<()> {
+        self.save_to(&ewe::desktop::app_state())
+    }
+
+    /// Write it to a given state folder (tests).
+    pub fn save_to(&self, state: &AppState) -> std::io::Result<()> {
+        state.save(Self::FILE, self)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_name_comes_from_the_app_table() {
+        let conf = Conf::parse("[apps.{{app_id}}]\nname = \"Ana\"\n").expect("valid TOML");
+        assert_eq!(Prefs::from_conf(&conf).name, "Ana");
+        assert_eq!(Prefs::from_conf(&Conf::default()), Prefs::default());
+    }
+
+    #[test]
+    fn view_state_round_trips_in_its_folder() {
+        let dir = std::env::temp_dir().join(format!("{{app_id}}-state-{}", std::process::id()));
+        let state = AppState::at(&dir);
+        assert_eq!(ViewState::load_from(&state), ViewState::default(), "nothing saved yet");
+        let view = ViewState { {{#shell}}page: Page::Settings, {{/shell}}compact: true };
+        view.save_to(&state).expect("saved");
+        assert_eq!(ViewState::load_from(&state), view);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

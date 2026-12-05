@@ -1,0 +1,59 @@
+# {{name}}
+
+An ewe app built on [libewe](https://github.com/prj786/libewe), ewe's toolkit
+(iced with ewe's design system). It looks like the rest of ewe and follows the
+person's scheme, accent, text size and Reduce motion while it runs.
+
+```sh
+cargo run                      # start it ({{app_id}} --version prints JSON)
+cargo ewe check                # fmt, clippy, tests and the token lint, in one
+cargo ewe shot                 # screenshots of every view state, both schemes → target/shots
+```
+
+`cargo ewe` comes with libewe:
+`cargo install --git https://github.com/prj786/libewe cargo-ewe`.
+
+## What is where
+
+| path | what |
+|---|---|
+| `src/app.rs` | the app: state, `Message`, `update`, `view` |
+| `src/prefs.rs` | what is saved and where: app state (this computer) or `ewe.conf` (everywhere) |
+| `src/main.rs` | starts it: `ewe::app::run` handles `--version`, one instance, the window, the live theme |
+| `i18n/en/{{app_id}}.ftl`, `i18n/ka/…` | every word on screen (`tr!`); English is the source |
+| `tests/ui.rs` | the views under `ewe::test`: clicks, keys, the messages they send |
+| `examples/shots.rs` | the view states `cargo ewe shot` draws; goldens in `tests/golden/` |
+| `data/` | the desktop entry, the icon, the font licences |
+| `packaging/PKGBUILD` | the Arch package |
+| `.github/workflows/ci.yml` | CI on Arch: check, screenshots |
+
+## The rules
+
+- **Tokens only.** No raw colour, size or duration: components size themselves
+  (`ControlSize`, `IconSize`), anything else reads `ewe::theme::tokens()`.
+  `cargo ewe check` finds what slipped through.
+- **Words go through `tr!`**, in English and Georgian at least.
+- **`ewe.conf` is written only through `ewe-conf`** (`ewe::desktop::set_conf`),
+  and never holds a secret (it syncs; secrets go in the keyring).
+- **Side effects run in a `Task`**, never straight in `update`: tests and
+  screenshots never run tasks, so they cannot touch the person's files.
+- **Every command-line tool prints one JSON object and exits 0.**
+
+## Screenshots and goldens
+
+`cargo ewe shot` writes `target/shots/<state>-<scheme>-tiny-skia.png`. Look at
+them. When they are right, `cargo ewe shot --update` writes their hashes to
+`tests/golden/`; commit those. From then on CI runs `cargo ewe shot --check`
+and fails when a pixel changes; if the change is meant, update again.
+
+## Packaging
+
+`packaging/PKGBUILD` builds the tagged release with cargo and installs the
+binary, `data/{{app_id}}.desktop`, the icon and the licences. Commit
+`Cargo.lock` (the build uses `--locked`). Set `url`, the maintainer line and
+`_tag`/`pkgver` (a tag `v0.2.0-beta` is the pkgver `0.2.0beta`).
+
+## Licence
+
+GPL-3.0-or-later, like libewe (see `LICENSE`). libewe embeds Geist (SIL Open
+Font License) and Lucide (ISC); their licences are in `data/licenses/`.
