@@ -8,7 +8,8 @@ The crates.io release of iced's software renderer with three changes:
   dialogs went darker frame by frame, and a quad just outside the damage lost
   its shadow inside it.
 - The **clip mask is filled once per clip** (`engine::adjust_clip_mask`
-  remembers the bounds it holds): consecutive primitives clipped by the same
+  remembers the bounds it holds, per mask — two windows drawn in turn on one
+  thread have two masks): consecutive primitives clipped by the same
   bounds — every row straddling a scrolling list's edge, each of its cells,
   glyph runs and icons — no longer clear a window-sized mask each.
 - **Damage regions are capped at 8** (`window/compositor.rs`): every region

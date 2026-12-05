@@ -853,19 +853,31 @@ pub fn shadow_bounds(quad: &Quad) -> Rectangle {
     }
 }
 
-/// The clip the mask was last filled with, so consecutive primitives clipped
+/// The clip a mask was last filled with, so consecutive primitives clipped
 /// by the same bounds (every row that straddles a scrolling list's edge, each
 /// of its cells, glyph runs and icons) fill it once, not once each: filling
 /// a rectangle the size of the viewport into a mask the size of the window
 /// costs about as much as drawing the viewport, and a scrolling grid did it
-/// sixty times a frame. The generation changes whenever a mask is (re)made
-/// ([`reset_clip_mask`]), since a fresh mask is empty whatever this remembers.
+/// sixty times a frame. The memory is keyed by the mask it describes (its
+/// pixel buffer): two windows drawn in turn on one thread have two masks,
+/// and what was filled into one says nothing about the other. The generation
+/// changes whenever a mask is (re)made ([`reset_clip_mask`]), since a fresh
+/// mask is empty whatever this remembers — and a new mask may well get the
+/// address an old one had.
 static CLIP_GENERATION: std::sync::atomic::AtomicU64 =
     std::sync::atomic::AtomicU64::new(0);
 
+/// Generation, the mask (by its buffer's address and size), the bounds.
+type LastClip = (u64, (usize, u32, u32), Rectangle);
+
 thread_local! {
-    static LAST_CLIP: std::cell::Cell<Option<(u64, Rectangle)>> =
+    static LAST_CLIP: std::cell::Cell<Option<LastClip>> =
         const { std::cell::Cell::new(None) };
+}
+
+/// What tells one live mask from another.
+fn mask_key(mask: &tiny_skia::Mask) -> (usize, u32, u32) {
+    (mask.data().as_ptr() as usize, mask.width(), mask.height())
 }
 
 /// A clip mask was created or resized: whatever was filled before is gone.
@@ -877,10 +889,11 @@ pub fn reset_clip_mask() {
 pub fn adjust_clip_mask(clip_mask: &mut tiny_skia::Mask, bounds: Rectangle) {
     let generation =
         CLIP_GENERATION.load(std::sync::atomic::Ordering::SeqCst);
-    if LAST_CLIP.with(|last| last.get()) == Some((generation, bounds)) {
+    let key = (generation, mask_key(clip_mask), bounds);
+    if LAST_CLIP.with(|last| last.get()) == Some(key) {
         return;
     }
-    LAST_CLIP.with(|last| last.set(Some((generation, bounds))));
+    LAST_CLIP.with(|last| last.set(Some(key)));
     clip_mask.clear();
 
     let path = {
@@ -904,4 +917,52 @@ pub fn adjust_clip_mask(clip_mask: &mut tiny_skia::Mask, bounds: Rectangle) {
         false,
         tiny_skia::Transform::default(),
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn covered(m: &tiny_skia::Mask) -> usize {
+        m.data().iter().filter(|&&v| v > 0).count()
+    }
+
+    /// ewe: two windows drawn in turn on one thread have two masks; filling
+    /// one must never count as filling the other.
+    #[test]
+    fn the_clip_cache_is_per_mask() {
+        let mut a = tiny_skia::Mask::new(100, 100).unwrap();
+        let mut b = tiny_skia::Mask::new(100, 100).unwrap();
+        reset_clip_mask();
+        let full = Rectangle {
+            x: 0.0,
+            y: 0.0,
+            width: 100.0,
+            height: 100.0,
+        };
+        let small = Rectangle {
+            x: 10.0,
+            y: 10.0,
+            width: 20.0,
+            height: 20.0,
+        };
+        // window B's last frame ended on a small clip
+        adjust_clip_mask(&mut b, small);
+        assert_eq!(covered(&b), 400);
+        // window A draws a layer clipped to the whole window
+        adjust_clip_mask(&mut a, full);
+        assert_eq!(covered(&a), 10_000);
+        // window B asks for the whole window: its own mask is still the
+        // small clip, so it is filled (10 000), not skipped (400)
+        adjust_clip_mask(&mut b, full);
+        assert_eq!(covered(&b), 10_000);
+        // the same mask, the same bounds again: skipped (the pixels stay)
+        adjust_clip_mask(&mut b, full);
+        assert_eq!(covered(&b), 10_000);
+        // a remade mask is empty whatever was remembered about its address
+        reset_clip_mask();
+        let mut c = tiny_skia::Mask::new(100, 100).unwrap();
+        adjust_clip_mask(&mut c, full);
+        assert_eq!(covered(&c), 10_000);
+    }
 }
