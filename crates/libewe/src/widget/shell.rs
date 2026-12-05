@@ -15,13 +15,21 @@
 //! )
 //! ```
 
-use iced::widget::{Column, button as iced_button, column, container, row, rule, scrollable, space, svg, text};
-use iced::{Alignment, Length, Padding, Pixels};
+use std::hash::Hash;
+use std::sync::Arc;
 
+use iced::advanced::subscription::{self, EventStream, Recipe};
+use iced::futures::StreamExt;
+use iced::futures::stream::BoxStream;
+use iced::widget::{Column, button as iced_button, column, container, row, rule, scrollable, space, svg, text};
+use iced::{Alignment, Length, Padding, Pixels, Subscription, event, keyboard};
+
+use crate::focus::{self, Ring, focusable};
 use crate::icon::icon;
 use crate::theme::{self, Button as BtnClass, Container, Svg, Text as TextClass};
 use crate::typography::{Type, apply};
 use crate::widget::button::{ControlSize, icon_button, with_tooltip};
+use crate::widget::ellipsis::ellipsis;
 use crate::{Element, font};
 
 /// Below this window width the rail collapses to icons (AppShell, SideNav).
@@ -82,9 +90,78 @@ impl<Id> NavGroup<Id> {
     }
 }
 
-/// The ids of every enabled item, in order — for Up/Down and Ctrl+1…9.
+/// The ids of every enabled item, in order — for Ctrl+1…9.
 pub fn nav_order<Id: Clone>(groups: &[NavGroup<Id>]) -> Vec<Id> {
     groups.iter().flat_map(|g| g.items.iter().filter(|i| !i.disabled).map(|i| i.id.clone())).collect()
+}
+
+/// Ctrl+1 … Ctrl+9 → the first nine ids of `order` (see [`nav_order`]). For an
+/// app that already listens to the keyboard; [`nav_shortcuts`] is the
+/// ready-made subscription.
+pub fn nav_shortcut<Id: Clone>(order: &[Id], key: &keyboard::Key, modifiers: keyboard::Modifiers) -> Option<Id> {
+    if !modifiers.control() || modifiers.alt() || modifiers.logo() {
+        return None;
+    }
+    let keyboard::Key::Character(c) = key else {
+        return None;
+    };
+    let digit = c.chars().next().filter(|c| ('1'..='9').contains(c))?;
+    order.get(digit as usize - '1' as usize).cloned()
+}
+
+/// A subscription that sends `on_navigate(id)` for Ctrl+1 … Ctrl+9 (SideNav:
+/// "Ctrl+1 to Ctrl+9 jump to the first nine sections") when no control took the
+/// key.
+///
+/// ```ignore
+/// fn subscription(&self) -> Subscription<Message> {
+///     nav_shortcuts(nav_order(groups()), Message::Navigate)
+/// }
+/// ```
+pub fn nav_shortcuts<Id, Message>(
+    order: Vec<Id>,
+    on_navigate: impl Fn(Id) -> Message + Send + Sync + 'static,
+) -> Subscription<Message>
+where
+    Id: Clone + Hash + Send + 'static,
+    Message: Send + 'static,
+{
+    struct Shortcuts<Id, Message> {
+        order: Vec<Id>,
+        on_navigate: Arc<dyn Fn(Id) -> Message + Send + Sync>,
+    }
+
+    impl<Id, Message> Recipe for Shortcuts<Id, Message>
+    where
+        Id: Clone + Hash + Send + 'static,
+        Message: Send + 'static,
+    {
+        type Output = Message;
+
+        fn hash(&self, state: &mut subscription::Hasher) {
+            std::any::TypeId::of::<Self>().hash(state);
+            self.order.hash(state);
+        }
+
+        fn stream(self: Box<Self>, input: EventStream) -> BoxStream<'static, Message> {
+            let Shortcuts { order, on_navigate } = *self;
+            input
+                .filter_map(move |e| {
+                    let hit = match e {
+                        subscription::Event::Interaction {
+                            event: iced::Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, .. }),
+                            status: event::Status::Ignored,
+                            ..
+                        } => nav_shortcut(&order, &key, modifiers).map(&*on_navigate),
+                        _ => None,
+                    };
+                    iced::futures::future::ready(hit)
+                })
+                .boxed()
+        }
+    }
+
+    subscription::from_recipe(Shortcuts { order, on_navigate: Arc::new(on_navigate) })
 }
 
 /// The rail. Build with [`side_nav`].
@@ -181,6 +258,9 @@ impl<'a, Id: Clone + PartialEq + 'a, Message: Clone + 'a> From<SideNav<'a, Id, M
             col = col.push(brand);
         }
 
+        // Every group in one roving focus group: Up and Down move between items
+        // across group headings; the ring sits on the item's edge.
+        let mut groups = Column::new().spacing(s.space_md);
         for group in nav.groups {
             let mut g = Column::new().spacing(s.space_xxs);
             if let (Some(h), false) = (&group.heading, nav.compact) {
@@ -200,8 +280,8 @@ impl<'a, Id: Clone + PartialEq + 'a, Message: Clone + 'a> From<SideNav<'a, Id, M
                 let content: Element<'a, Message> = if nav.compact {
                     container(icon(item.icon).class(icon_class)).center(Length::Fill).into()
                 } else {
-                    let label = apply(text(item.label.clone()), if selected { Type::BodyStrong } else { Type::Body })
-                        .wrapping(text::Wrapping::None)
+                    let label = ellipsis(item.label.clone())
+                        .style(if selected { Type::BodyStrong } else { Type::Body })
                         .width(Length::Fill);
                     let mut r =
                         row![icon(item.icon).class(icon_class), label].spacing(s.space_s).align_y(Alignment::Center);
@@ -215,11 +295,13 @@ impl<'a, Id: Clone + PartialEq + 'a, Message: Clone + 'a> From<SideNav<'a, Id, M
                     .height(item_h)
                     .width(Length::Fill)
                     .class(BtnClass::Nav { selected })
-                    .on_press_maybe(msg);
+                    .on_press_maybe(msg.clone());
+                let b = focusable(b).on_activate_maybe(msg).ring(Ring::Inside).radius(t.shape.secondary);
                 g = g.push(if nav.compact { with_tooltip(b, item.label.clone()) } else { b.into() });
             }
-            col = col.push(g);
+            groups = groups.push(g);
         }
+        col = col.push(focus::group(groups).axis(focus::Axis::Vertical));
 
         col = col.push(space().height(Length::Fill));
         let mut foot = Column::new().spacing(s.space_xxs);
@@ -303,15 +385,15 @@ impl<'a, Message: Clone + 'a> From<HeaderBar<'a, Message>> for Element<'a, Messa
         let t = theme::tokens();
         let s = &t.size;
         let page = h.variant == HeaderVariant::Page;
+        // One line: a long window or page title truncates with an ellipsis.
         let title = if page {
-            apply(text(h.title), Type::H2)
+            ellipsis(h.title).style(Type::H2)
         } else {
-            text(h.title)
+            ellipsis(h.title)
                 .size(s.font_lg)
                 .line_height(Pixels(s.line_lg))
                 .font(font::sans(iced::font::Weight::Semibold))
         }
-        .wrapping(text::Wrapping::None)
         .class(TextClass::Primary);
         let mut titles = column![title].width(Length::Fill);
         if let Some(sub) = h.subtitle {
