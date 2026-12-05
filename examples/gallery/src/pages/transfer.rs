@@ -83,6 +83,7 @@ pub fn update(state: &mut State, msg: Msg) -> Task<Msg> {
                 Leave { .. } | Drop { .. } => None,
             };
         }
+        Msg::Event(Event::DragStarted) => state.out = None,
         Msg::Event(Event::Drag(o)) => state.out = Some(o),
         Msg::Copy(cut) => return transfer::copy_files(sample_paths(), cut).map(Msg::Copied),
         Msg::Copied(ok) => state.copied = Some(ok),

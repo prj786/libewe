@@ -181,8 +181,22 @@ pub enum DragOutcome {
 pub enum Event {
     /// A drag over one of our windows.
     Drop(DropEvent),
+    /// A drag out of the app is under way: the compositor took it (until
+    /// then a [`start_drag`] is a request it may still ignore).
+    DragStarted,
     /// A drag out of the app ended.
     Drag(DragOutcome),
+}
+
+/// Where the drag out asked for last ([`start_drag`], [`begin_drag`]) stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Handover {
+    /// Asked for; the compositor has not answered yet.
+    Pending,
+    /// The compositor took it: the pointer is the drag's now.
+    Started,
+    /// Over — [`DragOutcome::Unavailable`] when it never started.
+    Ended(DragOutcome),
 }
 
 /// The picture under the pointer during a drag out: straight (not
@@ -266,6 +280,10 @@ struct Hover {
 }
 
 static HOVER: Mutex<Option<Hover>> = Mutex::new(None);
+
+/// The last drag out asked for — its number — and where it stands as the
+/// worker reports on it (see [`handover`]).
+static HANDOVER: Mutex<(u64, Option<Handover>)> = Mutex::new((0, None));
 
 /// Something will use transfers (a subscription, a drag area that takes
 /// system drops, a source that carries files): the worker starts with the
@@ -374,6 +392,32 @@ pub(crate) fn likely_scale(window: Option<window::Id>) -> f32 {
         .unwrap_or(1.0)
 }
 
+/// A drag out is asked for: it gets the next number, and is pending.
+fn ask_handover() -> u64 {
+    let Ok(mut s) = HANDOVER.lock() else { return 0 };
+    s.0 = s.0.wrapping_add(1);
+    s.1 = Some(Handover::Pending);
+    s.0
+}
+
+/// Called by the worker: how drag `seq` is doing. Only the drag asked for
+/// last is reported; word about an older one is stale and dropped.
+fn set_handover(seq: u64, h: Handover) {
+    if let Ok(mut s) = HANDOVER.lock()
+        && s.0 == seq
+    {
+        s.1 = Some(h);
+    }
+}
+
+/// Where the drag out asked for last ([`start_drag`], [`begin_drag`]) stands,
+/// for a widget that keeps its own drag alive until the system took over.
+/// Read it on `RedrawRequested`: the runtime redraws after every transfer
+/// event. `None` before any drag was asked for.
+pub fn handover() -> Option<Handover> {
+    HANDOVER.lock().ok().and_then(|s| s.1)
+}
+
 /// Called by the worker: a drag hovers (or moved over) a window.
 fn set_hover(drag: SystemDrag) {
     if let Ok(mut h) = HOVER.lock() {
@@ -418,7 +462,7 @@ pub fn events() -> Subscription<Event> {
 pub fn drops() -> Subscription<DropEvent> {
     events().filter_map(|e| match e {
         Event::Drop(d) => Some(d),
-        Event::Drag(_) => None,
+        Event::DragStarted | Event::Drag(_) => None,
     })
 }
 
@@ -431,7 +475,7 @@ pub(crate) fn drop_stream() -> impl iced::futures::Stream<Item = DropEvent> {
     event_stream().filter_map(|e| async move {
         match e {
             Event::Drop(d) => Some(d),
-            Event::Drag(_) => None,
+            Event::DragStarted | Event::Drag(_) => None,
         }
     })
 }
@@ -474,11 +518,13 @@ pub fn start_drag(
 ) -> Task<DragOutcome> {
     mark_in_use();
     let (tx, rx) = oneshot::channel();
+    let seq = ask_handover();
     match worker() {
         Some(w) if !paths.is_empty() => {
-            w.send(wayland::Command::StartDrag { window: Some(window), paths, actions, icon, reply: Some(tx) });
+            w.send(wayland::Command::StartDrag { seq, window: Some(window), paths, actions, icon, reply: Some(tx) });
         }
         _ => {
+            set_handover(seq, Handover::Ended(DragOutcome::Unavailable));
             let _ = tx.send(DragOutcome::Unavailable);
         }
     }
@@ -486,16 +532,21 @@ pub fn start_drag(
 }
 
 /// Start a drag from inside a widget (no task): the origin is the window the
-/// pointer is pressed on; the outcome arrives through [`events`]. Returns
-/// whether it was asked for.
+/// pointer is pressed on; the outcome arrives through [`events`] and
+/// [`handover`]. Returns whether it was asked for — not whether the system
+/// took it: that is [`Handover::Started`], a moment later.
 pub fn begin_drag(paths: Vec<PathBuf>, actions: Actions, icon: Option<DragIcon>) -> bool {
     mark_in_use();
+    let seq = ask_handover();
     match worker() {
         Some(w) if !paths.is_empty() => {
-            w.send(wayland::Command::StartDrag { window: None, paths, actions, icon, reply: None });
+            w.send(wayland::Command::StartDrag { seq, window: None, paths, actions, icon, reply: None });
             true
         }
-        _ => false,
+        _ => {
+            set_handover(seq, Handover::Ended(DragOutcome::Unavailable));
+            false
+        }
     }
 }
 
@@ -629,6 +680,7 @@ mod tests {
     #[test]
     fn without_a_compositor_everything_is_unavailable() {
         assert!(!begin_drag(vec![PathBuf::from("/a")], Actions::Copy, None));
+        assert_eq!(handover(), Some(Handover::Ended(DragOutcome::Unavailable)), "a drag that never started says so");
         assert!(Payload::default().is_empty());
         assert_eq!(
             DragIcon { width: 40, height: 20, rgba: vec![], hotspot: (0, 0), scale: 2 }.logical_size(),

@@ -27,6 +27,7 @@ use sctk::reexports::calloop::{EventLoop, LoopHandle, PostAction, RegistrationTo
 use sctk::reexports::calloop_wayland_source::WaylandSource;
 use sctk::reexports::client::backend::{Backend, ObjectId};
 use sctk::reexports::client::globals::{GlobalList, registry_queue_init};
+use sctk::reexports::client::protocol::wl_callback::{self, WlCallback};
 use sctk::reexports::client::protocol::wl_data_device::WlDataDevice;
 use sctk::reexports::client::protocol::wl_data_device_manager::DndAction;
 use sctk::reexports::client::protocol::wl_data_source::WlDataSource;
@@ -50,8 +51,8 @@ use smithay_client_toolkit as sctk;
 
 use super::formats::{self, pick_mime};
 use super::{
-    Action, Actions, Attached, DragIcon, DragOutcome, DropEvent, Event, FilesClip, Payload, Response, SystemDrag,
-    clear_hover, publish, scale_of, set_dropped, set_hover,
+    Action, Actions, Attached, DragIcon, DragOutcome, DropEvent, Event, FilesClip, Handover, Payload, Response,
+    SystemDrag, clear_hover, publish, scale_of, set_dropped, set_handover, set_hover,
 };
 
 /// How long a source gets to deliver a drop or a paste before we give up, and
@@ -62,12 +63,18 @@ const READ_TIMEOUT: Duration = Duration::from_secs(10);
 /// A source that sends more is misbehaving; the read fails.
 const MAX_READ: usize = 16 * 1024 * 1024;
 
+/// How long a `start_drag` gets to take effect (the compositor takes the
+/// pointer away from us the moment it does) before it counts as ignored.
+const START_TIMEOUT: Duration = Duration::from_millis(500);
+
 /// What the app asks the worker to do.
 pub(crate) enum Command {
     Attach(Attached),
     Detach(window::Id),
     Respond(Response),
     StartDrag {
+        /// The drag's number (see `transfer::handover`).
+        seq: u64,
         window: Option<window::Id>,
         paths: Vec<PathBuf>,
         actions: Actions,
@@ -116,7 +123,7 @@ fn run(conn: Connection, rx: Channel<Command>) {
     let Ok((globals, queue)) = registry_queue_init::<State>(&conn) else { return };
     let Ok(mut event_loop) = EventLoop::<State>::try_new() else { return };
     let handle = event_loop.handle();
-    let Some(mut state) = State::new(&globals, &queue.handle(), handle.clone()) else { return };
+    let Some(mut state) = State::new(&globals, &queue.handle(), conn.clone(), handle.clone()) else { return };
     if handle
         .insert_source(rx, |event, _, state| match event {
             channel::Event::Msg(c) => state.command(c),
@@ -207,6 +214,19 @@ struct OutDrag {
     icon: Option<IconSurface>,
     reply: Option<oneshot::Sender<DragOutcome>>,
     action: Option<Action>,
+    /// The drag's number: what the worker reports under.
+    seq: u64,
+    /// The seat the drag started on.
+    seat: ObjectId,
+    /// The compositor took it: our pointer left the origin, or the source
+    /// heard from a target. Until then the request may still be ignored (a
+    /// serial the compositor no longer honours, a button already released).
+    started: bool,
+    /// The compositor has processed the `start_drag`: pointer events after
+    /// this reflect its answer (events queued before it say nothing).
+    synced: bool,
+    /// The backstop: nothing at all heard back in [`START_TIMEOUT`].
+    backstop: Option<RegistrationToken>,
 }
 
 struct IconSurface {
@@ -230,6 +250,7 @@ struct State {
     shm: Shm,
     ddm: DataDeviceManagerState,
     qh: QueueHandle<State>,
+    conn: Connection,
     handle: LoopHandle<'static, State>,
     seats: HashMap<ObjectId, Seat>,
     latest_seat: Option<ObjectId>,
@@ -328,6 +349,25 @@ fn icon_geometry(icon: &DragIcon, window_scale: Option<f32>) -> Option<IconGeome
     let scale = if width % scale == 0 && height % scale == 0 { scale } else { 1 };
     let hotspot = (icon.hotspot.0 / scale, icon.hotspot.1 / scale);
     Some(IconGeometry { width, height, stride, bytes: bytes as usize, scale, hotspot })
+}
+
+/// The user data of the `wl_display.sync` sent after a `start_drag`: the
+/// drag's number (a late answer for an older drag says nothing about this one).
+struct OutSync(u64);
+
+/// What a pointer event on the seat of a drag out says while the compositor
+/// has not confirmed the drag: `Some(true)` it took it (the pointer left us —
+/// a drag takes the pointer away), `Some(false)` it did not (the button came
+/// up on our surface, which a drag would have had; or any event came after
+/// the compositor had processed the request), `None` nothing yet (an event
+/// from before it had).
+fn verdict(kind: &PointerEventKind, synced: bool) -> Option<bool> {
+    match kind {
+        PointerEventKind::Leave { .. } => Some(true),
+        PointerEventKind::Release { .. } => Some(false),
+        _ if synced => Some(false),
+        _ => None,
+    }
 }
 
 fn set_nonblocking(fd: &impl AsRawFd) -> bool {
@@ -478,7 +518,12 @@ fn write_on_loop<S: 'static, D: FnOnce(&mut S, bool) + 'static>(
 }
 
 impl State {
-    fn new(globals: &GlobalList, qh: &QueueHandle<State>, handle: LoopHandle<'static, State>) -> Option<State> {
+    fn new(
+        globals: &GlobalList,
+        qh: &QueueHandle<State>,
+        conn: Connection,
+        handle: LoopHandle<'static, State>,
+    ) -> Option<State> {
         let ddm = DataDeviceManagerState::bind(globals, qh).ok()?;
         let compositor = CompositorState::bind(globals, qh).ok()?;
         let shm = Shm::bind(globals, qh).ok()?;
@@ -493,6 +538,7 @@ impl State {
             shm,
             ddm,
             qh: qh.clone(),
+            conn,
             handle,
             seats,
             latest_seat: None,
@@ -517,8 +563,8 @@ impl State {
                 }
                 self.apply_response();
             }
-            Command::StartDrag { window, paths, actions, icon, reply } => {
-                self.start_drag(window, paths, actions, icon, reply);
+            Command::StartDrag { seq, window, paths, actions, icon, reply } => {
+                self.start_drag(seq, window, paths, actions, icon, reply);
             }
             Command::CopyFiles { paths, cut, reply } => {
                 let ok = self.copy_files(paths, cut);
@@ -636,6 +682,7 @@ impl State {
 
     fn start_drag(
         &mut self,
+        seq: u64,
         window: Option<window::Id>,
         paths: Vec<PathBuf>,
         actions: Actions,
@@ -646,6 +693,7 @@ impl State {
             if let Some(r) = reply {
                 let _ = r.send(DragOutcome::Unavailable);
             }
+            set_handover(seq, Handover::Ended(DragOutcome::Unavailable));
             publish(Event::Drag(DragOutcome::Unavailable));
         };
         if self.out.is_some() {
@@ -666,7 +714,34 @@ impl State {
         let source =
             self.ddm.create_drag_and_drop_source(&self.qh, formats::offered_mimes(false), dnd_actions(actions));
         source.start_drag(device, &origin, icon.as_ref().map(|i| &i.surface), serial);
-        self.out = Some(OutDrag { source, paths, icon, reply, action: None });
+        // the compositor may refuse the request (the serial is stale: the
+        // button went up first) — cage and mutter cancel the source then, a
+        // compositor that says nothing leaves `out` taken for good. A sync
+        // marks the point in its event stream after which our pointer's
+        // events are its answer (see `verdict`), and a timer is the backstop
+        // when nothing at all comes back
+        self.conn.display().sync(&self.qh, OutSync(seq));
+        let backstop = self
+            .handle
+            .insert_source(Timer::from_duration(START_TIMEOUT), |_, _, state: &mut State| {
+                if state.out.as_ref().is_some_and(|o| !o.started) {
+                    state.finish_out(DragOutcome::Unavailable);
+                }
+                TimeoutAction::Drop
+            })
+            .ok();
+        self.out = Some(OutDrag {
+            source,
+            paths,
+            icon,
+            reply,
+            action: None,
+            seq,
+            seat: seat_id,
+            started: false,
+            synced: false,
+            backstop,
+        });
     }
 
     /// A `wl_shm` surface with the icon, scaled for the window it starts from.
@@ -697,8 +772,27 @@ impl State {
         Some(IconSurface { surface, _buffer: buffer, _pool: pool })
     }
 
+    /// The compositor took our drag: it is no longer a request that may be
+    /// ignored.
+    fn out_started(&mut self) {
+        let Some(o) = self.out.as_mut() else { return };
+        if o.started {
+            return;
+        }
+        o.started = true;
+        let seq = o.seq;
+        if let Some(t) = o.backstop.take() {
+            self.handle.remove(t);
+        }
+        set_handover(seq, Handover::Started);
+        publish(Event::DragStarted);
+    }
+
     fn finish_out(&mut self, outcome: DragOutcome) {
         let Some(out) = self.out.take() else { return };
+        if let Some(t) = out.backstop {
+            self.handle.remove(t);
+        }
         if let Some(icon) = out.icon {
             icon.surface.destroy();
         }
@@ -706,6 +800,7 @@ impl State {
         if let Some(r) = out.reply {
             let _ = r.send(outcome);
         }
+        set_handover(out.seq, Handover::Ended(outcome));
         publish(Event::Drag(outcome));
     }
 
@@ -823,7 +918,15 @@ impl PointerHandler for State {
         let Some(seat_id) = pointer.data::<PointerData>().map(|d| d.seat().id()) else { return };
         let Some(seat) = self.seats.get_mut(&seat_id) else { return };
         let mut touched = false;
+        // our drag out on this seat, still a request the compositor may ignore
+        let pending_out = self.out.as_ref().filter(|o| !o.started && o.seat == seat_id).map(|o| o.synced);
+        let mut out_verdict = None;
         for e in events {
+            if let Some(synced) = pending_out
+                && out_verdict.is_none()
+            {
+                out_verdict = verdict(&e.kind, synced);
+            }
             match e.kind {
                 PointerEventKind::Enter { .. } => seat.focus = Some(e.surface.clone()),
                 PointerEventKind::Leave { .. } => {
@@ -846,6 +949,11 @@ impl PointerHandler for State {
         }
         if touched {
             self.latest_seat = Some(seat_id);
+        }
+        match out_verdict {
+            Some(true) => self.out_started(),
+            Some(false) => self.finish_out(DragOutcome::Unavailable),
+            None => {}
         }
     }
 }
@@ -971,8 +1079,32 @@ impl DataOfferHandler for State {
     fn selected_action(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &mut DragOffer, _: DndAction) {}
 }
 
+impl Dispatch<WlCallback, OutSync, State> for State {
+    fn event(
+        state: &mut State,
+        _: &WlCallback,
+        event: wl_callback::Event,
+        sync: &OutSync,
+        _: &Connection,
+        _: &QueueHandle<State>,
+    ) {
+        // the compositor has processed the start_drag: from here its pointer
+        // events are its answer
+        if let wl_callback::Event::Done { .. } = event
+            && let Some(o) = state.out.as_mut().filter(|o| o.seq == sync.0)
+        {
+            o.synced = true;
+        }
+    }
+}
+
 impl DataSourceHandler for State {
-    fn accept_mime(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataSource, _: Option<String>) {}
+    fn accept_mime(&mut self, _: &Connection, _: &QueueHandle<Self>, source: &WlDataSource, _: Option<String>) {
+        // a target heard of us: the drag is under way
+        if self.out.as_ref().is_some_and(|o| o.source.inner() == source) {
+            self.out_started();
+        }
+    }
 
     fn send_request(
         &mut self,
@@ -999,14 +1131,22 @@ impl DataSourceHandler for State {
     }
 
     fn cancelled(&mut self, _: &Connection, _: &QueueHandle<Self>, source: &WlDataSource) {
-        if self.out.as_ref().is_some_and(|o| o.source.inner() == source) {
-            self.finish_out(DragOutcome::Cancelled);
+        if let Some(o) = self.out.as_ref().filter(|o| o.source.inner() == source) {
+            // cancelled before it ever started: the compositor refused the
+            // request (cage and mutter cancel a start_drag whose serial they
+            // no longer honour) — it could not start
+            let outcome = if o.started { DragOutcome::Cancelled } else { DragOutcome::Unavailable };
+            self.finish_out(outcome);
         } else if self.clip.as_ref().is_some_and(|c| c.source.inner() == source) {
             self.clip = None;
         }
     }
 
-    fn dnd_dropped(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataSource) {}
+    fn dnd_dropped(&mut self, _: &Connection, _: &QueueHandle<Self>, source: &WlDataSource) {
+        if self.out.as_ref().is_some_and(|o| o.source.inner() == source) {
+            self.out_started();
+        }
+    }
 
     fn dnd_finished(&mut self, _: &Connection, _: &QueueHandle<Self>, source: &WlDataSource) {
         if self.out.as_ref().is_some_and(|o| o.source.inner() == source) {
@@ -1016,8 +1156,11 @@ impl DataSourceHandler for State {
     }
 
     fn action(&mut self, _: &Connection, _: &QueueHandle<Self>, source: &WlDataSource, action: DndAction) {
-        if let Some(o) = self.out.as_mut().filter(|o| o.source.inner() == source) {
-            o.action = heard(action, o.action);
+        if self.out.as_ref().is_some_and(|o| o.source.inner() == source) {
+            self.out_started();
+            if let Some(o) = self.out.as_mut() {
+                o.action = heard(action, o.action);
+            }
         }
     }
 }
@@ -1107,6 +1250,23 @@ mod tests {
         assert_eq!(icon_geometry(&icon(40, 20, 1, 799), None), None);
         assert_eq!(icon_geometry(&icon(u32::MAX, u32::MAX, 1, 16), None), None);
         assert_eq!(icon_geometry(&icon(65536, 65536, 1, 16), None), None, "4 GiB: over the cap, not a wrap");
+    }
+
+    #[test]
+    fn the_pointer_says_whether_a_drag_out_was_taken() {
+        let leave = PointerEventKind::Leave { serial: 1 };
+        let release = PointerEventKind::Release { time: 0, button: 0x110, serial: 2 };
+        let motion = PointerEventKind::Motion { time: 0 };
+        // the compositor took the pointer: a drag (whenever it is seen)
+        assert_eq!(verdict(&leave, false), Some(true));
+        assert_eq!(verdict(&leave, true), Some(true));
+        // the button came up on our surface: no drag had it
+        assert_eq!(verdict(&release, false), Some(false));
+        // motion from before the compositor processed the request says
+        // nothing; after it, the pointer is still ours: ignored
+        assert_eq!(verdict(&motion, false), None);
+        assert_eq!(verdict(&motion, true), Some(false));
+        assert_eq!(verdict(&PointerEventKind::Enter { serial: 3 }, true), Some(false));
     }
 
     /// The pipe helpers on a real loop, no compositor.
