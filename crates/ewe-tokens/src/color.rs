@@ -4,13 +4,18 @@
 /// A colour with straight (not premultiplied) alpha, every channel 0–1, sRGB.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Rgba {
+    /// Red, 0–1.
     pub r: f32,
+    /// Green, 0–1.
     pub g: f32,
+    /// Blue, 0–1.
     pub b: f32,
+    /// Alpha, 0 (clear) to 1 (opaque).
     pub a: f32,
 }
 
 impl Rgba {
+    /// Fully transparent black.
     pub const TRANSPARENT: Rgba = Rgba { r: 0.0, g: 0.0, b: 0.0, a: 0.0 };
 
     /// From 8-bit channels.

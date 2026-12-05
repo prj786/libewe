@@ -47,6 +47,8 @@
 //! the Spinner and Progress bar cards ask. Decorative loops (the skeleton
 //! shimmer) stop instead: see [`WhenReduced`].
 
+#![warn(missing_docs)]
+
 use iced::advanced::graphics::geometry::Renderer as _;
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::renderer::{self, Renderer as _};
@@ -328,10 +330,12 @@ pub fn still_at<'a>(value: f32, draw: impl Fn(&mut canvas::Frame, &Theme, f32) +
 }
 
 impl<'a> Animated<'a> {
+    /// The canvas width. Defaults to `Shrink`.
     pub fn width(mut self, width: impl Into<Length>) -> Self {
         self.width = width.into();
         self
     }
+    /// The canvas height. Defaults to `Shrink`.
     pub fn height(mut self, height: impl Into<Length>) -> Self {
         self.height = height.into();
         self

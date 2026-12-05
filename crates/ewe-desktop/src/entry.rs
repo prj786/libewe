@@ -23,18 +23,26 @@ use crate::xdg;
 /// The type of an entry.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
+    /// `Type=Application`: a program to run.
     Application,
+    /// `Type=Link`: a URL to open.
     Link,
+    /// `Type=Directory`: a menu folder.
     Directory,
+    /// No `Type`, or one this crate does not know.
     Unknown,
 }
 
 /// One `[Desktop Action <id>]` of an entry ("New window", "New private window").
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Action {
+    /// The `<id>` in the group name, as `Actions` lists it.
     pub id: String,
+    /// `Name`, in the person's language.
     pub name: String,
+    /// `Icon`, when the action has its own.
     pub icon: Option<String>,
+    /// `Exec`, unexpanded.
     pub exec: Option<String>,
 }
 
@@ -164,6 +172,7 @@ impl DesktopEntry {
         self.main.raw(key).map(split_list).unwrap_or_default()
     }
 
+    /// `Type`.
     pub fn kind(&self) -> Kind {
         match self.main.raw("Type") {
             Some("Application") => Kind::Application,
@@ -183,10 +192,12 @@ impl DesktopEntry {
         self.get("Name")
     }
 
+    /// `GenericName`, in the person's language ("Web browser").
     pub fn generic_name(&self) -> Option<String> {
         self.localized("GenericName")
     }
 
+    /// `Comment`, in the person's language (the tooltip line).
     pub fn comment(&self) -> Option<String> {
         self.localized("Comment")
     }
@@ -201,10 +212,12 @@ impl DesktopEntry {
         self.get("Icon").filter(|i| !i.is_empty())
     }
 
+    /// `Exec`, unexpanded; `None` when empty.
     pub fn exec(&self) -> Option<String> {
         self.get("Exec").filter(|e| !e.trim().is_empty())
     }
 
+    /// `TryExec`: the program that must exist for the entry to show.
     pub fn try_exec(&self) -> Option<String> {
         self.get("TryExec").filter(|e| !e.is_empty())
     }
@@ -214,46 +227,57 @@ impl DesktopEntry {
         self.get("Path").filter(|p| !p.is_empty()).map(PathBuf::from)
     }
 
+    /// `URL` (for a `Link` entry).
     pub fn url(&self) -> Option<String> {
         self.get("URL")
     }
 
+    /// `Terminal`: the program runs in a terminal.
     pub fn terminal(&self) -> bool {
         self.bool("Terminal")
     }
 
+    /// `NoDisplay`: installed, but kept out of menus.
     pub fn no_display(&self) -> bool {
         self.bool("NoDisplay")
     }
 
+    /// `Hidden`: the entry counts as deleted.
     pub fn hidden(&self) -> bool {
         self.bool("Hidden")
     }
 
+    /// `DBusActivatable`: start it over D-Bus, not through `Exec`.
     pub fn dbus_activatable(&self) -> bool {
         self.bool("DBusActivatable")
     }
 
+    /// `StartupNotify`: the app reports when it has started.
     pub fn startup_notify(&self) -> bool {
         self.bool("StartupNotify")
     }
 
+    /// `StartupWMClass`: the window class (app id) the app's windows use.
     pub fn startup_wm_class(&self) -> Option<String> {
         self.get("StartupWMClass").filter(|c| !c.is_empty())
     }
 
+    /// `MimeType`: the content types the app opens.
     pub fn mime_types(&self) -> Vec<String> {
         self.list("MimeType")
     }
 
+    /// `Categories` (`Network`, `WebBrowser` …).
     pub fn categories(&self) -> Vec<String> {
         self.list("Categories")
     }
 
+    /// `OnlyShowIn`: the desktops that show the entry; empty means all.
     pub fn only_show_in(&self) -> Vec<String> {
         self.list("OnlyShowIn")
     }
 
+    /// `NotShowIn`: the desktops that hide the entry.
     pub fn not_show_in(&self) -> Vec<String> {
         self.list("NotShowIn")
     }

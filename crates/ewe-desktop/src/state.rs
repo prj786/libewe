@@ -42,6 +42,7 @@ impl AppState {
         AppState { dir: dir.into() }
     }
 
+    /// The folder the files are kept in.
     pub fn dir(&self) -> &Path {
         &self.dir
     }
@@ -83,8 +84,11 @@ impl AppState {
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct WindowState {
+    /// Width in logical pixels.
     pub width: f32,
+    /// Height in logical pixels.
     pub height: f32,
+    /// Whether the window was maximized.
     pub maximized: bool,
 }
 

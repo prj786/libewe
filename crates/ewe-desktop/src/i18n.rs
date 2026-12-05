@@ -53,7 +53,9 @@ pub const FALLBACK: &str = "en";
 /// A value for a placeable: text or a number (numbers pick plural forms).
 #[derive(Debug, Clone, PartialEq)]
 pub enum Arg {
+    /// Text, put in as is.
     Str(String),
+    /// A number, formatted and used to pick a plural form.
     Num(f64),
 }
 
@@ -87,16 +89,19 @@ num_arg!(i8, i16, i32, i64, isize, u8, u16, u32, u64, usize, f32, f64);
 pub struct Args(Vec<(String, Arg)>);
 
 impl Args {
+    /// No arguments yet.
     pub fn new() -> Args {
         Args::default()
     }
 
+    /// Set `name`, replacing an earlier value.
     pub fn set(&mut self, name: &str, value: impl Into<Arg>) -> &mut Args {
         self.0.retain(|(n, _)| n != name);
         self.0.push((name.to_string(), value.into()));
         self
     }
 
+    /// [`Args::set`] as a builder.
     pub fn with(mut self, name: &str, value: impl Into<Arg>) -> Args {
         self.set(name, value);
         self
@@ -153,6 +158,7 @@ impl Catalogue {
         self
     }
 
+    /// The domain: the app id, or a library's name.
     pub fn domain(&self) -> &str {
         &self.domain
     }
@@ -247,6 +253,7 @@ impl Localizer {
         Localizer::with_dirs(catalogue, wanted, &xdg::data_search())
     }
 
+    /// The domain of the catalogue it was built from.
     pub fn domain(&self) -> &str {
         &self.domain
     }
@@ -290,6 +297,7 @@ impl Localizer {
         self.format(id, Some(args))
     }
 
+    /// Whether any language has the message.
     pub fn has(&self, id: &str) -> bool {
         self.get(id).is_some()
     }

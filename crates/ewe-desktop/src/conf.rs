@@ -61,13 +61,33 @@ pub enum ConfError {
     /// `ewe-conf` was not found (`$EWE_BIN`, the deployed payload, `PATH`, `/usr/bin`).
     NotInstalled,
     /// The dotted key is malformed (an empty part, a stray quote).
-    BadKey { key: String, message: String },
+    BadKey {
+        /// The key as given.
+        key: String,
+        /// What is wrong with it.
+        message: String,
+    },
     /// The key or a field of the value names a secret: keyring only (rule 2).
-    Secret { key: String },
+    Secret {
+        /// The key as given.
+        key: String,
+    },
     /// The value cannot go into the file (null, not serializable).
-    BadValue { key: String, message: String },
+    BadValue {
+        /// The key the value was for.
+        key: String,
+        /// What is wrong with the value.
+        message: String,
+    },
     /// `ewe-conf` refused, with its JSON reason (`bad-key`, `bad-value`, …).
-    Refused { error: String, key: String, message: String },
+    Refused {
+        /// The reason code (`bad-key`, `no-key` …).
+        error: String,
+        /// The key `ewe-conf` names, or the one given.
+        key: String,
+        /// `ewe-conf`'s own words; may be empty.
+        message: String,
+    },
     /// `ewe-conf` could not be run, timed out or answered something unreadable.
     Failed(String),
     /// The file could not be read or is not TOML.
@@ -220,6 +240,7 @@ impl Conf {
         &self.root
     }
 
+    /// `true` when the file has no keys (or was missing).
     pub fn is_empty(&self) -> bool {
         self.root.is_empty()
     }
@@ -347,6 +368,7 @@ impl Writer {
         self
     }
 
+    /// The `ewe-conf` binary this writer runs.
     pub fn tool(&self) -> &Path {
         &self.tool
     }

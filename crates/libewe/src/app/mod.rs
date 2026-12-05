@@ -31,6 +31,8 @@
 //! fn main() -> iced::Result { ewe::app::run::<Hello>() }
 //! ```
 
+#![warn(missing_docs)]
+
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -90,6 +92,7 @@ impl Args {
         Args::parse(std::env::args().skip(1).collect(), cwd)
     }
 
+    /// Whether this exact flag was given (`--new-window`).
     pub fn has(&self, flag: &str) -> bool {
         self.flags.iter().any(|f| f == flag)
     }
@@ -154,8 +157,11 @@ fn percent_decode(s: &str) -> String {
 /// How the window opens. Defaults suit an app-shell app.
 #[derive(Debug, Clone)]
 pub struct Settings {
+    /// The window's first size, in logical pixels.
     pub size: Size,
+    /// The smallest the window may get; `None` = no limit.
     pub min_size: Option<Size>,
+    /// Whether the person can resize the window.
     pub resizable: bool,
     /// One process per app: a second launch activates the first.
     pub single_instance: bool,
@@ -182,6 +188,7 @@ pub struct Core {
     pub id: &'static str,
     /// The product name ("ewe Files").
     pub name: &'static str,
+    /// The app's version.
     pub version: &'static str,
     /// The launch arguments.
     pub args: Args,
@@ -214,6 +221,7 @@ impl Core {
 
 /// An ewe app. Implement it and call [`run`].
 pub trait App: Sized + 'static {
+    /// The app's own message type.
     type Message: Clone + std::fmt::Debug + Send + 'static;
 
     /// Binary name = Wayland app_id = `StartupWMClass` (`"ewe-files"`).
@@ -231,10 +239,13 @@ pub trait App: Sized + 'static {
     /// Build the state. `core.args` holds the launch arguments.
     fn init(core: &Core) -> (Self, Task<Self::Message>);
 
+    /// Handle a message; the task runs next.
     fn update(&mut self, core: &Core, message: Self::Message) -> Task<Self::Message>;
 
+    /// Build the window's content.
     fn view<'a>(&'a self, core: &'a Core) -> Element<'a, Self::Message>;
 
+    /// What the app listens to (timers, events); none by default.
     fn subscription(&self) -> Subscription<Self::Message> {
         Subscription::none()
     }
@@ -264,10 +275,15 @@ pub trait App: Sized + 'static {
 /// The runtime's own messages around the app's.
 #[derive(Debug, Clone)]
 pub enum Message<M> {
+    /// A message for the app.
     App(M),
+    /// `theme-tokens.json` changed.
     Theme(Arc<ewe_tokens::Tokens>),
+    /// A second launch handed over its arguments.
     Activate(Args),
+    /// The main window opened.
     Opened(window::Id),
+    /// A window got a new size, in logical pixels.
     Resized(window::Id, Size),
 }
 

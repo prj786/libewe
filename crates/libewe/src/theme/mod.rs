@@ -11,6 +11,8 @@
 //! `theme-tokens.json` changes. Colours are read at draw time from the `Theme`
 //! iced hands to each widget, so a scheme switch repaints without rebuilding.
 
+#![warn(missing_docs)]
+
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, RwLock};
 
@@ -72,6 +74,7 @@ impl Default for Theme {
 }
 
 impl Theme {
+    /// A theme for this token set.
     pub fn new(tokens: Tokens) -> Theme {
         let generation = GENERATION.fetch_add(1, Ordering::Relaxed);
         let name: Arc<str> = format!("ewe:{}:{generation}", tokens.scheme.slug).into();
@@ -89,10 +92,12 @@ impl Theme {
         Theme::new(Tokens::ewe_light().clone())
     }
 
+    /// The resolved tokens.
     pub fn tokens(&self) -> &Tokens {
         &self.tokens
     }
 
+    /// Dark or light.
     pub fn mode(&self) -> Mode {
         self.tokens.mode
     }

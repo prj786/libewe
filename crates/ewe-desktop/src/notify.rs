@@ -53,6 +53,7 @@ fn forget(id: u32) {
 pub enum NotifyError {
     /// No session bus or no notification server.
     Unavailable(String),
+    /// The server is there but the call failed.
     Failed(String),
 }
 
@@ -74,7 +75,9 @@ fn err(e: zbus::Error) -> NotifyError {
 /// How urgent a notification is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum Urgency {
+    /// Can wait (a finished download).
     Low,
+    /// The usual kind.
     #[default]
     Normal,
     /// Stays until dismissed.
@@ -89,19 +92,24 @@ pub enum Timeout {
     Default,
     /// Until the person dismisses it.
     Never,
+    /// For this many milliseconds.
     Milliseconds(u32),
 }
 
 /// One notification.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Notification {
+    /// The title line.
     pub summary: String,
+    /// The text under the title; may be empty.
     pub body: String,
     /// A theme icon name or a `file://` URI / absolute path.
     pub icon: String,
     /// `(key, label)`; the key `"default"` is the click on the notification.
     pub actions: Vec<(String, String)>,
+    /// How urgent it is.
     pub urgency: Urgency,
+    /// How long it stays.
     pub timeout: Timeout,
     /// `"transfer.complete"`, `"email.arrived"` … (the spec's categories).
     pub category: Option<String>,
@@ -118,45 +126,56 @@ pub struct Notification {
 }
 
 impl Notification {
+    /// A notification with this title and nothing else.
     pub fn new(summary: impl Into<String>) -> Notification {
         Notification { summary: summary.into(), ..Default::default() }
     }
+    /// Set [`Notification::body`].
     pub fn body(mut self, body: impl Into<String>) -> Self {
         self.body = body.into();
         self
     }
+    /// Set [`Notification::icon`].
     pub fn icon(mut self, icon: impl Into<String>) -> Self {
         self.icon = icon.into();
         self
     }
+    /// Add a button; the key `"default"` is the click on the notification.
     pub fn action(mut self, key: impl Into<String>, label: impl Into<String>) -> Self {
         self.actions.push((key.into(), label.into()));
         self
     }
+    /// Set [`Notification::urgency`].
     pub fn urgency(mut self, urgency: Urgency) -> Self {
         self.urgency = urgency;
         self
     }
+    /// Set [`Notification::timeout`].
     pub fn timeout(mut self, timeout: Timeout) -> Self {
         self.timeout = timeout;
         self
     }
+    /// Set [`Notification::category`].
     pub fn category(mut self, category: impl Into<String>) -> Self {
         self.category = Some(category.into());
         self
     }
+    /// Set [`Notification::transient`].
     pub fn transient(mut self, on: bool) -> Self {
         self.transient = on;
         self
     }
+    /// Set [`Notification::resident`].
     pub fn resident(mut self, on: bool) -> Self {
         self.resident = on;
         self
     }
+    /// Set [`Notification::replaces`].
     pub fn replaces(mut self, id: u32) -> Self {
         self.replaces = id;
         self
     }
+    /// Set [`Notification::image_path`].
     pub fn image(mut self, path: impl Into<String>) -> Self {
         self.image_path = Some(path.into());
         self
@@ -235,10 +254,13 @@ pub async fn capabilities() -> Result<Vec<String>, NotifyError> {
 /// Why a notification went away (the spec's reasons).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Closed {
+    /// Its time ran out.
     Expired,
+    /// The person dismissed it.
     Dismissed,
     /// [`close`] was called.
     Closed,
+    /// Another reason, or one the server did not say.
     Other,
 }
 
@@ -246,12 +268,27 @@ pub enum Closed {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Event {
     /// The person chose an action (`"default"` = the notification itself).
-    Action { id: u32, key: String },
+    Action {
+        /// The notification's id.
+        id: u32,
+        /// The action's key.
+        key: String,
+    },
     /// It is gone.
-    Closed { id: u32, reason: Closed },
+    Closed {
+        /// The notification's id.
+        id: u32,
+        /// Why it went away.
+        reason: Closed,
+    },
     /// An xdg-activation token that comes with the action that follows, so
     /// the window it raises may take focus.
-    ActivationToken { id: u32, token: String },
+    ActivationToken {
+        /// The notification's id.
+        id: u32,
+        /// The token to pass on to the window.
+        token: String,
+    },
 }
 
 fn rule() -> zbus::Result<MatchRule<'static>> {
