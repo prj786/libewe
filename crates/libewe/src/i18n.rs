@@ -81,7 +81,6 @@ macro_rules! tr {
 /// component work; this list is the hand-over).
 pub const TO_MOVE: &[(&str, &str)] = &[
     // in the code today
-    ("widget/shell.rs header_bar: the back button's label/tooltip \"Back\"", "libewe-back"),
     // components still being built: take these ids from the start
     ("search fields: the placeholder \"Search\"", "libewe-search"),
     ("dialogs and sheets: \"Cancel\" / \"Close\" / \"OK\" / \"Done\"", "libewe-cancel / -close / -ok / -done"),
