@@ -550,6 +550,31 @@ struct Runtime<A: App> {
     settings: Settings,
     /// Window states changed since they were last saved.
     dirty: bool,
+    /// Windows asked for that iced has not reported open: it asks for their
+    /// first view and title as it makes them, before `Opened` gives them a
+    /// record in `core.windows`.
+    opening: Vec<Window>,
+}
+
+impl<A: App> Runtime<A> {
+    /// The record of window `id`: an open one, or one still opening.
+    fn window(&self, id: window::Id) -> Option<&Window> {
+        self.core.window(id).or_else(|| self.opening.iter().find(|w| w.id == id))
+    }
+
+    /// Note the windows asked for since the last look ([`Core::open_window`]
+    /// puts them in `PENDING` until `Opened`).
+    fn note_opening(&mut self) {
+        let Ok(pending) = PENDING.lock() else { return };
+        self.opening.retain(|w| pending.iter().any(|(id, _)| *id == w.id));
+        for (id, spec) in pending.iter() {
+            if !self.opening.iter().any(|w| w.id == *id) {
+                let mut w = Window::new(*id, spec.kind.clone(), spec.size);
+                w.remember = spec.remember;
+                self.opening.push(w);
+            }
+        }
+    }
 }
 
 static ACTIVATIONS: OnceLock<Mutex<Option<mpsc::UnboundedReceiver<Args>>>> = OnceLock::new();
@@ -587,12 +612,7 @@ pub fn run<A: App>() -> iced::Result {
     }
 
     let mut daemon = iced::daemon(move || boot::<A>(args.clone(), settings.clone()), update::<A>, view::<A>)
-        .title(|r: &Runtime<A>, id: window::Id| match r.core.window(id) {
-            // the main window is `title()`; every other one — a second
-            // window of the main kind too — names itself
-            Some(w) if Some(w.id) != r.core.window => r.app.window_title(&r.core, w),
-            _ => r.app.title(),
-        })
+        .title(title::<A>)
         .theme(|_: &Runtime<A>, _: window::Id| theme::current())
         .subscription(subscription::<A>)
         .default_font(font::SANS);
@@ -623,10 +643,20 @@ fn boot<A: App>(args: Args, settings: Settings) -> (Runtime<A>, Task<Message<A::
     core.window = Some(id);
     core.window_size = remembered.map(|w| Size::new(w.width, w.height)).unwrap_or(settings.size);
     let (app, task) = A::init(&core);
-    (Runtime { app, core, settings, dirty: false }, Task::batch([task.map(Message::App), open.discard()]))
+    let mut r = Runtime { app, core, settings, dirty: false, opening: Vec::new() };
+    r.note_opening();
+    (r, Task::batch([task.map(Message::App), open.discard()]))
 }
 
 fn update<A: App>(r: &mut Runtime<A>, message: Message<A::Message>) -> Task<Message<A::Message>> {
+    let task = handle(r, message);
+    // a window the app asked for in this update gets its first view as
+    // iced makes it, before its `Opened` comes back
+    r.note_opening();
+    task
+}
+
+fn handle<A: App>(r: &mut Runtime<A>, message: Message<A::Message>) -> Task<Message<A::Message>> {
     match message {
         Message::App(m) => r.app.update(&r.core, m).map(Message::App),
         Message::Theme(tokens) => {
@@ -755,12 +785,23 @@ fn view<A: App>(r: &Runtime<A>, id: window::Id) -> Element<'_, Message<A::Messag
     // Every window's view sits in a focus scope: Tab / Shift+Tab / Escape (see `crate::focus`).
     // the main window is `view()`; every other one — a second window of the
     // main kind too (Ctrl+N in a file manager) — is `view_window()`. Routing
-    // by kind drew the main window's view in every window of its kind.
-    let inner = with_current_window(Some(id), || match r.core.window(id) {
+    // by kind drew the main window's view in every window of its kind. A
+    // window still opening (iced asks for a first view as it makes it, before
+    // `Opened`) is routed by the record `note_opening` made for it.
+    let inner = with_current_window(Some(id), || match r.window(id) {
         Some(w) if Some(w.id) != r.core.window => r.app.view_window(&r.core, w),
         _ => r.app.view(&r.core),
     });
     crate::focus::scope(inner.map(Message::App)).into()
+}
+
+/// The main window is `title()`; every other one — a second window of the
+/// main kind too, and one still opening — names itself.
+fn title<A: App>(r: &Runtime<A>, id: window::Id) -> String {
+    match r.window(id) {
+        Some(w) if Some(w.id) != r.core.window => r.app.window_title(&r.core, w),
+        _ => r.app.title(),
+    }
 }
 
 fn subscription<A: App>(r: &Runtime<A>) -> Subscription<Message<A::Message>> {
@@ -896,6 +937,56 @@ mod tests {
         assert_eq!(w.state(), WindowState { width: 960.0, height: 640.0, maximized: true });
         assert!(w.is_main());
         assert!(!w.compact());
+    }
+
+    /// An app whose other windows are named by their kind.
+    struct Kinds;
+
+    impl App for Kinds {
+        type Message = ();
+        const ID: &'static str = "ewe-test-kinds";
+        const NAME: &'static str = "Kinds";
+        const VERSION: &'static str = "0";
+        fn init(_: &Core) -> (Self, Task<()>) {
+            (Kinds, Task::none())
+        }
+        fn update(&mut self, _: &Core, _: ()) -> Task<()> {
+            Task::none()
+        }
+        fn view<'a>(&'a self, _: &'a Core) -> Element<'a, ()> {
+            iced::widget::text("main").into()
+        }
+        fn window_title(&self, _: &Core, w: &Window) -> String {
+            w.kind.clone()
+        }
+    }
+
+    #[test]
+    fn a_window_still_opening_is_routed_by_its_kind() {
+        let main = window::Id::unique();
+        let core = Core {
+            id: Kinds::ID,
+            name: Kinds::NAME,
+            version: Kinds::VERSION,
+            args: Args::parse(Vec::new(), PathBuf::from("/")),
+            window_size: Size::new(960.0, 640.0),
+            window: Some(main),
+            windows: Vec::new(),
+            remember_windows: false,
+        };
+        let mut r = Runtime { app: Kinds, core, settings: Settings::default(), dirty: false, opening: Vec::new() };
+        let before: Vec<window::Id> = PENDING.lock().unwrap().iter().map(|(id, _)| *id).collect();
+        let _: Task<()> = r.core.open_window(WindowSpec::new("viewer").remember(false));
+        let id = PENDING.lock().unwrap().iter().map(|(id, _)| *id).find(|id| !before.contains(id)).expect("asked for");
+        // iced asks for the first title (and view) before `Opened` comes back
+        r.note_opening();
+        assert_eq!(title(&r, id), "viewer", "routed by its kind, not drawn as the main window");
+        assert_eq!(title(&r, main), "Kinds");
+        // once open, the runtime's own record takes over
+        let _ = update(&mut r, Message::Opened(id, Size::new(720.0, 520.0)));
+        assert!(r.opening.iter().all(|w| w.id != id), "no longer opening");
+        assert_eq!(r.core.window(id).map(|w| w.kind.as_str()), Some("viewer"));
+        assert_eq!(title(&r, id), "viewer");
     }
 
     #[test]
