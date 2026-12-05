@@ -10,21 +10,30 @@
 
 pub mod accordion;
 pub mod alert;
+pub mod anchor;
 pub mod avatar;
 pub mod badge;
 pub mod breadcrumb;
 pub mod button;
 pub mod button_group;
+pub mod calendar;
 pub mod card;
+pub mod datetime;
+pub mod dialog;
 pub mod divider;
+pub mod drop_zone;
 pub mod ellipsis;
 pub mod empty_state;
+mod fit;
 pub mod kbd;
 pub mod key_value;
+mod keys;
 pub mod link;
 pub mod list;
+pub mod menu;
 pub mod meter;
 pub mod paint;
+pub mod popover;
 pub mod progress;
 pub mod progress_ring;
 pub mod shell;
@@ -34,6 +43,7 @@ pub mod steps;
 pub mod table;
 pub mod tabs;
 pub mod tag;
+pub mod toast;
 
 // Form controls (feat/controls)
 mod input;
@@ -90,6 +100,17 @@ pub use stepper::{NumberStepper, number_stepper};
 pub use switch::{Switch, SwitchRow, SwitchSize, switch, switch_row};
 pub use text_field::{SearchField, TextField, search_field, text_field};
 pub use textarea::{Textarea, textarea};
+
+pub use anchor::{Placement, Trigger};
+pub use calendar::{Calendar, Date, DateText, Time, Weekday, calendar};
+pub use drop_zone::{
+    DropState, FileDrop, FileDropEvent, FileDropZone, FileRow, file_drop_events, file_drop_zone, file_row,
+};
+pub use datetime::{DatePicker, HourCycle, TimeSegment, TimeField, date_picker, time_field};
+pub use dialog::{Dialog, DialogSize, Sheet, SheetSide, alert_dialog, dialog, modal, sheet, with_sheet};
+pub use menu::{ContextMenu, Menu, MenuButton, MenuItem, context_menu, menu, menu_button, menu_item};
+pub use toast::{Toast, ToastEvent, ToastId, Toasts, toast, toaster};
+pub use popover::{Popover, Tip, Tooltip, TooltipPosition, popover, popover_button, tip, tooltip, with_popover};
 
 pub use iced::widget::{
     Column, Row, Space, Stack, column, combo_box, container, keyed_column, lazy, mouse_area, opaque,

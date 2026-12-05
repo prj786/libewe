@@ -1,0 +1,376 @@
+//! Overlays under `iced_test::Simulator`: menus open, choose, close; keyboard
+//! focus moves through them; modals block what is under them; popovers close on
+//! Escape and outside clicks; pickers report what was picked.
+
+use std::borrow::Cow;
+use std::sync::Once;
+
+use ewe::iced::{Event, Point, Settings, Size, keyboard, mouse};
+use ewe::widget::{button, column, menu, menu_button, menu_item, context_menu, container, text, Menu};
+use ewe::{Element, Renderer, Theme};
+use iced_test::Simulator;
+
+#[derive(Debug, Clone, PartialEq)]
+enum Msg {
+    Open,
+    Copy,
+    Compress,
+    Trash,
+    Editor,
+    Behind,
+}
+
+fn sim<'a>(el: impl Into<Element<'a, Msg>>) -> Simulator<'a, Msg, Theme, Renderer> {
+    static BACKEND: Once = Once::new();
+    // SAFETY: set once, before any simulator (and so any renderer) exists.
+    BACKEND.call_once(|| unsafe { std::env::set_var("ICED_TEST_BACKEND", "tiny-skia") });
+    let settings = Settings {
+        fonts: ewe::font::FILES.iter().map(|f| Cow::Borrowed(*f)).collect(),
+        default_font: ewe::font::SANS,
+        ..Settings::default()
+    };
+    // what the runtime wraps every view in: Tab, Shift+Tab, Escape
+    Simulator::with_size(settings, Size::new(800.0, 600.0), ewe::focus::scope(el.into()))
+}
+
+fn file_menu() -> Menu<'static, Msg> {
+    menu()
+        .item(menu_item("Open").icon("folder-open").shortcut(["Enter"]).on_select(Msg::Open))
+        .item(menu_item("Open with").icon("app-window").submenu(
+            menu().item(menu_item("Text editor").on_select(Msg::Editor)),
+        ))
+        .item(menu_item("Copy path").icon("copy").shortcut(["Ctrl", "C"]).on_select(Msg::Copy))
+        .divider()
+        .item(menu_item("Compress").icon("archive").disabled(true).on_select(Msg::Compress))
+        .divider()
+        .item(menu_item("Move to trash").icon("trash-2").danger().on_select(Msg::Trash))
+}
+
+fn key(sim: &mut Simulator<'_, Msg, Theme, Renderer>, named: keyboard::key::Named) {
+    let _ = sim.tap_key(keyboard::Key::Named(named));
+}
+
+fn dropdown() -> Element<'static, Msg> {
+    column![
+        menu_button(button("Options").trailing_icon("chevron-down"), file_menu()),
+        button("Behind").on_press(Msg::Behind),
+    ]
+    .spacing(200)
+    .into()
+}
+
+#[test]
+fn a_menu_button_opens_chooses_and_closes() {
+    let mut s = sim(dropdown());
+    assert!(s.find("Copy path").is_err(), "closed at first");
+    s.click("Options").expect("the trigger");
+    assert!(s.find("Copy path").is_ok(), "open after a click");
+    s.click("Copy path").expect("an item");
+    assert!(s.find("Copy path").is_err(), "choosing closes the menu");
+    assert_eq!(s.into_messages().collect::<Vec<_>>(), vec![Msg::Copy]);
+}
+
+#[test]
+fn escape_and_outside_clicks_close_a_menu() {
+    let mut s = sim(dropdown());
+    s.click("Options").unwrap();
+    key(&mut s, keyboard::key::Named::Escape);
+    assert!(s.find("Open").is_err(), "Escape closes");
+
+    s.click("Options").unwrap();
+    s.point_at(Point::new(700.0, 500.0));
+    let _ = s.simulate(iced_test::simulator::click());
+    assert!(s.find("Open").is_err(), "a click outside closes");
+    // the outside click is spent closing: nothing underneath ran
+    assert!(s.into_messages().next().is_none());
+}
+
+#[test]
+fn a_disabled_item_does_nothing() {
+    let mut s = sim(dropdown());
+    s.click("Options").unwrap();
+    s.click("Compress").unwrap();
+    assert!(s.find("Compress").is_ok(), "still open");
+    assert!(s.into_messages().next().is_none());
+}
+
+#[test]
+fn the_keyboard_walks_a_menu() {
+    use keyboard::key::Named::*;
+    let mut s = sim(dropdown());
+    // Tab to the trigger, Enter opens with the first item focused
+    key(&mut s, Tab);
+    key(&mut s, Enter);
+    assert!(s.find("Copy path").is_ok(), "Enter on the trigger opens");
+    // Open → Open with → Copy path
+    key(&mut s, ArrowDown);
+    key(&mut s, ArrowDown);
+    key(&mut s, Enter);
+    assert!(s.find("Copy path").is_err(), "Enter chooses and closes");
+    assert_eq!(s.into_messages().collect::<Vec<_>>(), vec![Msg::Copy]);
+}
+
+#[test]
+fn submenus_open_with_right_and_close_with_left() {
+    use keyboard::key::Named::*;
+    let mut s = sim(dropdown());
+    s.click("Options").unwrap();
+    key(&mut s, ArrowDown); // nothing focused: Down enters at "Open"
+    key(&mut s, ArrowDown); // "Open with"
+    key(&mut s, ArrowRight);
+    assert!(s.find("Text editor").is_ok(), "Right opens the submenu");
+    key(&mut s, ArrowLeft);
+    assert!(s.find("Text editor").is_err(), "Left closes it");
+    assert!(s.find("Open with").is_ok(), "the menu stays");
+    key(&mut s, ArrowRight);
+    key(&mut s, Enter);
+    assert_eq!(s.into_messages().collect::<Vec<_>>(), vec![Msg::Editor]);
+}
+
+#[test]
+fn a_click_opens_a_submenu() {
+    let mut s = sim(dropdown());
+    s.click("Options").unwrap();
+    s.click("Open with").unwrap();
+    s.click("Text editor").expect("the submenu item");
+    assert!(s.find("Open with").is_err(), "choosing in a submenu closes everything");
+    assert_eq!(s.into_messages().collect::<Vec<_>>(), vec![Msg::Editor]);
+}
+
+#[test]
+fn a_right_click_opens_a_context_menu_at_the_pointer() {
+    let area = container(text("Right-click here")).width(400).height(300);
+    let mut s = sim(context_menu(area, file_menu()));
+    s.point_at(Point::new(120.0, 80.0));
+    let _ = s.simulate([
+        Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Right)),
+        Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Right)),
+    ]);
+    let open = s.find("Open").expect("the menu opened");
+    let b = open.bounds();
+    assert!(b.y >= 80.0 && b.y < 120.0 && b.x >= 120.0, "opens at the pointer, got {b:?}");
+    s.click("Move to trash").unwrap();
+    assert_eq!(s.into_messages().collect::<Vec<_>>(), vec![Msg::Trash]);
+}
+
+// ---------------------------------------------------------------------------
+// Dialogs, sheets, popovers
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, PartialEq)]
+enum D {
+    Behind,
+    Restart,
+    Later,
+    Delete,
+    Keep,
+    Close,
+    Toggle,
+    Field(String),
+}
+
+fn dsim<'a>(el: impl Into<Element<'a, D>>) -> Simulator<'a, D, Theme, Renderer> {
+    let _ = sim(text("warm up"));
+    let settings = Settings {
+        fonts: ewe::font::FILES.iter().map(|f| Cow::Borrowed(*f)).collect(),
+        default_font: ewe::font::SANS,
+        ..Settings::default()
+    };
+    Simulator::with_size(settings, Size::new(800.0, 600.0), ewe::focus::scope(el.into()))
+}
+
+fn dkey(s: &mut Simulator<'_, D, Theme, Renderer>, named: keyboard::key::Named) {
+    let _ = s.tap_key(keyboard::Key::Named(named));
+}
+
+fn restart_dialog() -> ewe::widget::Dialog<'static, D> {
+    ewe::widget::dialog("Restart to finish updating?")
+        .description("12 packages were updated.")
+        .icon("rotate-cw")
+        .secondary_action("Later", D::Later)
+        .primary_action("Restart now", D::Restart)
+}
+
+fn behind() -> Element<'static, D> {
+    container(button("Behind").on_press(D::Behind)).padding(20).into()
+}
+
+#[test]
+fn a_modal_blocks_the_pointer_and_the_keyboard_underneath() {
+    let mut s = dsim(ewe::widget::modal(behind(), Some(restart_dialog())));
+    // the base button is still laid out (and found), but under the scrim
+    s.click("Behind").expect("the base is there");
+    key_tab_enter(&mut s);
+    let got: Vec<_> = s.into_messages().collect();
+    assert!(!got.contains(&D::Behind), "nothing under a modal runs: {got:?}");
+}
+
+fn key_tab_enter(s: &mut Simulator<'_, D, Theme, Renderer>) {
+    // Tab stays inside the dialog: Later ↔ Restart now
+    dkey(s, keyboard::key::Named::Tab);
+    dkey(s, keyboard::key::Named::Tab);
+    dkey(s, keyboard::key::Named::Enter);
+}
+
+#[test]
+fn a_modal_focuses_its_primary_and_answers_enter_and_escape() {
+    let mut s = dsim(ewe::widget::modal(behind(), Some(restart_dialog())));
+    dkey(&mut s, keyboard::key::Named::Enter);
+    dkey(&mut s, keyboard::key::Named::Escape);
+    s.click("Later").unwrap();
+    assert_eq!(s.into_messages().collect::<Vec<_>>(), vec![D::Restart, D::Later, D::Later]);
+}
+
+#[test]
+fn an_alert_dialog_focuses_cancel_and_enter_does_not_delete() {
+    let alert = ewe::widget::alert_dialog("Delete 3 files?")
+        .description("You can't undo this.")
+        .icon("trash-2")
+        .secondary_action("Cancel", D::Keep)
+        .primary_action("Delete", D::Delete);
+    let mut s = dsim(ewe::widget::modal(behind(), Some(alert)));
+    dkey(&mut s, keyboard::key::Named::Enter);
+    assert_eq!(s.into_messages().collect::<Vec<_>>(), vec![D::Keep]);
+}
+
+#[test]
+fn a_dialog_with_a_field_focuses_it() {
+    let form = ewe::widget::dialog("Rename")
+        .push(ewe::widget::text_input("Name", "").on_input(D::Field))
+        .secondary_action("Cancel", D::Keep)
+        .primary_action("Rename", D::Restart);
+    let mut s = dsim(ewe::widget::modal(behind(), Some(form)));
+    let _ = s.typewrite("x");
+    let got: Vec<_> = s.into_messages().collect();
+    assert_eq!(got, vec![D::Field("x".into())], "typing goes to the first field");
+}
+
+#[test]
+fn a_sheet_closes_on_escape_and_outside_and_leaves_the_window_usable() {
+    let sh = ewe::widget::sheet("Import scheme").push(text("Body")).on_close(D::Close);
+    let mut s = dsim(ewe::widget::with_sheet(behind(), Some(sh)));
+    assert!(s.find("Import scheme").is_ok());
+    dkey(&mut s, keyboard::key::Named::Escape);
+    s.click("Behind").unwrap();
+    assert_eq!(s.into_messages().collect::<Vec<_>>(), vec![D::Close, D::Close, D::Behind]);
+}
+
+#[test]
+fn a_popover_opens_by_the_app_and_closes_on_escape_or_outside() {
+    use ewe::widget::{popover, with_popover};
+    let pop = popover().title("home-5G").text("IP address 192.168.1.24").on_close(D::Close);
+    let anchor = button("Network").on_press(D::Toggle);
+    let mut s = dsim(column![with_popover(anchor, Some(pop)), text("Elsewhere")].spacing(300));
+    let title = s.find("home-5G").expect("open");
+    let net = s.find("Network").unwrap();
+    assert!(title.bounds().y > net.bounds().y + net.bounds().height, "below its anchor");
+    dkey(&mut s, keyboard::key::Named::Escape);
+    s.click("Elsewhere").unwrap();
+    assert_eq!(s.into_messages().collect::<Vec<_>>(), vec![D::Close, D::Close]);
+}
+
+#[test]
+fn a_popover_button_toggles_by_itself() {
+    use ewe::widget::{popover, popover_button};
+    let pop = popover().title("About colors").text("Semantic colors take success from the scheme.");
+    let mut s = dsim(popover_button(button("Info"), pop));
+    assert!(s.find("About colors").is_err());
+    s.click("Info").unwrap();
+    assert!(s.find("About colors").is_ok());
+    dkey(&mut s, keyboard::key::Named::Escape);
+    assert!(s.find("About colors").is_err());
+}
+
+// ---------------------------------------------------------------------------
+// Calendar, date and time
+// ---------------------------------------------------------------------------
+
+use ewe::widget::calendar::{Date, Time};
+
+#[derive(Debug, Clone, PartialEq)]
+enum C {
+    Day(Date),
+    Time(Time),
+}
+
+fn csim<'a>(el: impl Into<Element<'a, C>>) -> Simulator<'a, C, Theme, Renderer> {
+    let _ = sim(text("warm up"));
+    let settings = Settings {
+        fonts: ewe::font::FILES.iter().map(|f| Cow::Borrowed(*f)).collect(),
+        default_font: ewe::font::SANS,
+        ..Settings::default()
+    };
+    Simulator::with_size(settings, Size::new(800.0, 600.0), ewe::focus::scope(el.into()))
+}
+
+fn ckey(s: &mut Simulator<'_, C, Theme, Renderer>, named: keyboard::key::Named) {
+    let _ = s.tap_key(keyboard::Key::Named(named));
+}
+
+const SEP17: Date = jiff::civil::date(2026, 9, 17);
+
+#[test]
+fn a_calendar_selects_a_day_and_pages_months() {
+    let cal = ewe::widget::calendar(Some(SEP17)).today(SEP17).on_select(C::Day);
+    let mut s = csim(cal);
+    assert!(s.find("September 2026").is_ok());
+    s.click("24").unwrap();
+    s.click("Next month").unwrap();
+    assert!(s.find("October 2026").is_ok(), "the arrow pages the month");
+    s.click("Previous month").unwrap();
+    s.click("Previous month").unwrap();
+    assert!(s.find("August 2026").is_ok());
+    assert_eq!(s.into_messages().collect::<Vec<_>>(), vec![C::Day(jiff::civil::date(2026, 9, 24))]);
+}
+
+#[test]
+fn a_calendar_is_a_tab_stop_with_arrow_keys() {
+    use keyboard::key::Named::*;
+    let cal = ewe::widget::calendar(Some(SEP17)).today(SEP17).on_select(C::Day);
+    let mut s = csim(cal);
+    ckey(&mut s, Tab); // focus on the selected day
+    ckey(&mut s, ArrowDown); // a week later
+    ckey(&mut s, ArrowRight); // and a day
+    ckey(&mut s, Enter);
+    ckey(&mut s, PageDown); // into October
+    assert!(s.find("October 2026").is_ok(), "Page Down shows the next month");
+    ckey(&mut s, Enter);
+    assert_eq!(
+        s.into_messages().collect::<Vec<_>>(),
+        vec![C::Day(jiff::civil::date(2026, 9, 25)), C::Day(jiff::civil::date(2026, 10, 25))]
+    );
+}
+
+#[test]
+fn unavailable_days_cannot_be_chosen() {
+    let cal = ewe::widget::calendar(None).today(SEP17).min(SEP17).on_select(C::Day);
+    let mut s = csim(cal);
+    s.click("10").unwrap();
+    s.click("18").unwrap();
+    assert_eq!(s.into_messages().collect::<Vec<_>>(), vec![C::Day(jiff::civil::date(2026, 9, 18))]);
+}
+
+#[test]
+fn a_date_picker_opens_a_calendar_and_closes_on_a_choice() {
+    let picker = ewe::widget::date_picker(Some(SEP17), C::Day).label("Start date").today(SEP17);
+    let mut s = csim(picker);
+    assert!(s.find("September 2026").is_err(), "closed");
+    s.click("17 Sep 2026").expect("the field");
+    let month = s.find("September 2026").expect("the calendar opened");
+    let field = s.find("17 Sep 2026").unwrap();
+    assert!(month.bounds().y > field.bounds().y, "below the field");
+    s.click("21").unwrap();
+    assert!(s.find("September 2026").is_err(), "choosing closes it");
+    assert_eq!(s.into_messages().collect::<Vec<_>>(), vec![C::Day(jiff::civil::date(2026, 9, 21))]);
+}
+
+#[test]
+fn a_time_field_takes_digits_and_arrows() {
+    let field = ewe::widget::time_field(jiff::civil::time(20, 0, 0, 0)).on_change(C::Time);
+    let mut s = csim(field);
+    s.click("20").unwrap(); // the hours segment
+    let _ = s.typewrite("0730");
+    let _ = s.tap_key(keyboard::Key::Named(keyboard::key::Named::ArrowUp)); // minutes 30 → 31
+    let got: Vec<_> = s.into_messages().collect();
+    assert_eq!(got.last(), Some(&C::Time(jiff::civil::time(7, 31, 0, 0))), "{got:?}");
+}

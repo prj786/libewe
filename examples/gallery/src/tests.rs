@@ -104,7 +104,8 @@ fn arrows_wrap_and_home_end_jump() {
     sim.tap_key(Key::Named(Named::Enter));
     let messages = sim.take_messages();
     assert!(
-        matches!(messages.as_slice(), [Message::Nav(Page::Focus), Message::Nav(Page::Foundations)]),
+        // the rail's last page, then its first
+        matches!(messages.as_slice(), [Message::Nav(Page::Calendar), Message::Nav(Page::Foundations)]),
         "{messages:?}"
     );
 }
