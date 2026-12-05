@@ -143,3 +143,25 @@ fn watch_sees_an_atomic_rename() {
     let got = seen.lock().unwrap().clone();
     assert_eq!(got, vec![Mode::Light], "got {got:?}");
 }
+
+#[test]
+fn accent_presets_are_read_with_fallback() {
+    // design/system/components/AccentPicker: Ewellow (default) … Stone, nine in all
+    for t in [Tokens::ewe_dark(), Tokens::ewe_light()] {
+        let p = &t.accent_presets;
+        assert_eq!(p.len(), 9);
+        assert_eq!(p[0].name, "Ewellow");
+        assert_eq!(p[0].color.to_hex(), "#eeb407");
+        assert_eq!(p[8].name, "Stone");
+    }
+    // a file without the key keeps the built-in list; a preset without ink gets a readable one
+    let base: serde_json::Value = serde_json::from_str(include_str!("../defaults/ewe-dark.json")).unwrap();
+    let mut v = base.clone();
+    v.as_object_mut().unwrap().remove("accent_presets");
+    assert_eq!(Tokens::from_value(&v).unwrap().accent_presets.len(), 9);
+    let mut v = base;
+    v["accent_presets"] = serde_json::json!([{"name": "Night", "hex": "#101030"}, {"name": "bad"}]);
+    let p = Tokens::from_value(&v).unwrap().accent_presets;
+    assert_eq!(p.len(), 1);
+    assert_eq!(p[0].ink.to_hex(), "#ffffff");
+}

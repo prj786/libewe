@@ -11,6 +11,7 @@ use std::collections::HashMap;
 
 use ewe::app::{App, Core};
 use ewe::iced::Task;
+use ewe::iced::widget::{combo_box, text_editor};
 use ewe::prelude::*;
 use ewe::widget::{ControlSize, app_shell, button, column, row, side_nav};
 
@@ -37,6 +38,8 @@ pub enum Message {
     Slide(&'static str, f32),
     Press(&'static str),
     Scheme(Scheme),
+    /// A textarea edit (the content lives in `Gallery::editors`).
+    Edit(&'static str, text_editor::Action),
 }
 
 #[derive(Default)]
@@ -48,6 +51,11 @@ pub struct Gallery {
     pub slides: HashMap<&'static str, f32>,
     pub last_press: Option<&'static str>,
     pub scheme: Scheme,
+    /// Textarea contents (text_editor owns its text).
+    pub editors: HashMap<&'static str, text_editor::Content>,
+    /// Combobox options (combo_box owns its filter state).
+    pub zones: combo_box::State<String>,
+    pub apps: combo_box::State<String>,
 }
 
 impl Gallery {
@@ -74,6 +82,7 @@ impl Gallery {
         g.texts.insert("name", "ewe-laptop".into());
         g.picks.insert("select", "Comfortable".into());
         g.slides.insert("volume", 64.0);
+        crate::pages::controls::demo(&mut g);
         g
     }
 
@@ -85,6 +94,7 @@ impl Gallery {
             }
             Message::Text(k, v) => {
                 self.texts.insert(k, v);
+                crate::pages::controls::after_text(self, k);
             }
             Message::Pick(k, v) => {
                 self.picks.insert(k, v);
@@ -93,6 +103,11 @@ impl Gallery {
                 self.slides.insert(k, v);
             }
             Message::Press(k) => self.last_press = Some(k),
+            Message::Edit(k, action) => {
+                if let Some(c) = self.editors.get_mut(k) {
+                    c.perform(action);
+                }
+            }
             Message::Scheme(s) => {
                 self.scheme = s;
                 let tokens = match s {
