@@ -16,6 +16,18 @@
 //! - **Keyboard focus.** The view sits in a [`crate::focus::scope`]: Tab and
 //!   Shift+Tab walk every control, Escape clears focus, Enter and Space
 //!   activate — no app code needed.
+//! - **Shortcuts.** [`App::shortcuts`] declares them once
+//!   ([`crate::shortcuts`]); the runtime sends the matching message for key
+//!   presses no widget consumed.
+//! - **More windows.** [`Core::open_window`] opens another window of a
+//!   [`WindowSpec`] (a Properties window, a second Files window); the app draws
+//!   it in [`App::view_window`], told which [`Window`] it is. Every window gets
+//!   the same frame: app id, no decorations, the live theme, a focus scope.
+//!   Closing the last window quits (`Settings::exit_on_close`).
+//! - **Windows remember their size** and whether they were maximized, per app
+//!   and per window kind, in the app's state folder
+//!   (`$XDG_STATE_HOME/<app-id>/window[-kind].json`); `Settings::remember_windows`
+//!   turns it off.
 //!
 //! ```ignore
 //! struct Hello;
@@ -33,16 +45,23 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
 
+use ewe_desktop::state::{AppState, WindowState};
 use iced::futures::SinkExt;
-use iced::{Size, Subscription, Task, window};
+use iced::keyboard::{self, Key, Modifiers};
+use iced::{Event, Size, Subscription, Task, window};
 use tokio::sync::mpsc;
 
+use crate::shortcuts::Shortcuts;
 use crate::theme::{self, Theme};
 
 use crate::{Element, font};
 
 mod single;
+
+/// The main window's kind (`WindowSpec::kind` of the first window).
+pub const MAIN: &str = "main";
 
 /// The libewe version, as `--version` reports it under `toolkit`.
 pub const TOOLKIT_VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -159,8 +178,11 @@ pub struct Settings {
     pub resizable: bool,
     /// One process per app: a second launch activates the first.
     pub single_instance: bool,
-    /// Close the app when its window closes.
+    /// Quit when the last window closes.
     pub exit_on_close: bool,
+    /// Open windows at the size (and maximized state) they had last time, per
+    /// window kind, from the app's state folder; save it as they change.
+    pub remember_windows: bool,
 }
 
 impl Default for Settings {
@@ -171,9 +193,132 @@ impl Default for Settings {
             resizable: true,
             single_instance: true,
             exit_on_close: true,
+            remember_windows: true,
         }
     }
 }
+
+/// How another window opens ([`Core::open_window`]).
+#[derive(Debug, Clone, PartialEq)]
+pub struct WindowSpec {
+    /// What the window is for: "properties", "viewer", or [`MAIN`] for another
+    /// main window. The app reads it in [`App::view_window`]; the remembered
+    /// size is kept per kind.
+    pub kind: String,
+    pub size: Size,
+    pub min_size: Option<Size>,
+    pub resizable: bool,
+    /// Restore and remember the size (off for a fixed dialog window).
+    pub remember: bool,
+}
+
+impl WindowSpec {
+    /// A resizable window of this kind, 720 × 520 unless remembered otherwise.
+    pub fn new(kind: impl Into<String>) -> WindowSpec {
+        WindowSpec {
+            kind: kind.into(),
+            size: Size::new(720.0, 520.0),
+            min_size: Some(Size::new(360.0, 320.0)),
+            resizable: true,
+            remember: true,
+        }
+    }
+    pub fn size(mut self, size: Size) -> Self {
+        self.size = size;
+        self
+    }
+    pub fn min_size(mut self, size: Option<Size>) -> Self {
+        self.min_size = size;
+        self
+    }
+    pub fn resizable(mut self, resizable: bool) -> Self {
+        self.resizable = resizable;
+        self
+    }
+    pub fn remember(mut self, remember: bool) -> Self {
+        self.remember = remember;
+        self
+    }
+
+    /// The main window, from the app's [`Settings`].
+    fn main(settings: &Settings) -> WindowSpec {
+        WindowSpec {
+            kind: MAIN.into(),
+            size: settings.size,
+            min_size: settings.min_size,
+            resizable: settings.resizable,
+            remember: settings.remember_windows,
+        }
+    }
+
+    /// iced's settings for this spec, the remembered size applied.
+    fn window_settings(&self, app_id: &str, remembered: Option<WindowState>) -> window::Settings {
+        let (size, maximized) = match remembered {
+            Some(w) => (Size::new(w.width, w.height), w.maximized),
+            None => (self.size, false),
+        };
+        let size = match self.min_size {
+            Some(min) => Size::new(size.width.max(min.width), size.height.max(min.height)),
+            None => size,
+        };
+        window::Settings {
+            size,
+            maximized,
+            min_size: self.min_size,
+            resizable: self.resizable,
+            // Hyprland draws borders and no title bar whatever is asked; asking for
+            // none keeps winit's fallback frame away on anything else.
+            decorations: false,
+            exit_on_close_request: true,
+            platform_specific: window::settings::PlatformSpecific {
+                application_id: app_id.to_string(),
+                ..Default::default()
+            },
+            ..Default::default()
+        }
+    }
+}
+
+/// An open window of the app.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Window {
+    pub id: window::Id,
+    /// The spec's kind ([`MAIN`] for the first window).
+    pub kind: String,
+    /// Its size in logical pixels, as last reported.
+    pub size: Size,
+    pub maximized: bool,
+    /// The size to remember: the last one while not maximized.
+    restore: Size,
+    remember: bool,
+}
+
+impl Window {
+    /// A window record outside the runtime (tests, previews): not remembered.
+    pub fn new(id: window::Id, kind: impl Into<String>, size: Size) -> Window {
+        Window { id, kind: kind.into(), size, maximized: false, restore: size, remember: false }
+    }
+
+    /// True below 720px of width: the rail shows icons only.
+    pub fn compact(&self) -> bool {
+        self.size.width < crate::widget::shell::RAIL_COMPACT_BELOW
+    }
+    pub fn is_main(&self) -> bool {
+        self.kind == MAIN
+    }
+    fn state(&self) -> WindowState {
+        WindowState { width: self.restore.width, height: self.restore.height, maximized: self.maximized }
+    }
+}
+
+/// The state file of a window kind: `window` for the main window,
+/// `window-<kind>` for the others.
+fn state_name(kind: &str) -> String {
+    if kind == MAIN { "window".to_string() } else { format!("window-{kind}") }
+}
+
+/// Windows asked for with [`Core::open_window`], until iced reports them open.
+static PENDING: Mutex<Vec<(window::Id, WindowSpec)>> = Mutex::new(Vec::new());
 
 /// What the runtime knows that the app may need while it builds its view.
 #[derive(Debug, Clone)]
@@ -185,14 +330,17 @@ pub struct Core {
     pub version: &'static str,
     /// The launch arguments.
     pub args: Args,
-    /// The window's size in logical pixels.
+    /// The main window's size in logical pixels.
     pub window_size: Size,
     /// The main window, once it is open.
     pub window: Option<window::Id>,
+    /// Every open window, the main one first.
+    pub windows: Vec<Window>,
+    remember_windows: bool,
 }
 
 impl Core {
-    /// True below 720px of window width: the rail shows icons only.
+    /// True below 720px of the main window's width: the rail shows icons only.
     pub fn compact(&self) -> bool {
         self.window_size.width < crate::widget::shell::RAIL_COMPACT_BELOW
     }
@@ -202,10 +350,64 @@ impl Core {
         theme::current()
     }
 
+    /// The window with this id, if it is one of the app's.
+    pub fn window(&self, id: window::Id) -> Option<&Window> {
+        self.windows.iter().find(|w| w.id == id)
+    }
+
+    /// The open windows of a kind (every "viewer" window).
+    pub fn windows_of(&self, kind: &str) -> impl Iterator<Item = &Window> {
+        self.windows.iter().filter(move |w| w.kind == kind)
+    }
+
+    /// Open another window. The app gets [`App::window_opened`] when it is up
+    /// and draws it in [`App::view_window`]; the task finishes when iced has
+    /// opened it. Its remembered size applies when `spec.remember` is on.
+    pub fn open_window<M: Send + 'static>(&self, spec: WindowSpec) -> Task<M> {
+        let remembered = (self.remember_windows && spec.remember).then(|| self.remembered(&spec.kind)).flatten();
+        let (id, task) = window::open(spec.window_settings(self.id, remembered));
+        if let Ok(mut pending) = PENDING.lock() {
+            pending.push((id, spec));
+        }
+        task.discard()
+    }
+
+    /// Close one window. When it is the last one the app quits
+    /// (`Settings::exit_on_close`).
+    pub fn close_window<M>(&self, id: window::Id) -> Task<M> {
+        window::close(id)
+    }
+
+    /// The remembered state of a window kind.
+    fn remembered(&self, kind: &str) -> Option<WindowState> {
+        AppState::new(self.id).load(&state_name(kind))
+    }
+
+    fn remember(&self, w: &Window) {
+        if self.remember_windows && w.remember {
+            let _ = AppState::new(self.id).save(&state_name(&w.kind), &w.state());
+        }
+    }
+
     /// A core for rendering outside the runtime: screenshots, tests, previews.
     pub fn headless(id: &'static str, name: &'static str, version: &'static str, window_size: Size) -> Core {
-        Core { id, name, version, args: Args::default(), window_size, window: None }
+        let main = Window::new(window::Id::unique(), MAIN, window_size);
+        Core {
+            id,
+            name,
+            version,
+            args: Args::default(),
+            window_size,
+            window: Some(main.id),
+            windows: vec![main],
+            remember_windows: false,
+        }
     }
+}
+
+/// Quit the app (what Ctrl+Q sends, by convention).
+pub fn exit<M>() -> Task<M> {
+    iced::exit()
 }
 
 // ---------------------------------------------------------------------------
@@ -255,6 +457,37 @@ pub trait App: Sized + 'static {
     fn theme_changed(&mut self, _core: &Core) -> Task<Self::Message> {
         Task::none()
     }
+
+    /// The app's keyboard shortcuts (see [`crate::shortcuts`]). The runtime
+    /// sends the matching message for key presses no widget consumed.
+    fn shortcuts(&self) -> Shortcuts<Self::Message> {
+        Shortcuts::default()
+    }
+
+    /// The view of one window. The main window (and any app that never opens
+    /// another) is [`App::view`]; an app with more windows matches on
+    /// `window.kind`. Every window's view sits in its own focus scope.
+    fn view_window<'a>(&'a self, core: &'a Core, _window: &'a Window) -> Element<'a, Self::Message> {
+        self.view(core)
+    }
+
+    /// The title of one window; the main window's is [`App::title`].
+    fn window_title(&self, _core: &Core, _window: &Window) -> String {
+        self.title()
+    }
+
+    /// A window asked for with [`Core::open_window`] is open (it is in
+    /// `core.windows`); the main window too, at start.
+    fn window_opened(&mut self, _core: &Core, _window: &Window) -> Task<Self::Message> {
+        Task::none()
+    }
+
+    /// A window closed (it is no longer in `core.windows`). When it was the
+    /// last one the app quits after this, unless `Settings::exit_on_close` is
+    /// off.
+    fn window_closed(&mut self, _core: &Core, _window: Window) -> Task<Self::Message> {
+        Task::none()
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -267,19 +500,28 @@ pub enum Message<M> {
     App(M),
     Theme(Arc<ewe_tokens::Tokens>),
     Activate(Args),
-    Opened(window::Id),
+    Opened(window::Id, Size),
+    Closed(window::Id),
     Resized(window::Id, Size),
+    Maximized(window::Id, bool),
+    /// A key press: the key, its modifiers, whether a widget consumed it.
+    Key(Key, Modifiers, bool),
+    /// Write the changed window states (one tick after the last change).
+    SaveWindows,
 }
 
 struct Runtime<A: App> {
     app: A,
     core: Core,
+    settings: Settings,
+    /// Window states changed since they were last saved.
+    dirty: bool,
 }
 
 static ACTIVATIONS: OnceLock<Mutex<Option<mpsc::UnboundedReceiver<Args>>>> = OnceLock::new();
 
-/// Run an ewe app. Handles `--version`, single instance, the window, the fonts
-/// and the live theme, then hands over to `A`.
+/// Run an ewe app. Handles `--version`, single instance, the windows, the
+/// fonts and the live theme, then hands over to `A`.
 pub fn run<A: App>() -> iced::Result {
     let args = Args::from_env();
     if args.has("--version") {
@@ -310,38 +552,42 @@ pub fn run<A: App>() -> iced::Result {
         }
     }
 
-    let window = window::Settings {
-        size: settings.size,
-        min_size: settings.min_size,
-        resizable: settings.resizable,
-        // Hyprland draws borders and no title bar whatever is asked; asking for
-        // none keeps winit's fallback frame away on anything else.
-        decorations: false,
-        exit_on_close_request: settings.exit_on_close,
-        platform_specific: window::settings::PlatformSpecific {
-            application_id: A::ID.to_string(),
-            ..Default::default()
-        },
-        ..Default::default()
-    };
-
-    let mut application = iced::application(move || boot::<A>(args.clone(), settings.size), update::<A>, view::<A>)
-        .title(|r: &Runtime<A>| r.app.title())
-        .theme(|_: &Runtime<A>| theme::current())
+    let mut daemon = iced::daemon(move || boot::<A>(args.clone(), settings.clone()), update::<A>, view::<A>)
+        .title(|r: &Runtime<A>, id: window::Id| match r.core.window(id) {
+            Some(w) if !w.is_main() => r.app.window_title(&r.core, w),
+            _ => r.app.title(),
+        })
+        .theme(|_: &Runtime<A>, _: window::Id| theme::current())
         .subscription(subscription::<A>)
-        .window(window)
         .default_font(font::SANS);
     for face in font::FILES {
-        application = application.font(*face);
+        daemon = daemon.font(*face);
     }
-    application.run()
+    daemon.run()
 }
 
-fn boot<A: App>(args: Args, size: Size) -> (Runtime<A>, Task<Message<A::Message>>) {
-    let core = Core { id: A::ID, name: A::NAME, version: A::VERSION, args, window_size: size, window: None };
+fn boot<A: App>(args: Args, settings: Settings) -> (Runtime<A>, Task<Message<A::Message>>) {
+    let mut core = Core {
+        id: A::ID,
+        name: A::NAME,
+        version: A::VERSION,
+        args,
+        window_size: settings.size,
+        window: None,
+        windows: Vec::new(),
+        remember_windows: settings.remember_windows,
+    };
+    // the main window opens first, at its remembered size
+    let spec = WindowSpec::main(&settings);
+    let remembered = spec.remember.then(|| core.remembered(MAIN)).flatten();
+    let (id, open) = window::open(spec.window_settings(A::ID, remembered));
+    if let Ok(mut pending) = PENDING.lock() {
+        pending.push((id, spec));
+    }
+    core.window = Some(id);
+    core.window_size = remembered.map(|w| Size::new(w.width, w.height)).unwrap_or(settings.size);
     let (app, task) = A::init(&core);
-    let opened = window::oldest().and_then(|id| Task::done(Message::Opened(id)));
-    (Runtime { app, core }, Task::batch([task.map(Message::App), opened]))
+    (Runtime { app, core, settings, dirty: false }, Task::batch([task.map(Message::App), open.discard()]))
 }
 
 fn update<A: App>(r: &mut Runtime<A>, message: Message<A::Message>) -> Task<Message<A::Message>> {
@@ -359,31 +605,125 @@ fn update<A: App>(r: &mut Runtime<A>, message: Message<A::Message>) -> Task<Mess
             let task = r.app.activate(&r.core, args).map(Message::App);
             Task::batch([raise, task])
         }
-        Message::Opened(id) => {
-            r.core.window = Some(id);
-            Task::none()
+        Message::Opened(id, size) => {
+            let spec = PENDING.lock().ok().and_then(|mut p| {
+                let i = p.iter().position(|(pid, _)| *pid == id)?;
+                Some(p.remove(i).1)
+            });
+            // a window iced opened that the runtime did not ask for (an app
+            // calling `window::open` itself) is tracked as its own kind
+            let spec = spec.unwrap_or_else(|| WindowSpec::new("window").remember(false));
+            let is_main = r.core.window.is_none_or(|main| main == id);
+            if is_main {
+                r.core.window = Some(id);
+                r.core.window_size = size;
+            }
+            let remembered =
+                (r.settings.remember_windows && spec.remember).then(|| r.core.remembered(&spec.kind)).flatten();
+            let w = Window {
+                id,
+                kind: spec.kind,
+                size,
+                maximized: remembered.is_some_and(|w| w.maximized),
+                restore: remembered.map(|w| Size::new(w.width, w.height)).unwrap_or(size),
+                remember: spec.remember,
+            };
+            r.core.windows.retain(|w| w.id != id);
+            r.core.windows.push(w);
+            let w = r.core.windows.last().cloned().expect("just pushed");
+            r.app.window_opened(&r.core, &w).map(Message::App)
+        }
+        Message::Closed(id) => {
+            let Some(i) = r.core.windows.iter().position(|w| w.id == id) else { return Task::none() };
+            let w = r.core.windows.remove(i);
+            r.core.remember(&w);
+            let task = r.app.window_closed(&r.core, w).map(Message::App);
+            if r.core.windows.is_empty() && r.settings.exit_on_close {
+                return Task::batch([task, iced::exit()]);
+            }
+            Task::none().chain(task)
         }
         Message::Resized(id, size) => {
             if r.core.window.is_none_or(|w| w == id) {
                 r.core.window_size = size;
+            }
+            if let Some(w) = r.core.windows.iter_mut().find(|w| w.id == id) {
+                w.size = size;
+                if w.remember && r.settings.remember_windows {
+                    // the size to remember is the unmaximized one: ask
+                    return window::is_maximized(id).map(move |m| Message::Maximized(id, m));
+                }
+            }
+            Task::none()
+        }
+        Message::Maximized(id, maximized) => {
+            if let Some(w) = r.core.windows.iter_mut().find(|w| w.id == id) {
+                w.maximized = maximized;
+                if !maximized {
+                    w.restore = w.size;
+                }
+                r.dirty = true;
+            }
+            Task::none()
+        }
+        Message::Key(key, modifiers, captured) => {
+            let map = r.app.shortcuts();
+            match map.dispatch(&key, modifiers, captured).cloned() {
+                Some(m) => r.app.update(&r.core, m).map(Message::App),
+                None => Task::none(),
+            }
+        }
+        Message::SaveWindows => {
+            if r.dirty {
+                for w in &r.core.windows {
+                    r.core.remember(w);
+                }
+                r.dirty = false;
             }
             Task::none()
         }
     }
 }
 
-fn view<A: App>(r: &Runtime<A>) -> Element<'_, Message<A::Message>> {
-    // The focus scope gives every app Tab / Shift+Tab / Escape (see `crate::focus`).
-    crate::focus::scope(r.app.view(&r.core).map(Message::App)).into()
+fn view<A: App>(r: &Runtime<A>, id: window::Id) -> Element<'_, Message<A::Message>> {
+    // Every window's view sits in a focus scope: Tab / Shift+Tab / Escape (see `crate::focus`).
+    let inner = match r.core.window(id) {
+        Some(w) if !w.is_main() => r.app.view_window(&r.core, w),
+        _ => r.app.view(&r.core),
+    };
+    crate::focus::scope(inner.map(Message::App)).into()
 }
 
 fn subscription<A: App>(r: &Runtime<A>) -> Subscription<Message<A::Message>> {
-    Subscription::batch([
+    let mut subs = vec![
         r.app.subscription().map(Message::App),
         Subscription::run(theme_stream).map(Message::Theme),
         Subscription::run(activation_stream).map(Message::Activate),
-        window::resize_events().map(|(id, size)| Message::Resized(id, size)),
-    ])
+        window::events().filter_map(|(id, e)| match e {
+            window::Event::Opened { size, .. } => Some(Message::Opened(id, size)),
+            window::Event::Closed => Some(Message::Closed(id)),
+            window::Event::Resized(size) => Some(Message::Resized(id, size)),
+            _ => None,
+        }),
+    ];
+    if !r.app.shortcuts().is_empty() {
+        subs.push(iced::event::listen_with(key_presses::<A::Message>));
+    }
+    if r.dirty {
+        // one tick after the last change, not a clock
+        subs.push(iced::time::every(Duration::from_millis(500)).map(|_| Message::SaveWindows));
+    }
+    Subscription::batch(subs)
+}
+
+/// Key presses for the shortcut map, consumed or not.
+fn key_presses<M>(event: Event, status: iced::event::Status, _window: window::Id) -> Option<Message<M>> {
+    match event {
+        Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, .. }) => {
+            Some(Message::Key(key, modifiers, status == iced::event::Status::Captured))
+        }
+        _ => None,
+    }
 }
 
 /// `theme-tokens.json`, watched. Silent when `LIBEWE_SCHEME` pins a built-in.
@@ -446,6 +786,38 @@ mod tests {
             vec![PathBuf::from("/home/me/a.txt"), PathBuf::from("/tmp/b c.png"), PathBuf::from("/home/me/-weird")]
         );
         assert!(!a.has("--version"));
+    }
+
+    #[test]
+    fn window_specs_restore_a_remembered_size_within_the_minimum() {
+        let spec = WindowSpec::new("viewer").min_size(Some(Size::new(400.0, 300.0)));
+        let w = spec.window_settings("ewe-files", Some(WindowState { width: 100.0, height: 1000.0, maximized: true }));
+        assert_eq!(w.size, Size::new(400.0, 1000.0));
+        assert!(w.maximized);
+        assert!(!w.decorations);
+        assert_eq!(w.platform_specific.application_id, "ewe-files");
+        let fresh = spec.window_settings("ewe-files", None);
+        assert_eq!(fresh.size, Size::new(720.0, 520.0));
+        assert!(!fresh.maximized);
+        assert_eq!(state_name(MAIN), "window");
+        assert_eq!(state_name("viewer"), "window-viewer");
+        let main = WindowSpec::main(&Settings::default());
+        assert_eq!((main.kind.as_str(), main.size, main.remember), (MAIN, Size::new(960.0, 640.0), true));
+    }
+
+    #[test]
+    fn a_window_remembers_its_unmaximized_size() {
+        let w = Window {
+            id: window::Id::unique(),
+            kind: MAIN.into(),
+            size: Size::new(1920.0, 1080.0),
+            maximized: true,
+            restore: Size::new(960.0, 640.0),
+            remember: true,
+        };
+        assert_eq!(w.state(), WindowState { width: 960.0, height: 640.0, maximized: true });
+        assert!(w.is_main());
+        assert!(!w.compact());
     }
 
     #[test]

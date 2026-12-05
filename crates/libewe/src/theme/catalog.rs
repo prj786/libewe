@@ -214,7 +214,10 @@ impl button::Catalog for Theme {
                 (false, Active) => base(None, None, c.text_secondary, s.secondary),
             },
             Button::Row { selected } => match (selected, status) {
-                (_, Disabled) => base(None, None, c.text_disabled, s.secondary),
+                // a selected row keeps its `accent-subtle` fill when it is not
+                // itself a click target (a virtual list handles the clicks)
+                (true, Disabled) => base(Some(c.accent_subtle), None, c.text_disabled, s.secondary),
+                (false, Disabled) => base(None, None, c.text_disabled, s.secondary),
                 (true, _) => base(Some(c.accent_subtle), None, c.text_primary, s.secondary),
                 (false, Hovered) => base(Some(c.surface_hover), None, c.text_primary, s.secondary),
                 (false, Pressed) => base(Some(c.surface_pressed), None, c.text_primary, s.secondary),

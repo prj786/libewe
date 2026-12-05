@@ -27,6 +27,11 @@
 //!   wraps the app's view in one.
 //! - [`group`] moves focus with the arrow keys (and Home/End) among the
 //!   focusables inside it — a side navigation, a list picker, a radio group.
+//! - **Focus stays in view.** When a key moves focus to a control inside a
+//!   `scrollable` (or a virtual list), the innermost scrollable around it
+//!   scrolls the least that shows the control whole — the scope does it after
+//!   every key press that moved focus, [`to`], [`next`] and [`previous`] do it
+//!   as tasks, and [`reveal`] does it alone.
 //!
 //! Ring geometry follows `bundle.css`: `outline: focus-width solid focus-ring`
 //! with `outline-offset: border-width-1` ([`Ring::Outside`], buttons, switches)
@@ -456,6 +461,149 @@ fn move_focus<Message>(
     Some(target)
 }
 
+/// Which focusable (in tree order) has focus.
+fn focused_index<Message>(
+    content: &mut Element<'_, Message>,
+    tree: &mut Tree,
+    layout: Layout<'_>,
+    renderer: &Renderer,
+) -> Option<usize> {
+    let mut survey = Survey::default();
+    operate_child(content, tree, layout, renderer, &mut survey);
+    survey.focused
+}
+
+// ---------------------------------------------------------------------------
+// Reveal: scroll the focused control into view
+// ---------------------------------------------------------------------------
+
+/// A scrollable met on the way to the focused control, as iced reports it:
+/// `content` is its content laid out unscrolled at the scrollable's origin and
+/// `translation` the current scroll — the focusables inside report their bounds
+/// in those unscrolled coordinates.
+#[derive(Debug, Clone, Copy)]
+struct Seen {
+    bounds: Rectangle,
+    content: Rectangle,
+    translation: Vector,
+}
+
+impl Seen {
+    /// How much further to scroll so `target` (unscrolled) is whole in view, if
+    /// `target` lies in this scrollable's content at all.
+    fn delta_to_show(&self, target: Rectangle) -> Option<Vector> {
+        if !self.content.contains(target.position()) {
+            return None;
+        }
+        let axis = |t0: f32, t1: f32, view: f32, scroll: f32| -> f32 {
+            let (start, end) = (t0 - scroll, t1 - scroll);
+            if start < 0.0 {
+                start
+            } else if end > view {
+                (end - view).min(start)
+            } else {
+                0.0
+            }
+        };
+        let rel = Rectangle { x: target.x - self.content.x, y: target.y - self.content.y, ..target };
+        Some(Vector::new(
+            axis(rel.x, rel.x + rel.width, self.bounds.width, self.translation.x),
+            axis(rel.y, rel.y + rel.height, self.bounds.height, self.translation.y),
+        ))
+    }
+}
+
+/// Pass one: find the focused control and the scrollables before it.
+#[derive(Default)]
+struct FindFocused {
+    seen: Vec<Seen>,
+    focused: Option<(Rectangle, usize)>,
+}
+
+impl FindFocused {
+    /// The innermost scrollable holding the focused control, and the scroll
+    /// that shows it: `(which scrollable in traversal order, delta)`.
+    fn plan(&self) -> Option<(usize, Vector)> {
+        let (target, before) = self.focused?;
+        self.seen[..before].iter().enumerate().rev().find_map(|(n, s)| {
+            let d = s.delta_to_show(target)?;
+            (d != Vector::ZERO).then_some((n, d))
+        })
+    }
+}
+
+impl<T> Operation<T> for FindFocused {
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation<T>)) {
+        operate(self);
+    }
+    fn scrollable(
+        &mut self,
+        _id: Option<&Id>,
+        bounds: Rectangle,
+        content: Rectangle,
+        translation: Vector,
+        _state: &mut dyn operation::Scrollable,
+    ) {
+        self.seen.push(Seen { bounds, content, translation });
+    }
+    fn focusable(&mut self, _id: Option<&Id>, bounds: Rectangle, state: &mut dyn FocusableState) {
+        if state.is_focused() && self.focused.is_none() {
+            self.focused = Some((bounds, self.seen.len()));
+        }
+    }
+    fn finish(&self) -> operation::Outcome<T> {
+        match self.plan() {
+            Some((nth, delta)) => operation::Outcome::Chain(Box::new(ScrollNth { nth, delta, seen: 0 })),
+            None => operation::Outcome::None,
+        }
+    }
+}
+
+/// Pass two: scroll the `nth` scrollable by `delta`.
+struct ScrollNth {
+    nth: usize,
+    delta: Vector,
+    seen: usize,
+}
+
+impl<T> Operation<T> for ScrollNth {
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation<T>)) {
+        operate(self);
+    }
+    fn scrollable(
+        &mut self,
+        _id: Option<&Id>,
+        bounds: Rectangle,
+        content: Rectangle,
+        _translation: Vector,
+        state: &mut dyn operation::Scrollable,
+    ) {
+        if self.seen == self.nth {
+            state.scroll_by(
+                operation::scrollable::AbsoluteOffset { x: self.delta.x, y: self.delta.y },
+                bounds,
+                content,
+            );
+        }
+        self.seen += 1;
+    }
+}
+
+/// Scroll the focused control into view inside `content`, now. Returns whether
+/// anything scrolled.
+fn reveal_in<Message>(
+    content: &mut Element<'_, Message>,
+    tree: &mut Tree,
+    layout: Layout<'_>,
+    renderer: &Renderer,
+) -> bool {
+    let mut find = FindFocused::default();
+    operate_child(content, tree, layout, renderer, &mut find);
+    let Some((nth, delta)) = find.plan() else { return false };
+    operate_child(content, tree, layout, renderer, &mut ScrollNth { nth, delta, seen: 0 });
+    true
+}
+
 // ---------------------------------------------------------------------------
 // Scope: Tab, Shift+Tab, Escape
 // ---------------------------------------------------------------------------
@@ -505,6 +653,8 @@ impl<'a, Message: 'a> Widget<Message, Theme, Renderer> for Scope<'a, Message> {
         shell: &mut Shell<'_, Message>,
         viewport: &Rectangle,
     ) {
+        let is_key = matches!(event, Event::Keyboard(keyboard::Event::KeyPressed { .. }));
+        let before = is_key.then(|| focused_index(&mut self.content, tree, layout, renderer));
         self.content.as_widget_mut().update(
             &mut tree.children[0],
             event,
@@ -515,6 +665,14 @@ impl<'a, Message: 'a> Widget<Message, Theme, Renderer> for Scope<'a, Message> {
             shell,
             viewport,
         );
+        if let Some(before) = before {
+            // a key inside moved focus (a group's arrow, a menu): keep it in view
+            if focused_index(&mut self.content, tree, layout, renderer) != before
+                && reveal_in(&mut self.content, tree, layout, renderer)
+            {
+                shell.request_redraw();
+            }
+        }
         if shell.is_event_captured() {
             return;
         }
@@ -525,6 +683,7 @@ impl<'a, Message: 'a> Widget<Message, Theme, Renderer> for Scope<'a, Message> {
             Key::Named(Named::Tab) => {
                 let direction = if modifiers.shift() { Move::Previous } else { Move::Next };
                 if move_focus(&mut self.content, tree, layout, renderer, direction, false).is_some() {
+                    reveal_in(&mut self.content, tree, layout, renderer);
                     shell.request_redraw();
                 }
                 shell.capture_event();
@@ -722,6 +881,7 @@ impl<'a, Message: 'a> Widget<Message, Theme, Renderer> for Group<'a, Message> {
             if let Some(m) = self.on_move.as_ref().and_then(|f| f(index)) {
                 shell.publish(m);
             }
+            reveal_in(&mut self.content, tree, layout, renderer);
             shell.request_redraw();
             shell.capture_event();
         }
@@ -793,20 +953,28 @@ impl<'a, Message: 'a> From<Group<'a, Message>> for Element<'a, Message> {
 // Tasks
 // ---------------------------------------------------------------------------
 
-/// Focus the next focusable in the window (what Tab does).
+/// Focus the next focusable in the window (what Tab does), scrolled into view.
 pub fn next<Message: Send + 'static>() -> Task<Message> {
-    widget::operate(operation::focusable::focus_next())
+    widget::operate(operation::focusable::focus_next()).chain(reveal())
 }
 
-/// Focus the previous focusable in the window (what Shift+Tab does).
+/// Focus the previous focusable in the window (what Shift+Tab does), scrolled
+/// into view.
 pub fn previous<Message: Send + 'static>() -> Task<Message> {
-    widget::operate(operation::focusable::focus_previous())
+    widget::operate(operation::focusable::focus_previous()).chain(reveal())
 }
 
 /// Focus the control with `id` (a search field when a view opens, a dialog's
-/// default button), ring shown.
+/// default button), ring shown, scrolled into view.
 pub fn to<Message: Send + 'static>(id: impl Into<Id>) -> Task<Message> {
-    widget::operate(operation::focusable::focus(id.into()))
+    widget::operate(operation::focusable::focus(id.into())).chain(reveal())
+}
+
+/// Scroll the focused control into view: the innermost scrollable around it
+/// moves the least that shows it whole. The scope does this after every key
+/// that moves focus; call it after focus moved some other way.
+pub fn reveal<Message: Send + 'static>() -> Task<Message> {
+    widget::operate(FindFocused::default())
 }
 
 /// Clear keyboard focus everywhere (what Escape does).
@@ -827,6 +995,37 @@ mod tests {
         assert_eq!(Move::First.target(Some(1), 3), Some(0));
         assert_eq!(Move::Last.target(Some(1), 3), Some(2));
         assert_eq!(Move::Next.target(None, 0), None);
+    }
+
+    #[test]
+    fn a_scrollable_scrolls_the_least_that_shows_the_focused_control() {
+        // a 300px tall scrollable at y=100 showing 1000px of content, scrolled 200px
+        let seen = Seen {
+            bounds: Rectangle::new(iced::Point::new(0.0, 100.0), Size::new(400.0, 300.0)),
+            content: Rectangle::new(iced::Point::new(0.0, 100.0), Size::new(400.0, 1000.0)),
+            translation: Vector::new(0.0, 200.0),
+        };
+        let at = |y: f32, h: f32| Rectangle::new(iced::Point::new(10.0, 100.0 + y), Size::new(100.0, h));
+        assert_eq!(seen.delta_to_show(at(250.0, 32.0)), Some(Vector::ZERO), "in view: nothing to do");
+        assert_eq!(seen.delta_to_show(at(150.0, 32.0)), Some(Vector::new(0.0, -50.0)), "above: scroll up to its top");
+        assert_eq!(seen.delta_to_show(at(600.0, 32.0)), Some(Vector::new(0.0, 132.0)), "below: its bottom to the edge");
+        assert_eq!(
+            seen.delta_to_show(at(300.0, 500.0)),
+            Some(Vector::new(0.0, 100.0)),
+            "taller than the view: show its top"
+        );
+        assert_eq!(
+            seen.delta_to_show(Rectangle::new(iced::Point::new(10.0, 50.0), Size::new(10.0, 10.0))),
+            None,
+            "not inside"
+        );
+
+        let mut find = FindFocused { seen: vec![seen, seen], focused: Some((at(600.0, 32.0), 2)) };
+        assert_eq!(find.plan(), Some((1, Vector::new(0.0, 132.0))), "the innermost scrollable before it");
+        find.focused = Some((at(250.0, 32.0), 2));
+        assert_eq!(find.plan(), None, "already visible: no second pass");
+        find.focused = Some((at(600.0, 32.0), 0));
+        assert_eq!(find.plan(), None, "a control before any scrollable is not inside one");
     }
 
     #[test]

@@ -105,7 +105,7 @@ fn arrows_wrap_and_home_end_jump() {
     let messages = sim.take_messages();
     assert!(
         // the rail's last page, then its first
-        matches!(messages.as_slice(), [Message::Nav(Page::Calendar), Message::Nav(Page::Foundations)]),
+        matches!(messages.as_slice(), [Message::Nav(Page::Data), Message::Nav(Page::Foundations)]),
         "{messages:?}"
     );
 }
@@ -155,8 +155,8 @@ fn tab_walks_every_enabled_control_in_order() {
     let (g, c) = (Gallery::demo(Page::Focus), core());
     let mut sim = sim(&g, &c);
     // Tab + Enter on every stop: the rail, the scheme switcher, then the page.
-    // Thirty stops cover the whole page; the walk wraps afterwards.
-    for _ in 0..30 {
+    // Thirty-two stops cover the whole page; the walk wraps afterwards.
+    for _ in 0..32 {
         sim.tap_key(Key::Named(Named::Tab));
         sim.tap_key(Key::Named(Named::Enter));
     }
