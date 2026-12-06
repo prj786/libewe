@@ -49,8 +49,14 @@ jobs:
         env:
           ICED_TEST_BACKEND: tiny-skia
         run: |
-          cargo run -q -p libewe-gallery --bin ewe-shot -- --out target/shots --check examples/gallery/tests/golden | tee goldens.json
+          cargo run -q -p libewe-gallery --bin ewe-shot -- --out target/golden-shots --check examples/gallery/tests/golden | tee goldens.json
           jq -e .ok goldens.json
+      # the frames the check compared, when it fails (gallery-shots above are an earlier run)
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: golden-check-shots
+          path: target/golden-shots/*.png
       - name: Token lint (examples)
         run: |
           cargo run -q -p cargo-ewe -- lint examples/hello/src examples/notes/src | tee lint.json
