@@ -33,7 +33,7 @@
 
 use std::time::{Duration, Instant};
 
-use iced::widget::{button as iced_button, column, container, mouse_area, rich_text, row, space, span, stack, text};
+use iced::widget::{button as iced_button, column, container, mouse_area, row, space, span, stack, text};
 use iced::{Alignment, Length, Padding, Pixels, Point, Shadow, Size, Subscription};
 
 use crate::focus::{Ring, focusable};
@@ -42,6 +42,7 @@ use crate::icon::icon;
 use crate::motion;
 use crate::theme::{self, Button as BtnClass, Container, Rgba, Text as TextClass, Theme, Tone};
 use crate::widget::ellipsis::ellipsis;
+use crate::widget::rich::rich_text;
 use crate::widget::spinner::{SpinnerTone, spinner};
 use crate::{Element, font};
 

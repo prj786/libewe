@@ -37,7 +37,7 @@ button("Install").primary().on_press(Msg::Install)
 Event-specific verbs, each for one thing: `on_open` (a menu opened),
 `on_release` (a slider drag ended), `on_sort` (a table header), `on_menu` (a
 split button's arrow), `on_remove` (a tag's or file row's `x`), `on_copy` (a
-key-value copy button), `on_back` (a header bar's back arrow), `on_choose` (a
+key-value copy button), `on_back` (a header bar's back arrow; a sheet's second step: its arrow and Esc), `on_choose` (a
 drop zone's choose button), `on_custom` (the accent picker's custom swatch),
 `on_month_change` (a calendar page), `on_start` / `on_held` / `on_cancel` /
 `on_reset` (the shortcut recorder's recording), `on_paste` / `on_escape` (a
@@ -101,7 +101,7 @@ a noun (`back(msg)`), or two closures in one setter.
   `Combobox::chosen(values, on_remove)`.
 - **Tasks are functions**: `virtual_list::scroll_to(id, index)`,
   `focus::to(id)` / `focus::reveal()`, `app::exit()`, and
-  `Core::open_window(spec)` / `Core::close_window(id)` (they need the core).
+  `Core::open_window(spec)` / `Core::close_window(id)` / `Core::open_main_window()` (they need the core).
   `Combobox::chosen(values, on_remove)`, `About::link(label, msg)` /
   `license(spdx, msg)` (and `credit(role, names)`, data only).
 - **Toolbars take tools**: `toolbar().push(tool(icon, label).on_press(..))`,
@@ -118,8 +118,9 @@ a noun (`back(msg)`), or two closures in one setter.
   menu)))` — a menu the app holds in its state, opened at the pointer (the
   last right press inside `base`: a row asked for it), at a `Point`, or under
   a `Widget(id)` (the Menu key at the selection) — because a `Menu` has no
-  close of its own: `.on_close(msg)` and `.from_keyboard(bool)` are on the
-  layer.
+  close of its own: `.on_close(msg)`, `.from_keyboard(bool)` and
+  `.placement(Placement::BelowEnd)` (a row's ⋯: end-aligned under it) are on
+  the layer.
 - **Transfers are functions in `ewe::transfer`**, not builders: `drops()` /
   `events()` (subscriptions: `DropEvent::{Enter, Motion, Leave, Drop}`,
   `DragOutcome`), `respond(Response)` (synchronous, cheap: the answer to the
@@ -136,7 +137,30 @@ a noun (`back(msg)`), or two closures in one setter.
   draws a glyph until the picture is ready asks only for those.
 - iced's own widgets keep iced's signatures (`ewe::widget::{text_input,
   pick_list, …}` are re-exports, themed); the ewe components above are the
-  ones that follow this page.
+  ones that follow this page. One is libewe's own under iced's name:
+  `rich_text(spans)` / `rich_text![..]` (`ewe::widget::Rich`) draws exactly
+  as iced's and keeps its builder (`size`, `line_height`, `font`, `width`,
+  `height`, `center`, `align_x`, `align_y`, `wrapping`, `on_link_click`,
+  `class` — paint is a class, so no `style` / `color`), and reports its words
+  to operations (the whole line and each span), so `ewe::test`'s `has_text`
+  finds them.
+
+## The narrow tier
+
+Below `NARROW_BELOW` (480px of window, `core.narrow()`) ewe's settings pages
+give back room the way their `@media (max-width: 480px)` did. Each part says
+so with a `bool`, as `compact(..)` does for the rail:
+
+- `page().narrow(bool)`: 16px sides (`space-md`) instead of 24, a title that
+  wraps instead of ending in an ellipsis.
+- `list_row(..).wrap_trailing(bool)`: the trailing part (a value, badges, a
+  meter) drops to a line of its own under the text, at the row's start, when
+  the text would be narrower than `list::text_basis()` (`6 × control-md`)
+  beside it — CSS `flex-wrap: wrap` with the text's `flex: 1 1 basis`. Wide
+  enough, the row is drawn as without it. Usually with `wrap(true)` (title
+  and description wrap).
+- An inline alert's actions run on to another line when they don't fit, at
+  any width (no setter).
 
 ## Sizes: `.size(..)` with one of two scales
 
@@ -162,13 +186,16 @@ a noun (`back(msg)`), or two closures in one setter.
   drawn at the card's 96px), App icon (`2xl` 32 default, `3xl` 48, `4xl` 64;
   `.px(..)` for another tile size).
 - Kept on their own because they are neither: `AvatarSize` (six steps, 24 …
-  96px), `DialogSize` (widths). Row height is `Density` (List rows and the
+  96px; `Avatar::px(side)` for a side between them; the wash is
+  `accent-subtle` for initials and `surface-hover` for an icon, and
+  `neutral()` / `accent()` say otherwise), `DialogSize` (widths). Row height is `Density` (List rows and the
   Virtual list — a row with a description is `Tall`; `row_height(px)` for the
   rest), not a size; a Virtual grid takes `cell(Size)` and `gap(px)` — the
   cell's width is the least a column takes, and the columns stretch to share
   the width like CSS `repeat(auto-fill, minmax(w, 1fr))` (`stretch(false)`:
   exact cells, the block centred); Table says `dense()`; Card and Empty state
-  say `compact()`.
+  say `compact()`. A card inside an app shell's pane says `in_pane(true)`:
+  `surface-overlay` at rest, as the pane's lists are.
 
 `widget::size` documents the table in code; a new component adds its row there
 and here.
@@ -223,7 +250,7 @@ there are:
 |---|---|---|---|
 | Dialog | off | off (a click on the scrim does nothing) | closes (or the secondary action) |
 | Popover | on (needs `on_close`) | on (off for a popover with a form) | closes |
-| Sheet | on | on | closes |
+| Sheet | on | on | closes (steps back with `on_back`) |
 | Toast | on with an action, off when busy | — (toasts time out) | — |
 | Menu, Select, Combobox, Date picker | — | always | closes |
 | Menu the app holds (`menu_at`) | — | always | closes; choosing an item sends its message, then `on_close` |
@@ -255,6 +282,11 @@ tab chip's `ellipsis` label truncates, its close button keeps its room —
   to open one (the runtime frames it); `core.windows` lists them, the main one
   first. Sizes are remembered per kind (`Settings::remember_windows`,
   `WindowSpec::remember`).
+- **Resident apps** (ewe Sync: a folder runner and the bar's feed for the
+  whole session): `App::start_hidden(&Args)` starts with no window,
+  `Settings::exit_on_close = false` keeps the process when the last window
+  closes, `Core::open_main_window()` opens the main window again (or raises
+  it); a second launch does that by itself before `App::activate`.
 - **Shortcuts**: `App::shortcuts()` returns `Shortcuts::new([Shortcut::new("Ctrl+F",
   Msg::Find).label(..)])`; `.global()` fires while a field has the key; the
   map's `keys_for(&msg)` feeds `menu_item(..).shortcut(..)` and

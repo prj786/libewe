@@ -36,6 +36,7 @@ pub mod paint;
 pub mod popover;
 pub mod progress;
 pub mod progress_ring;
+pub mod rich;
 pub mod shell;
 pub mod size;
 pub mod skeleton;
@@ -108,8 +109,8 @@ pub use meter::{Level, Meter, Thresholds, meter};
 pub use progress::{ProgressBar, ProgressTone, indeterminate, progress};
 pub use progress_ring::{ProgressRing, progress_ring};
 pub use shell::{
-    HeaderBar, HeaderVariant, NavGroup, NavItem, Page, RAIL_COMPACT_BELOW, SideNav, app_shell, faded_mark, header_bar,
-    mark, nav_order, nav_shortcut, nav_shortcuts, page, side_nav, window,
+    HeaderBar, HeaderVariant, NARROW_BELOW, NavGroup, NavItem, Page, RAIL_COMPACT_BELOW, SideNav, app_shell,
+    faded_mark, header_bar, mark, nav_order, nav_shortcut, nav_shortcuts, page, side_nav, window,
 };
 pub use size::{ControlSize, IconSize};
 pub use skeleton::{Skeleton, SkeletonShape, skeleton, skeleton_lines};
@@ -162,6 +163,10 @@ pub use menu::{
 pub use popover::{Popover, popover, popover_button, with_popover};
 pub use toast::{Toast, ToastEvent, ToastId, Toasts, toast, toaster};
 pub use tooltip::{Tip, Tooltip, TooltipPosition, tip, tooltip};
+// `rich_text` (the function and the `rich_text!` macro) is libewe's: iced's
+// `Rich` that reports its words to operations (`ewe::test::Ui::has_text`)
+pub use crate::rich_text;
+pub use rich::{Rich, rich_text};
 pub use virtual_list::{VirtualList, virtual_grid, virtual_list};
 
 pub use accessibility_modes::{AccessibilityModes, AccessibilitySettings, accessibility_modes};
@@ -182,6 +187,5 @@ pub use wizard::{InstallWizard, WizardChoice, install_wizard, wizard_choice};
 
 pub use iced::widget::{
     Column, Row, Space, Stack, column, combo_box, container, keyed_column, lazy, mouse_area, opaque, pick_list,
-    progress_bar, responsive, rich_text, row, rule, scrollable, space, span, stack, text, text_editor, text_input,
-    toggler,
+    progress_bar, responsive, row, rule, scrollable, space, span, stack, text, text_editor, text_input, toggler,
 };

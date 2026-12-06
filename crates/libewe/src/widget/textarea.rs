@@ -37,6 +37,7 @@ pub struct Textarea<'a, Message> {
     max_rows: u16,
     disabled: bool,
     read_only: bool,
+    mono: bool,
     id: Option<iced::widget::Id>,
     width: Length,
 }
@@ -53,6 +54,7 @@ pub fn textarea<'a, Message>(content: &'a Content) -> Textarea<'a, Message> {
         max_rows: 10,
         disabled: false,
         read_only: false,
+        mono: false,
         id: None,
         width: Length::Fill,
     }
@@ -99,6 +101,11 @@ impl<'a, Message: Clone + 'a> Textarea<'a, Message> {
     }
     pub fn width(mut self, width: impl Into<Length>) -> Self {
         self.width = width.into();
+        self
+    }
+    /// The text in Geist Mono (paths, patterns), as a text field's `mono`.
+    pub fn mono(mut self, mono: bool) -> Self {
+        self.mono = mono;
         self
     }
 }
@@ -149,7 +156,7 @@ impl<'a, Message: Clone + 'a> From<Textarea<'a, Message>> for Element<'a, Messag
             .placeholder(a.placeholder)
             .size(s.font_md)
             .line_height(Pixels(s.line_md))
-            .font(font::SANS)
+            .font(if a.mono { font::MONO } else { font::SANS })
             .padding(pad)
             .height(Length::Shrink)
             .min_height(rows(a.min_rows))

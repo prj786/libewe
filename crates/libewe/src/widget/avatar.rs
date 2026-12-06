@@ -8,6 +8,7 @@
 //! avatar("Sam Carter").status(Presence::Away)           // repeat the status in text nearby
 //! avatar("Nextcloud").square()                          // services and machines
 //! avatar("").size(AvatarSize::Lg)                       // no name, no picture: the user icon
+//! avatar("").icon("user").accent()                     // the icon on the accent wash (signed out)
 //! avatar_stack([avatar("Sam Carter"), avatar("Nia Kim").neutral(), …])   // three, then "+N"
 //! ```
 
@@ -97,8 +98,11 @@ pub struct Avatar<'a> {
     image: Option<image::Handle>,
     icon: Option<&'a str>,
     size: AvatarSize,
+    /// A side between the steps (`px`), in place of `size`'s.
+    px: Option<f32>,
     square: bool,
     neutral: bool,
+    accent: bool,
     status: Option<Presence>,
     ring: bool,
 }
@@ -112,8 +116,10 @@ pub fn avatar<'a>(name: impl Into<String>) -> Avatar<'a> {
         image: None,
         icon: None,
         size: AvatarSize::Md,
+        px: None,
         square: false,
         neutral: false,
+        accent: false,
         status: None,
         ring: false,
     }
@@ -122,6 +128,12 @@ pub fn avatar<'a>(name: impl Into<String>) -> Avatar<'a> {
 impl<'a> Avatar<'a> {
     pub fn size(mut self, size: AvatarSize) -> Self {
         self.size = size;
+        self
+    }
+    /// A side between the steps (an account row's `control-xl`, 40px): the
+    /// initials take the font of the next step up.
+    pub fn px(mut self, side: f32) -> Self {
+        self.px = Some(side);
         self
     }
     /// A photo, cropped to fill.
@@ -147,6 +159,16 @@ impl<'a> Avatar<'a> {
     /// `surface-hover` / `text-secondary` instead of the accent wash.
     pub fn neutral(mut self) -> Self {
         self.neutral = true;
+        self.accent = false;
+        self
+    }
+    /// The accent wash (`accent-subtle` / `accent-text`) for an icon or an
+    /// empty name too, which are neutral otherwise: the plain `.ewe-avatar`
+    /// around an icon (ewe Sync's rail when no one is signed in). The last of
+    /// `accent` and `neutral` wins.
+    pub fn accent(mut self) -> Self {
+        self.accent = true;
+        self.neutral = false;
         self
     }
     /// A presence dot (a quarter of the size, at least 8px, with a 2px ring).
@@ -166,10 +188,23 @@ impl<'a, Message: 'a> From<Avatar<'a>> for Element<'a, Message> {
         let t = theme::tokens();
         let s = &t.size;
         let sh = &t.shape;
-        let (side, font_size) = a.size.metrics();
+        let (side, font_size) = match a.px {
+            None => a.size.metrics(),
+            Some(px) => {
+                const STEPS: [AvatarSize; 6] =
+                    [AvatarSize::Xs, AvatarSize::Sm, AvatarSize::Md, AvatarSize::Lg, AvatarSize::Xl, AvatarSize::Xxl];
+                let font = STEPS
+                    .iter()
+                    .map(|st| st.metrics())
+                    .find(|(side, _)| *side >= px)
+                    .unwrap_or_else(|| AvatarSize::Xxl.metrics())
+                    .1;
+                (px, font)
+            }
+        };
         let radius = if a.square { sh.primary } else { sh.full };
         let letters = a.label.clone().unwrap_or_else(|| initials(&a.name));
-        let neutral = a.neutral || (a.image.is_none() && (a.icon.is_some() || letters.is_empty()));
+        let neutral = a.neutral || (!a.accent && a.image.is_none() && (a.icon.is_some() || letters.is_empty()));
         let face: Element<'a, Message> = match a.image {
             Some(handle) => {
                 image(handle).content_fit(ContentFit::Cover).width(side).height(side).border_radius(radius).into()

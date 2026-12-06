@@ -13,15 +13,18 @@
 //! ]
 //! ```
 
+use iced::advanced::layout::{self, Layout};
+use iced::advanced::widget::{Operation, Tree};
+use iced::advanced::{Clipboard, Shell, Widget, mouse, overlay, renderer};
 use iced::widget::{button as iced_button, column, container, row, rule, space, text};
-use iced::{Alignment, Length, Padding, Pixels};
+use iced::{Alignment, Event, Length, Padding, Pixels, Point, Rectangle, Size, Vector};
 
 use crate::focus::{self, Ring, focusable};
 use crate::icon::icon;
-use crate::theme::{self, Button as BtnClass, Container, Text as TextClass};
+use crate::theme::{self, Button as BtnClass, Container, Text as TextClass, Theme};
 use crate::typography::{Type, apply};
 use crate::widget::ellipsis::ellipsis;
-use crate::{Element, font};
+use crate::{Element, Renderer, font};
 
 /// Where a list well sits: inside a pane (`surface-overlay`, the app shell's
 /// rule) or straight on the window ground (`surface-raised`).
@@ -98,6 +101,8 @@ pub struct ListRow<'a, Message> {
     selected: bool,
     active: bool,
     disabled: bool,
+    wrap: bool,
+    wrap_trailing: bool,
     on_press: Option<Message>,
 }
 
@@ -112,6 +117,8 @@ pub fn list_row<'a, Message>(title: impl Into<String>) -> ListRow<'a, Message> {
         selected: false,
         active: false,
         disabled: false,
+        wrap: false,
+        wrap_trailing: false,
         on_press: None,
     }
 }
@@ -176,10 +183,33 @@ impl<'a, Message: Clone + 'a> ListRow<'a, Message> {
         self.on_press = Some(m);
         self
     }
+    /// The title and description wrap onto more lines instead of ending in an
+    /// ellipsis: settings rows, whose description explains the setting
+    /// (Georgian runs about 30 % longer; the Writing guide).
+    pub fn wrap(mut self, wrap: bool) -> Self {
+        self.wrap = wrap;
+        self
+    }
+    /// The trailing part drops to a line of its own under the row's text,
+    /// at its start, when the row is too narrow to keep the text
+    /// [`text_basis`] wide beside it (CSS `flex-wrap: wrap` with the text's
+    /// `flex: 1 1 calc(6 * control-md)`): the narrow tier of ewe's settings
+    /// pages, a window under [`NARROW_BELOW`](crate::widget::shell::NARROW_BELOW).
+    /// Wide enough, the row is drawn as without it.
+    pub fn wrap_trailing(mut self, wrap: bool) -> Self {
+        self.wrap_trailing = wrap;
+        self
+    }
     pub fn on_press_maybe(mut self, m: Option<Message>) -> Self {
         self.on_press = m;
         self
     }
+}
+
+/// The width a row's text keeps beside its trailing part before
+/// [`ListRow::wrap_trailing`] drops that part under it: `6 × control-md`.
+pub fn text_basis() -> f32 {
+    6.0 * theme::tokens().size.control_md
 }
 
 impl<'a, Message: Clone + 'a> From<ListRow<'a, Message>> for Element<'a, Message> {
@@ -206,24 +236,40 @@ impl<'a, Message: Clone + 'a> From<ListRow<'a, Message>> for Element<'a, Message
             Lead::Element(e) => e,
         });
         let title_style = if r.active { Type::BodyStrong } else { Type::Body };
-        let mut texts =
-            column![ellipsis(r.title).style(title_style).class(muted(TextClass::Primary))].width(Length::Fill);
+        let line_of = |words: String, style: Type, class: TextClass| -> Element<'a, Message> {
+            if r.wrap {
+                apply(text(words), style).class(class).width(Length::Fill).into()
+            } else {
+                ellipsis(words).style(style).class(class).into()
+            }
+        };
+        let mut texts = column![line_of(r.title, title_style, muted(TextClass::Primary))].width(Length::Fill);
         if let Some(d) = r.description {
-            texts = texts.push(ellipsis(d).style(Type::Caption).class(muted(TextClass::Muted)));
+            texts = texts.push(line_of(d, Type::Caption, muted(TextClass::Muted)));
         }
         // iced has no min-height: a strut of the minimum height (and no width)
         // sits beside the content and the row centres on it. Its width stays
         // Shrink: `Row::push` drops a child with a `Fixed(0)` side.
         let mut line = row![space().height(min_h - 2.0 * pad_y)].spacing(0).align_y(Alignment::Center);
-        let mut inner = row![].spacing(gap).align_y(Alignment::Center);
-        if let Some(lead) = lead {
-            inner = inner.push(lead);
+        if r.wrap_trailing && !r.trailing.is_empty() {
+            let trail = row(r.trailing).spacing(s.space_s).align_y(Alignment::Center);
+            line = line.push(Fold {
+                has_lead: lead.is_some(),
+                parts: lead.into_iter().chain([texts.into(), trail.into()]).collect(),
+                gap,
+                basis: text_basis(),
+            });
+        } else {
+            let mut inner = row![].spacing(gap).align_y(Alignment::Center);
+            if let Some(lead) = lead {
+                inner = inner.push(lead);
+            }
+            inner = inner.push(texts);
+            if !r.trailing.is_empty() {
+                inner = inner.push(row(r.trailing).spacing(s.space_s).align_y(Alignment::Center));
+            }
+            line = line.push(inner);
         }
-        inner = inner.push(texts);
-        if !r.trailing.is_empty() {
-            inner = inner.push(row(r.trailing).spacing(s.space_s).align_y(Alignment::Center));
-        }
-        line = line.push(inner);
         let clickable = r.on_press.is_some() && !disabled;
         let on_press = if disabled { None } else { r.on_press };
         let btn = iced_button(line)
@@ -234,6 +280,153 @@ impl<'a, Message: Clone + 'a> From<ListRow<'a, Message>> for Element<'a, Message
         // A clickable row is a Tab stop with the ring on its edge; a plain row
         // is not (its trailing control is).
         focusable(btn).on_activate_maybe(on_press).ring(Ring::Inside).radius(t.shape.secondary).into()
+    }
+}
+
+/// A row's lead, text and trailing part laid out the way CSS lays out a
+/// `flex-wrap: wrap` row whose text has `flex: 1 1 basis` and whose other
+/// parts are `flex: none` (`ListRow::wrap_trailing`): all on one line, the
+/// text taking what is left, while the text keeps `basis`; otherwise the
+/// trailing part on a second line at the start, `gap` under the first. Each
+/// line centres its parts. As wide as it is given (`Fill`).
+struct Fold<'a, Message> {
+    /// `[lead?, text, trail]`
+    parts: Vec<Element<'a, Message>>,
+    has_lead: bool,
+    gap: f32,
+    basis: f32,
+}
+
+impl<Message> Widget<Message, Theme, Renderer> for Fold<'_, Message> {
+    fn children(&self) -> Vec<Tree> {
+        self.parts.iter().map(Tree::new).collect()
+    }
+
+    fn diff(&self, tree: &mut Tree) {
+        tree.diff_children(&self.parts);
+    }
+
+    fn size(&self) -> Size<Length> {
+        Size::new(Length::Fill, Length::Shrink)
+    }
+
+    fn layout(&mut self, tree: &mut Tree, renderer: &Renderer, limits: &layout::Limits) -> layout::Node {
+        let max = limits.max();
+        let loose = layout::Limits::new(Size::ZERO, max);
+        let n = self.parts.len();
+        let (text_i, trail_i) = (n - 2, n - 1);
+        let mut lay = |i: usize, limits: &layout::Limits| {
+            self.parts[i].as_widget_mut().layout(&mut tree.children[i], renderer, limits)
+        };
+        let lead = self.has_lead.then(|| lay(0, &loose));
+        let trail = lay(trail_i, &loose);
+        let lead_w = lead.as_ref().map_or(0.0, |l| l.size().width + self.gap);
+        let trail_size = trail.size();
+        // no width bound (a horizontal scrollable's content): one line, the
+        // text at its basis — never a row infinitely wide
+        let width = if max.width.is_finite() { max.width } else { lead_w + self.basis + self.gap + trail_size.width };
+        let one_line = lead_w + self.basis + self.gap + trail_size.width <= width;
+        let text_w = if one_line { width - lead_w - self.gap - trail_size.width } else { width - lead_w };
+        let text_w = text_w.max(0.0);
+        let text = lay(text_i, &layout::Limits::new(Size::new(text_w, 0.0), Size::new(text_w, max.height)));
+        let text_size = text.size();
+        let first = [lead.as_ref().map_or(0.0, |l| l.size().height), text_size.height];
+        let (line_h, height) = if one_line {
+            let h = first.into_iter().fold(trail_size.height, f32::max);
+            (h, h)
+        } else {
+            let h = first.into_iter().fold(0.0, f32::max);
+            (h, h + self.gap + trail_size.height)
+        };
+        let mid = |h: f32| (line_h - h) / 2.0;
+        let mut nodes = Vec::with_capacity(n);
+        if let Some(l) = lead {
+            let h = l.size().height;
+            nodes.push(l.move_to(Point::new(0.0, mid(h))));
+        }
+        nodes.push(text.move_to(Point::new(lead_w, mid(text_size.height))));
+        nodes.push(if one_line {
+            trail.move_to(Point::new(width - trail_size.width, mid(trail_size.height)))
+        } else {
+            trail.move_to(Point::new(0.0, line_h + self.gap))
+        });
+        layout::Node::with_children(Size::new(width, height), nodes)
+    }
+
+    fn operate(&mut self, tree: &mut Tree, layout: Layout<'_>, renderer: &Renderer, operation: &mut dyn Operation) {
+        operation.container(None, layout.bounds());
+        operation.traverse(&mut |operation| {
+            for ((child, state), layout) in self.parts.iter_mut().zip(&mut tree.children).zip(layout.children()) {
+                child.as_widget_mut().operate(state, layout, renderer, operation);
+            }
+        });
+    }
+
+    fn update(
+        &mut self,
+        tree: &mut Tree,
+        event: &Event,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        renderer: &Renderer,
+        clipboard: &mut dyn Clipboard,
+        shell: &mut Shell<'_, Message>,
+        viewport: &Rectangle,
+    ) {
+        for ((child, state), layout) in self.parts.iter_mut().zip(&mut tree.children).zip(layout.children()) {
+            child.as_widget_mut().update(state, event, layout, cursor, renderer, clipboard, shell, viewport);
+        }
+    }
+
+    fn mouse_interaction(
+        &self,
+        tree: &Tree,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+        renderer: &Renderer,
+    ) -> mouse::Interaction {
+        self.parts
+            .iter()
+            .zip(&tree.children)
+            .zip(layout.children())
+            .map(|((child, state), layout)| {
+                child.as_widget().mouse_interaction(state, layout, cursor, viewport, renderer)
+            })
+            .max()
+            .unwrap_or_default()
+    }
+
+    fn draw(
+        &self,
+        tree: &Tree,
+        renderer: &mut Renderer,
+        theme: &Theme,
+        style: &renderer::Style,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+    ) {
+        for ((child, state), layout) in self.parts.iter().zip(&tree.children).zip(layout.children()) {
+            child.as_widget().draw(state, renderer, theme, style, layout, cursor, viewport);
+        }
+    }
+
+    fn overlay<'b>(
+        &'b mut self,
+        tree: &'b mut Tree,
+        layout: Layout<'b>,
+        renderer: &Renderer,
+        viewport: &Rectangle,
+        translation: Vector,
+    ) -> Option<overlay::Element<'b, Message, Theme, Renderer>> {
+        overlay::from_children(&mut self.parts, tree, layout, renderer, viewport, translation)
+    }
+}
+
+impl<'a, Message: 'a> From<Fold<'a, Message>> for Element<'a, Message> {
+    fn from(f: Fold<'a, Message>) -> Self {
+        Element::new(f)
     }
 }
 

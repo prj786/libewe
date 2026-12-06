@@ -357,7 +357,10 @@ impl<'a, Message: 'a> Ui<'a, Message> {
         Ui { sim, _pin: pin }
     }
 
-    /// Is there a widget showing `text`?
+    /// Is there a widget showing `text`? A `text`, a field's value, or rich
+    /// text ([`crate::widget::rich_text()`]: its whole line or any one span —
+    /// "Sam" in "**Sam** · 4 min ago", a toast's bold part). The words must
+    /// match exactly.
     pub fn has_text(&mut self, text: &str) -> bool {
         self.sim.find(text).is_ok()
     }
@@ -640,6 +643,24 @@ mod tests {
         assert_eq!(messages[0], Msg::Save);
         assert!(messages.contains(&Msg::Night(true)), "{messages:?}");
         assert!(messages.contains(&Msg::Name("A".into())), "{messages:?}");
+    }
+
+    #[test]
+    fn has_text_reads_rich_text_whole_and_by_span() {
+        use crate::widget::{rich_text, span, toast};
+        let line: Element<'_, Msg> = column![
+            rich_text::<(), Msg>([
+                span("Sam").font(crate::font::sans(iced::font::Weight::Medium)),
+                span(" · 4 min ago")
+            ]),
+            toast::<Msg>("Turned off **Settings & apps**"),
+        ]
+        .into();
+        let mut ui = dark().simulator(line);
+        for words in ["Sam · 4 min ago", "Sam", "· 4 min ago", "Turned off Settings & apps", "Settings & apps"] {
+            assert!(ui.has_text(words), "missing: {words}");
+        }
+        assert!(!ui.has_text("Sam ·"), "a span or the whole line, not any part");
     }
 
     #[test]

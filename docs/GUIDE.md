@@ -116,9 +116,20 @@ fn main() -> ewe::iced::Result {
   ewe Settings, every window repaints.
 - **Tab, Shift+Tab and Escape** work in every view.
 
+An app that must keep running with no window (a sync service, a tray-less
+resident: `myapp --hidden` from a login unit) says so: `App::start_hidden(&args)`
+returns true for that launch, `App::settings()` sets `exit_on_close: false`, and
+`core.open_main_window()` brings the window back (a second launch does it by
+itself). Closing the window then leaves the process, its subscriptions and its
+tasks running.
+
 `Core` is what the runtime knows: `core.args` (the launch arguments;
 `args.paths()` gives files as absolute paths), `core.window_size`,
-`core.compact()` (true below 720px, when the rail folds to icons).
+`core.compact()` (true below 720px, when the rail folds to icons),
+`core.narrow()` (true below 480px: `page().narrow(true)` gives back the
+page's side padding and wraps its title, settings rows say
+`list_row(..).wrap(true).wrap_trailing(true)` to drop a wide trailing part
+under their text; an alert's actions wrap by themselves).
 `App::settings()` changes the window's first size or turns single instance
 off.
 
@@ -211,6 +222,7 @@ ewe-gallery` (`--page=controls` opens a page).
 | `key_value` | Key–value list | Layout |
 | `divider` | Divider | Display |
 | `badge`, `tag`, `avatar`, `kbd`, `breadcrumb` | Badge, Tag, Avatar, Kbd, Breadcrumb | Display |
+| `rich` — `rich_text`, `rich_text!` | (spans of text; iced's, reporting its words to tests) | Display |
 | `alert` — `inline_alert` | Inline alert | Feedback |
 | `empty_state` | Empty state | Feedback |
 | `progress`, `progress_ring`, `spinner`, `skeleton`, `meter`, `steps` | Progress bar, Progress ring, Spinner, Skeleton, Meter, Step indicator | Feedback |
@@ -474,8 +486,11 @@ fn enter_in_the_name_field_saves_it() {
   the view is built. `test::light()` pins Ewe Light; both turn Reduce motion
   on. The pin also keeps parallel tests from switching the scheme under you.
 - `click_text("Save")`, `click_id(id)`, `type_text`, `tab`, `shift_tab`,
-  `press(Named::Escape)`, `press_with(key, Modifiers::CTRL)`, `has_text`,
-  `point_at`, `messages()`; `raw()` is the iced simulator for anything else.
+  `press(Named::Escape)`, `press_with(key, Modifiers::CTRL)`, `has_text`
+  (a text, a field's value, or `ewe::widget::rich_text` — its whole line or
+  any one span: a bold name, a toast's `**bold**` part),
+  `point_at`, `messages()`; `raw()` is the iced simulator for anything else
+  (`ui.raw().find("Save")?.bounds()` for where something is drawn).
 - Build the app with demo data (`Demo::new(prefs, view)`), never `App::init`,
   which reads the person's files.
 - The simulator never runs `Task`s. Test what `update` does by calling it
@@ -604,7 +619,7 @@ back end stays, the front end becomes `view` + `update`.
 | `@tauri-apps/plugin-opener` | `ewe::desktop::open` |
 | WebKit drag and drop (`dragstart`, `drop`, `DataTransfer`), `navigator.clipboard` with files | `drag_area(..).on_drop_files(..)`, `drag_source(..).files(..)`, `ewe::transfer::{copy_files, paste_files}` |
 | `decorations: false` + a drag region | nothing: Hyprland moves windows; draw a `header_bar` |
-| `window.matchMedia` breakpoints | `core.compact()`, `core.window_size` |
+| `window.matchMedia` breakpoints | `core.compact()` (720px), `core.narrow()` (480px), `core.window_size` |
 | `onkeydown` handlers | the focus layer, `nav_shortcuts`, or `iced::keyboard::listen()` in `subscription` |
 | CSS transitions | the components' own motion; `motion::*` for anything new |
 | `.dev-mock/` JSON | demo constructors used by tests and `examples/shots.rs` |

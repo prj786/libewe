@@ -27,7 +27,7 @@ use iced::{Alignment, Length, Padding, Pixels, Subscription, event, keyboard};
 
 use crate::focus::{self, Ring, focusable};
 use crate::icon::icon;
-use crate::theme::{self, Button as BtnClass, Container, Svg, Text as TextClass};
+use crate::theme::{self, Button as BtnClass, Container, Svg, Text as TextClass, Tone};
 use crate::typography::{Type, apply};
 use crate::widget::button::{ControlSize, icon_button};
 use crate::widget::ellipsis::ellipsis;
@@ -36,6 +36,12 @@ use crate::{Element, font};
 
 /// Below this window width the rail collapses to icons (AppShell, SideNav).
 pub const RAIL_COMPACT_BELOW: f32 = 720.0;
+
+/// Below this window width a page takes its narrow tier ([`Page::narrow`]):
+/// 16px sides instead of 24, a title that wraps, rows whose trailing part
+/// drops under the text ([`ListRow::wrap_trailing`](crate::widget::ListRow::wrap_trailing))
+/// — ewe's settings pages' `@media (max-width: 480px)`.
+pub const NARROW_BELOW: f32 = 480.0;
 
 /// The ewe sheep mark (one line-art logo, decision 13), tinted with a text role.
 /// Use the bold cut below ~48px: the regular cut's strokes fall under a pixel at
@@ -66,15 +72,24 @@ pub struct NavItem<Id> {
     pub icon: &'static str,
     /// A count badge ("3", "9+").
     pub badge: Option<String>,
+    /// The badge's status: `None` is the neutral count; a tone draws it solid
+    /// in that tone ("2 need you" in `warning`, a failure in `danger`).
+    pub badge_tone: Option<Tone>,
     pub disabled: bool,
 }
 
 impl<Id> NavItem<Id> {
     pub fn new(id: Id, label: impl Into<String>, icon: &'static str) -> Self {
-        NavItem { id, label: label.into(), icon, badge: None, disabled: false }
+        NavItem { id, label: label.into(), icon, badge: None, badge_tone: None, disabled: false }
     }
     pub fn badge(mut self, b: impl Into<String>) -> Self {
         self.badge = Some(b.into());
+        self
+    }
+    /// The count badge in a status tone, solid (Badge card: a count that asks
+    /// for action). Without it the badge is neutral.
+    pub fn badge_tone(mut self, tone: Tone) -> Self {
+        self.badge_tone = Some(tone);
         self
     }
     pub fn disabled(mut self, d: bool) -> Self {
@@ -219,9 +234,12 @@ impl<'a, Id: Clone + PartialEq + 'a, Message: Clone + 'a> SideNav<'a, Id, Messag
     }
 }
 
-/// The rail's count badge: the Badge component, neutral.
-fn count_badge<'a, Message: 'a>(label: String) -> Element<'a, Message> {
-    crate::widget::badge::badge(label).into()
+/// The rail's count badge: the Badge component, neutral — or solid in a tone.
+fn count_badge<'a, Message: 'a>(label: String, tone: Option<Tone>) -> Element<'a, Message> {
+    match tone {
+        Some(tone) => crate::widget::badge::badge(label).tone(tone).solid().into(),
+        None => crate::widget::badge::badge(label).into(),
+    }
 }
 
 impl<'a, Id: Clone + PartialEq + 'a, Message: Clone + 'a> From<SideNav<'a, Id, Message>> for Element<'a, Message> {
@@ -275,7 +293,18 @@ impl<'a, Id: Clone + PartialEq + 'a, Message: Clone + 'a> From<SideNav<'a, Id, M
                 };
                 let msg = nav.on_select.as_ref().filter(|_| !item.disabled).map(|f| f(item.id.clone()));
                 let content: Element<'a, Message> = if nav.compact {
-                    container(icon(item.icon).class(icon_class)).center(Length::Fill).into()
+                    // the count stays on the icon (the label is a tooltip now)
+                    let glyph: Element<'a, Message> = match &item.badge {
+                        Some(b) => {
+                            let badge = match item.badge_tone {
+                                Some(tone) => crate::widget::badge::badge(b.clone()).tone(tone).solid(),
+                                None => crate::widget::badge::badge(b.clone()),
+                            };
+                            crate::widget::badge::with_badge(icon(item.icon).class(icon_class), badge)
+                        }
+                        None => icon(item.icon).class(icon_class).into(),
+                    };
+                    container(glyph).center(Length::Fill).into()
                 } else {
                     let label = ellipsis(item.label.clone())
                         .style(if selected { Type::BodyStrong } else { Type::Body })
@@ -283,7 +312,7 @@ impl<'a, Id: Clone + PartialEq + 'a, Message: Clone + 'a> From<SideNav<'a, Id, M
                     let mut r =
                         row![icon(item.icon).class(icon_class), label].spacing(s.space_s).align_y(Alignment::Center);
                     if let Some(b) = &item.badge {
-                        r = r.push(count_badge(b.clone()));
+                        r = r.push(count_badge(b.clone(), item.badge_tone));
                     }
                     container(r).center_y(Length::Fill).into()
                 };
@@ -344,6 +373,8 @@ pub struct HeaderBar<'a, Message> {
     title: String,
     subtitle: Option<String>,
     variant: HeaderVariant,
+    /// The page title wraps instead of ending in an ellipsis (a narrow page).
+    wrap_title: bool,
     on_back: Option<Message>,
     actions: Vec<Element<'a, Message>>,
 }
@@ -351,7 +382,14 @@ pub struct HeaderBar<'a, Message> {
 /// A header bar with a title. Under Hyprland it is also what names the window:
 /// apps draw no title bars.
 pub fn header_bar<'a, Message>(title: impl Into<String>) -> HeaderBar<'a, Message> {
-    HeaderBar { title: title.into(), subtitle: None, variant: HeaderVariant::App, on_back: None, actions: Vec::new() }
+    HeaderBar {
+        title: title.into(),
+        subtitle: None,
+        variant: HeaderVariant::App,
+        wrap_title: false,
+        on_back: None,
+        actions: Vec::new(),
+    }
 }
 
 impl<'a, Message: Clone + 'a> HeaderBar<'a, Message> {
@@ -384,16 +422,24 @@ impl<'a, Message: Clone + 'a> From<HeaderBar<'a, Message>> for Element<'a, Messa
         let t = theme::tokens();
         let s = &t.size;
         let page = h.variant == HeaderVariant::Page;
-        // One line: a long window or page title truncates with an ellipsis.
-        let title = if page {
-            ellipsis(h.title).style(Type::H2)
+        // One line: a long window or page title truncates with an ellipsis
+        // (a narrow page's wraps, breaking a word longer than the line).
+        let title: Element<'a, Message> = if page && h.wrap_title {
+            apply(text(h.title), Type::H2)
+                .wrapping(text::Wrapping::WordOrGlyph)
+                .class(TextClass::Primary)
+                .width(Length::Fill)
+                .into()
+        } else if page {
+            ellipsis(h.title).style(Type::H2).class(TextClass::Primary).into()
         } else {
             ellipsis(h.title)
                 .size(s.font_lg)
                 .line_height(Pixels(s.line_lg))
                 .font(font::sans(iced::font::Weight::Semibold))
-        }
-        .class(TextClass::Primary);
+                .class(TextClass::Primary)
+                .into()
+        };
         let mut titles = column![title].width(Length::Fill);
         if let Some(sub) = h.subtitle {
             titles = titles.push(if page {
@@ -442,11 +488,12 @@ pub struct Page<'a, Message> {
     blocks: Vec<Element<'a, Message>>,
     max_width: f32,
     scroll: bool,
+    narrow: bool,
 }
 
 /// An empty page.
 pub fn page<'a, Message>() -> Page<'a, Message> {
-    Page { header: None, blocks: Vec::new(), max_width: 720.0, scroll: true }
+    Page { header: None, blocks: Vec::new(), max_width: 720.0, scroll: true, narrow: false }
 }
 
 impl<'a, Message: Clone + 'a> Page<'a, Message> {
@@ -483,6 +530,15 @@ impl<'a, Message: Clone + 'a> Page<'a, Message> {
         self.scroll = false;
         self
     }
+    /// The narrow tier (a window under [`NARROW_BELOW`], `core.narrow()`):
+    /// the page gives back its side padding (16px, `space-md`, instead of
+    /// 24) and the title wraps instead of ending in an ellipsis. Rows that
+    /// should fold their trailing part say so themselves
+    /// ([`ListRow::wrap_trailing`](crate::widget::ListRow::wrap_trailing)).
+    pub fn narrow(mut self, narrow: bool) -> Self {
+        self.narrow = narrow;
+        self
+    }
 }
 
 impl<'a, Message: Clone + 'a> From<Page<'a, Message>> for Element<'a, Message> {
@@ -490,13 +546,14 @@ impl<'a, Message: Clone + 'a> From<Page<'a, Message>> for Element<'a, Message> {
         let t = theme::tokens();
         let s = &t.size;
         let mut col = Column::new().spacing(s.space_s).max_width(p.max_width).width(Length::Fill);
-        if let Some(h) = p.header {
+        if let Some(mut h) = p.header {
+            h.wrap_title = p.narrow;
             col = col.push(h);
         }
         for b in p.blocks {
             col = col.push(b);
         }
-        let side = s.space_md + s.space_s;
+        let side = if p.narrow { s.space_md } else { s.space_md + s.space_s };
         let body = container(col).padding(Padding { top: 0.0, right: side, bottom: s.space_md, left: side });
         if p.scroll {
             scrollable(body)

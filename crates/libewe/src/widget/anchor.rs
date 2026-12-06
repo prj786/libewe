@@ -34,6 +34,10 @@ pub enum Placement {
     /// Under the anchor, start-aligned (menus, popovers, pickers). The default.
     #[default]
     Below,
+    /// Under the anchor, end-aligned: a row's ⋯ menu at the end of the row
+    /// opens back over the row, not out past it (start-aligned when that
+    /// would cross the window's start edge).
+    BelowEnd,
     /// Above the anchor (a menu from a bottom bar).
     Above,
     /// To the right, top-aligned (submenus).
@@ -57,20 +61,27 @@ pub fn place(anchor: Rectangle, size: Size, window: Size, placement: Placement, 
     let room_left = anchor.x - gap - margin;
 
     let (x, y) = match placement {
-        Placement::Below | Placement::Above => {
+        Placement::Below | Placement::BelowEnd | Placement::Above => {
             let fits_below = room_below >= size.height;
             let fits_above = room_above >= size.height;
-            let y = match placement {
-                Placement::Below if fits_below || (!fits_above && room_below >= room_above) => below,
-                Placement::Below => above,
-                _ if fits_above || (!fits_below && room_above > room_below) => above,
-                _ => below,
-            };
-            // start-aligned; end-aligned when that would cross the right edge
-            let x = if anchor.x + size.width <= window.width - margin {
-                anchor.x
+            let down = matches!(placement, Placement::Below | Placement::BelowEnd);
+            let y = if down {
+                if fits_below || (!fits_above && room_below >= room_above) { below } else { above }
+            } else if fits_above || (!fits_below && room_above > room_below) {
+                above
             } else {
-                anchor.x + anchor.width - size.width
+                below
+            };
+            let start = anchor.x;
+            let end = anchor.x + anchor.width - size.width;
+            let x = if placement == Placement::BelowEnd {
+                // end-aligned; start-aligned when that would cross the left edge
+                if end >= margin { end } else { start }
+            } else if anchor.x + size.width <= window.width - margin {
+                // start-aligned; end-aligned when that would cross the right edge
+                start
+            } else {
+                end
             };
             (x, y)
         }
@@ -979,6 +990,19 @@ mod tests {
         let a = Rectangle::new(Point::new(700.0, 100.0), Size::new(80.0, 28.0));
         let p = place(a, Size::new(200.0, 150.0), WIN, Placement::Below, 4.0, 4.0);
         assert_eq!(p.x, 780.0 - 200.0);
+    }
+
+    #[test]
+    fn below_end_lines_up_with_the_anchor_s_end() {
+        let a = Rectangle::new(Point::new(500.0, 100.0), Size::new(24.0, 24.0));
+        let p = place(a, Size::new(180.0, 150.0), WIN, Placement::BelowEnd, 4.0, 4.0);
+        assert_eq!(p, Point::new(524.0 - 180.0, 128.0));
+        // no room before it: start-aligned
+        let a = Rectangle::new(Point::new(40.0, 100.0), Size::new(24.0, 24.0));
+        assert_eq!(place(a, Size::new(180.0, 150.0), WIN, Placement::BelowEnd, 4.0, 4.0).x, 40.0);
+        // flips above near the bottom like Below
+        let a = Rectangle::new(Point::new(500.0, 520.0), Size::new(24.0, 24.0));
+        assert_eq!(place(a, Size::new(180.0, 150.0), WIN, Placement::BelowEnd, 4.0, 4.0).y, 520.0 - 4.0 - 150.0);
     }
 
     #[test]
