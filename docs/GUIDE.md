@@ -202,6 +202,7 @@ ewe-gallery` (`--page=controls` opens a page).
 | `accent_picker` | Accent picker | Form controls |
 | `calendar`, `datetime` — `date_picker`, `time_field` | Calendar, Date and time picker | Calendar and pickers |
 | `drop_zone` — `file_drop_zone`, `file_row` | File drop zone | Calendar and pickers |
+| `drag` — `drag_area`, `drag_source`, `drop_target`, `reorderable` | (Places, Files: drags inside the app and files with other apps) | Drag and drop, Transfer |
 | `list` — `list`, `list_row`, `section_header` | List row, Section header | Lists and settings |
 | `table` | Table | Layout |
 | `tabs` | Tabs | Layout |
@@ -213,7 +214,7 @@ ewe-gallery` (`--page=controls` opens a page).
 | `alert` — `inline_alert` | Inline alert | Feedback |
 | `empty_state` | Empty state | Feedback |
 | `progress`, `progress_ring`, `spinner`, `skeleton`, `meter`, `steps` | Progress bar, Progress ring, Spinner, Skeleton, Meter, Step indicator | Feedback |
-| `menu` — `menu_button`, `context_menu` | Menu | Menus and overlays |
+| `menu` — `menu_button`, `context_menu`, `menu_at` | Menu | Menus and overlays |
 | `popover` | Popover | Menus and overlays |
 | `tooltip` | Tooltip | Menus and overlays |
 | `dialog` — `dialog`, `alert_dialog`, `modal`, `sheet`, `with_sheet` | Dialog, Sheet | Menus and overlays |
@@ -224,7 +225,11 @@ ewe-gallery` (`--page=controls` opens a page).
 iced's own building blocks (`column!`, `row!`, `container`, `scrollable`,
 `text`, `text_editor` …) are re-exported from `ewe::widget` and already drawn
 with ewe's classes. Icons are Lucide names: `icon("folder-open")`; a name the
-bundled font lacks draws a question mark, so look at your screenshots.
+bundled font lacks draws a question mark, so look at your screenshots. The
+font has one stroke that grows with the glyph (4px lines at 48px); the file
+kinds also come as paths, with the Icon card's 2px line from 32px up or a
+stroke and fill of your own: `vector_icon("folder").px(36.0).stroke_width(1.5)
+.fill(Tone::Accent, 0.22)` (`ewe::icon::vector_names()` lists them).
 
 ## 5. Layout
 
@@ -248,6 +253,17 @@ wizards): `window(header_bar(Self::NAME).action(icon_button(...)), content)`.
 720px wide, scrolling. For two panes (a list beside an editor) build a `row!`
 yourself and give the list `width(Length::Fill).max_width(s.panel_md)`; see
 `examples/notes`.
+
+**Minimum and maximum sizes.** iced has no `min-width`; `bounded` is CSS's
+`min-width` / `max-width` (and heights) for anything. A tab chip that is as
+wide as its label, at least 96px and at most `panel-sm`, its label
+truncating at the maximum:
+
+```rust
+let chip = button(row![icon("folder"), ellipsis(title).width(Length::Fill), close].width(Length::Fill))
+    .width(Length::Fill);                    // Fill on every level down to the label
+bounded(chip).min_width(2.0 * s.control_2xl).max_width(s.panel_sm)
+```
 
 **Window-level layers** wrap the whole view, outermost last:
 
@@ -367,6 +383,49 @@ ewe::dialog::open_file(OpenRequest::new(tr!("open-image")).filter(FileFilter::ne
     .map(Message::Picked) // Option<Vec<PathBuf>>; None = cancelled
 ewe::dialog::save_file(SaveRequest::new(tr!("save-as"))).map(Message::SaveTo)
 ```
+
+### Files between apps: drops, drags, the files clipboard
+
+On Wayland iced has none of this (winit 0.30 has no data device there);
+`ewe::transfer` adds it with a worker on the app's own connection. A file
+manager wires it like this:
+
+```rust
+// view: one area around the pane; rows are sources that carry files,
+// folders are targets; a system drag lights the target under it
+drag_area(pane)
+    .window(core.window)                      // which window (multi-window apps)
+    .on_drop_files(Message::FilesDropped)     // from any app, or our own rows
+    .on_drop(Message::Moved)                  // in-app drags that carry no files (pins)
+drag_source(file_row, Item::File(id)).preview("file-text", &name).files(selection.paths())
+drop_target(folder_row, Item::Folder(dir)).accept(dir_is_writable)
+
+// update
+Message::FilesDropped(FilesDropped { target, paths, copy, .. }) => {
+    let into = target.map_or(self.current.clone(), |Item::Folder(d)| d);
+    if copy { self.copy(paths, into) } else { self.move_(paths, into) }
+}
+Message::Copy(cut) => transfer::copy_files(selection.paths(), cut).map(Message::Copied),   // Ctrl+C / Ctrl+X
+Message::Paste => transfer::paste_files().map(Message::Pasted),                             // Ctrl+V
+Message::Pasted(Some(FilesClip { paths, cut })) => if cut { self.move_(paths, here) } else { self.copy(paths, here) },
+// subscription: how our drags out ended (refresh after a move)
+transfer::events().map(Message::Transfer)
+```
+
+The area answers the compositor per position (accept over a writable
+folder, "no drop" elsewhere; Ctrl held asks for a copy), and a drag that
+starts on a row with `files(..)` is handed to the system at once with the
+chip as its icon, so it can land in another app or back on one of the
+area's folders — one drop path. `transfer::drops()` gives the raw events
+(`Enter { position, mimes }`, `Motion`, `Leave`, `Drop { payload, action }`)
+for an app without targets, answered with `transfer::respond(Response)`; a
+`file_drop_zone` already works through it. `transfer::start_drag(window,
+paths, Actions, icon)` starts a drag from app code while the button is held
+(`transfer::scale_of(window)` is the scale an icon should be drawn at). The
+clipboard goes through the seat selection (what every other app reads,
+no privileged protocol); it offers GNOME's list, `text/uri-list`, KDE's cut
+flag and plain text, and reads the same. On X11 drops still come from winit
+and drags out do nothing. The gallery's Transfer page shows all of it.
 
 ### Notifications
 
@@ -515,7 +574,7 @@ back end stays, the front end becomes `view` + `update`.
 | `<Tabs>` | `tabs(selected).push(tab(..)).on_change(..)` |
 | `<Dialog>`, `<AlertDialog>` | `modal(base, Some(dialog(..)))`, `alert_dialog(..).danger()` |
 | `Sheet.svelte` | `with_sheet(base, Some(sheet(..)))` |
-| `<DropdownMenu>`, `<ContextMenu>` | `menu_button(trigger, menu())`, `context_menu(content, menu())` |
+| `<DropdownMenu>`, `<ContextMenu>` | `menu_button(trigger, menu())`, `context_menu(content, menu())`; a menu in app state: `menu_at(base, Some((MenuAt::Pointer, menu()))).on_close(..)` |
 | `<Popover>`, `<Tooltip>` | `popover`, `tooltip(content, "tip")` |
 | toasts (sonner) | `Toasts` in the state, `toaster(..)`, `toast(..).action(..)` |
 | `<Badge>`, `<Avatar>`, `<Separator>` | `badge`, `avatar`, `divider` |
@@ -543,6 +602,7 @@ back end stays, the front end becomes `view` + `update`.
 | `--version` handler | built in |
 | `@tauri-apps/plugin-dialog` | `ewe::dialog::open_file` / `save_file` (ewe's own picker) |
 | `@tauri-apps/plugin-opener` | `ewe::desktop::open` |
+| WebKit drag and drop (`dragstart`, `drop`, `DataTransfer`), `navigator.clipboard` with files | `drag_area(..).on_drop_files(..)`, `drag_source(..).files(..)`, `ewe::transfer::{copy_files, paste_files}` |
 | `decorations: false` + a drag region | nothing: Hyprland moves windows; draw a `header_bar` |
 | `window.matchMedia` breakpoints | `core.compact()`, `core.window_size` |
 | `onkeydown` handlers | the focus layer, `nav_shortcuts`, or `iced::keyboard::listen()` in `subscription` |

@@ -27,7 +27,8 @@
 //! or `danger-subtle`/`danger`) sits 12px before the `h3` title; the
 //! description is 13px `text-secondary` `space-xs` below. The footer is right
 //! aligned, `space-s` apart: the ghost secondary ("Cancel", "Later") left of the
-//! primary; an extra action ("Share network") sits on the left.
+//! primary, other answers (`action`) between them as default buttons; an extra
+//! action ("Share network") sits on the left.
 //!
 //! **Modal:** the dialog is centred over a `scrim` covering the window. Nothing
 //! under it gets the pointer or the keyboard; Tab stays inside (a
@@ -101,6 +102,7 @@ pub struct Dialog<'a, Message> {
     body: Vec<Element<'a, Message>>,
     primary: Option<(String, Option<Message>)>,
     secondary: Option<(String, Message)>,
+    actions: Vec<(String, Option<Message>)>,
     extra: Option<Element<'a, Message>>,
     on_close: Option<Message>,
     close_button: bool,
@@ -119,6 +121,7 @@ pub fn dialog<'a, Message>(title: impl Into<String>) -> Dialog<'a, Message> {
         body: Vec::new(),
         primary: None,
         secondary: None,
+        actions: Vec::new(),
         extra: None,
         on_close: None,
         close_button: false,
@@ -181,6 +184,18 @@ impl<'a, Message: Clone + 'a> Dialog<'a, Message> {
     /// too when there is no `on_close`.
     pub fn secondary_action(mut self, label: impl Into<String>, message: Message) -> Self {
         self.secondary = Some((label.into(), message));
+        self
+    }
+    /// Another answer to the decision, a default button between the secondary
+    /// and the primary ("Run in a terminal", "Extract to…"); several go in the
+    /// order they are added.
+    pub fn action(mut self, label: impl Into<String>, message: Message) -> Self {
+        self.actions.push((label.into(), Some(message)));
+        self
+    }
+    /// The same, disabled while `None`.
+    pub fn action_maybe(mut self, label: impl Into<String>, message: Option<Message>) -> Self {
+        self.actions.push((label.into(), message));
         self
     }
     /// An action that is not about the decision, at the start of the footer
@@ -246,7 +261,8 @@ impl<'a, Message: Clone + 'a> Dialog<'a, Message> {
                     .width(Length::Fill),
             );
         }
-        let has_foot = self.extra.is_some() || self.secondary.is_some() || self.primary.is_some();
+        let has_foot =
+            self.extra.is_some() || self.secondary.is_some() || !self.actions.is_empty() || self.primary.is_some();
         let mut foot = row![].spacing(s.space_s).align_y(Alignment::Center).width(Length::Fill);
         if let Some(e) = self.extra {
             foot = foot.push(e);
@@ -256,6 +272,9 @@ impl<'a, Message: Clone + 'a> Dialog<'a, Message> {
         // button — Cancel in a destructive dialog
         if let Some((label, m)) = self.secondary {
             foot = foot.push(button(label).ghost().on_press(m).autofocus(modal && !has_body && self.danger));
+        }
+        for (label, m) in self.actions {
+            foot = foot.push(button(label).on_press_maybe(m));
         }
         if let Some((label, m)) = self.primary {
             let b = button(label).on_press_maybe(m).autofocus(modal && !has_body && !self.danger);
@@ -640,11 +659,13 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Layer<'_, Message> {
         let top_layout = layouts.next().expect("a shown layer has its top");
         let card = Self::card(top_layout);
 
-        // Esc closes, before anything inside can spend it on clearing focus
+        // Esc closes, before anything inside can spend it on clearing focus;
+        // and it reaches no shortcut, global or not
         if let Some(keyboard::Key::Named(key::Named::Escape)) = anchor::key_pressed(event)
             && let Some(m) = &self.on_escape
         {
             shell.publish(m.clone());
+            crate::shortcuts::spend();
             shell.capture_event();
             return;
         }

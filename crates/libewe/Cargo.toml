@@ -27,6 +27,13 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 # freedesktop thumbnail names are the MD5 of the file URI (digest and friends
 # are already in the tree through sha2)
 md-5 = "0.10"
+# Wayland drag and drop + the files clipboard (`ewe::transfer`): a transfer
+# worker on the app's own wl_display, as smithay-clipboard (iced's clipboard)
+# does it; the same sctk / wayland-backend versions already in the tree
+smithay-client-toolkit = { version = "0.20", default-features = false, features = ["calloop"] }
+wayland-backend = { version = "0.3", features = ["client_system"] }
+raw-window-handle = "0.6"
+rustix = { version = "1", features = ["fs"] }
 # ewe::test (feature test-utils): the simulator, PNG decoding and pixel hashes
 # for golden screenshots; png and sha2 are what iced_test itself uses
 iced_test = { version = "0.14", optional = true }

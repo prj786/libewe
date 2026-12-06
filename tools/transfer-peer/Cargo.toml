@@ -1,0 +1,20 @@
+[package]
+name = "transfer-peer"
+description = "Test peers for ewe::transfer: a drop sink, a drag source and a virtual pointer, for a headless compositor"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish = false
+
+[[bin]]
+name = "transfer-peer"
+path = "src/main.rs"
+
+[dependencies]
+smithay-client-toolkit = { version = "0.20", default-features = false, features = ["calloop"] }
+wayland-client = "0.31"
+wayland-protocols-wlr = { version = "0.3", features = ["client"] }
+wayland-protocols-misc = { version = "0.3", features = ["client"] }
+serde_json = { workspace = true }

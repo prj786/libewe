@@ -13,6 +13,11 @@
 //!
 //! menu_button(button("Options").trailing_icon("chevron-down"), actions)  // a dropdown
 //! context_menu(file_tile, other_actions)                                 // right-click
+//!
+//! // a menu the app opens and closes: at the pointer (a row asked for it), at
+//! // a point, or under a widget (the Menu key at the selection)
+//! menu_at(window, self.menu.as_ref().map(|m| (MenuAt::Pointer, entry_menu(m))))
+//!     .on_close(Msg::CloseMenu)
 //! ```
 //!
 //! A menu is `surface-overlay` with a 1px `border-subtle`, `rounded` radius,
@@ -28,6 +33,12 @@
 //! Esc closes the menu and focus stays on the trigger, Tab closes it and moves
 //! on. A click outside closes it; choosing an item closes the whole menu.
 //! Submenus also open after the pointer rests on their item for `durBase`.
+//!
+//! [`menu_at`] is a menu the app holds in its state: a file manager's menu of
+//! a row (right-clicked anywhere in a long list, or the Menu key), a scene
+//! opened by a script. Same card, keys and submenus; it stays inside the
+//! window. Every way it closes — Esc, a press outside, choosing an item (after
+//! the item's message) — sends `on_close`, so the app's state follows.
 
 use std::time::Instant;
 
@@ -41,7 +52,9 @@ use iced::{Alignment, Event, Length, Padding, Pixels, Point, Rectangle, Size};
 use crate::focus::{self, Ring};
 use crate::icon::icon;
 use crate::theme::{self, Button as BtnClass, Container, Text as TextClass, Theme};
-use crate::widget::anchor::{self, Anchored, Closer, Content, FocusNth, Focused, Placement, State, Target, Trigger};
+use crate::widget::anchor::{
+    self, Anchored, Closer, Content, FocusNth, FocusOnOpen, Focused, MenuAt, Placement, State, Target, Trigger,
+};
 use crate::widget::ellipsis::ellipsis;
 use crate::widget::fit::{FitColumn, Marks};
 use crate::widget::kbd;
@@ -629,9 +642,11 @@ impl<'a, 'b, Message: Clone> MenuOverlay<'a, 'b, Message> {
         self.closer.close(self.state, shell);
     }
 
-    /// Close without the `on_close` message (an item was chosen).
+    /// An item was chosen: a menu that holds its own state closes quietly; one
+    /// the app holds (`menu_at`) says it closed, after the item's message.
     fn close_chosen(&mut self, shell: &mut Shell<'_, Message>) {
-        Closer { controlled: self.closer.controlled, on_close: None }.close(self.state, shell);
+        let on_close = if self.closer.controlled { self.closer.on_close } else { None };
+        Closer { controlled: self.closer.controlled, on_close }.close(self.state, shell);
     }
 
     /// Keys the rows and the focus group left alone.
@@ -647,11 +662,9 @@ impl<'a, 'b, Message: Clone> MenuOverlay<'a, 'b, Message> {
         let n = self.menu.items.len();
         match key.as_ref() {
             keyboard::Key::Named(Named::Escape) => {
-                if depth == 0 {
-                    self.close_all(shell)
-                } else {
-                    self.close_self(shell)
-                }
+                // the Esc that closes a menu reaches no shortcut
+                crate::shortcuts::spend();
+                if depth == 0 { self.close_all(shell) } else { self.close_self(shell) }
             }
             keyboard::Key::Named(Named::ArrowLeft) if depth > 0 => self.close_self(shell),
             // nothing focused yet: Down enters at the top, Up at the bottom
@@ -912,6 +925,60 @@ impl<'a, Message: Clone + 'a> From<ContextMenu<'a, Message>> for Element<'a, Mes
     fn from(c: ContextMenu<'a, Message>) -> Self {
         let mut a = Anchored::new(Target::Context(c.content), Some(Content::Menu(c.menu.build())));
         a.close_on_message = true;
+        a.into()
+    }
+}
+
+/// A menu the app opens and closes. Build with [`menu_at`].
+pub struct MenuLayer<'a, Message> {
+    base: Element<'a, Message>,
+    open: Option<(MenuAt, Menu<'a, Message>)>,
+    on_close: Option<Message>,
+    from_keyboard: bool,
+}
+
+/// `base` with a menu the app holds in its state: `Some((at, menu))` shows
+/// `menu` at the pointer, at a point or under a widget ([`MenuAt`]); `None`
+/// hides it. Wrap the window (or the part of it the menu may cover) once; the
+/// menu is the same card as [`menu_button`]'s, inside the window, with the
+/// same keys and submenus.
+pub fn menu_at<'a, Message>(
+    base: impl Into<Element<'a, Message>>,
+    open: Option<(MenuAt, Menu<'a, Message>)>,
+) -> MenuLayer<'a, Message> {
+    MenuLayer { base: base.into(), open, on_close: None, from_keyboard: false }
+}
+
+impl<'a, Message> MenuLayer<'a, Message> {
+    /// What every way of closing sends: Esc, a press outside the menu, and an
+    /// item chosen (after the item's own message).
+    pub fn on_close(mut self, message: Message) -> Self {
+        self.on_close = Some(message);
+        self
+    }
+    /// Opened from the keyboard (the Menu key, Shift+F10): focus moves to the
+    /// first item, as in a menu button opened with Enter.
+    pub fn from_keyboard(mut self, keyboard: bool) -> Self {
+        self.from_keyboard = keyboard;
+        self
+    }
+}
+
+impl<'a, Message: Clone + 'a> From<MenuLayer<'a, Message>> for Element<'a, Message> {
+    fn from(l: MenuLayer<'a, Message>) -> Self {
+        let open = l.open.is_some();
+        let (at, content) = match l.open {
+            Some((at, menu)) => (at, Some(Content::Menu(menu.build()))),
+            None => (MenuAt::Pointer, None),
+        };
+        let mut a = Anchored::new(Target::Layer(l.base), content);
+        a.controlled = Some(open);
+        a.on_close = l.on_close;
+        a.at = at;
+        a.close_on_message = true;
+        if l.from_keyboard {
+            a.focus_on_open = FocusOnOpen::Always;
+        }
         a.into()
     }
 }

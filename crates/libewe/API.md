@@ -79,9 +79,15 @@ The content widgets add: `on_activate` (an icon grid tile opened: a double
 click, Enter), `on_reorder` (a reorderable
 list: `(from, to)`, the index the row ends at), `on_drop` / `on_drag` (a drag
 area: a `Dropped { source, target, copy }`; a drag began `Some(key)` or ended
-`None`), `on_retry` (a status page's "Try again"), `on_link` (a Markdown
+`None`), `on_drop_files` (a drag area: files from a system drag — another
+app's, or one of ours after a handover — as `FilesDropped { target:
+Option<key>, paths, text, position, copy }`; with it the area answers the
+compositor per target and hands a files drag to the system at once),
+`on_retry` (a status page's "Try again"), `on_link` (a Markdown
 link: its URL). `on_copy` also names About's "Copy debug info" (it gets the
-text to copy).
+text to copy). A drag source that carries files says so with
+`drag_source(..).files(paths)`; a drag area in a multi-window app says
+`.window(Some(id))`.
 
 Never: a callback hidden in an adjective (`copyable(msg)`, `clearable(msg)`),
 a noun (`back(msg)`), or two closures in one setter.
@@ -89,7 +95,8 @@ a noun (`back(msg)`), or two closures in one setter.
 ### Deliberate exceptions
 
 - **Adders take `(label, message)`**: an item and what it does belong together —
-  `Dialog::primary_action` / `secondary_action`, `Toast::action`,
+  `Dialog::primary_action` / `secondary_action` / `action` (another answer,
+  a default button between them), `Toast::action`,
   `Breadcrumb::item`, `TextField::trailing_action(icon, label, msg)`,
   `Combobox::chosen(values, on_remove)`.
 - **Tasks are functions**: `virtual_list::scroll_to(id, index)`,
@@ -107,11 +114,26 @@ a noun (`back(msg)`), or two closures in one setter.
   `with_sheet(base, sheet)`, `with_popover(anchor, popover)`. `drag_area`
   is a layer too, but a builder (`drag_area(content).on_drop(..)`), and its
   sources and targets are wrappers: `drag_source(content, key)`,
-  `drop_target(content, key)`.
+  `drop_target(content, key)`. So is `menu_at(base, Some((MenuAt::Pointer,
+  menu)))` — a menu the app holds in its state, opened at the pointer (the
+  last right press inside `base`: a row asked for it), at a `Point`, or under
+  a `Widget(id)` (the Menu key at the selection) — because a `Menu` has no
+  close of its own: `.on_close(msg)` and `.from_keyboard(bool)` are on the
+  layer.
+- **Transfers are functions in `ewe::transfer`**, not builders: `drops()` /
+  `events()` (subscriptions: `DropEvent::{Enter, Motion, Leave, Drop}`,
+  `DragOutcome`), `respond(Response)` (synchronous, cheap: the answer to the
+  hovering drag), `start_drag(window, paths, Actions, Option<DragIcon>) ->
+  Task<DragOutcome>`, `copy_files(paths, cut) -> Task<bool>`, `paste_files()
+  -> Task<Option<FilesClip { paths, cut }>>`. The nouns are `Action` (what a
+  drop does: `Copy` | `Move`), `Actions` (what a source allows: `Copy` |
+  `Move` | `CopyOrMove`), `Payload { paths, text }` (what arrived).
 - **Caches are app state with a `Task`**, like `Toasts`: `Images::load(source)`
   returns the `Task` that decodes off the UI thread, `Images::update(loaded)`
   takes its result, `Images::get(&source)` is what `image(..)` shows
-  (`ImageState::{Loading, Ready, Failed}`).
+  (`ImageState::{Loading, Ready, Failed}`); `Images::state(&source)` answers
+  `None` for a source nobody asked for (or that was let go), so a list that
+  draws a glyph until the picture is ready asks only for those.
 - iced's own widgets keep iced's signatures (`ewe::widget::{text_input,
   pick_list, …}` are re-exports, themed); the ewe components above are the
   ones that follow this page.
@@ -132,15 +154,21 @@ a noun (`back(msg)`), or two closures in one setter.
   | Tabs | md, sm |
   | Tag, Kbd | sm, md (Tag) / sm, lg (Kbd) |
 
-- **`IconSize`** (`xs` 12 … `4xl` 64): icon-sized things — Icon, Spinner
+- **`IconSize`** (`xs` 12 … `4xl` 64): icon-sized things — Icon, Vector icon
+  (`vector_icon(name)`, the file kinds as paths: `.size(..)` or `.px(..)`,
+  `.class(Text)` for the stroke, `.stroke_width(units)` on Lucide's 24-unit
+  grid, `.fill(Tone, amount)` — data in setters, it has no callbacks), Spinner
   (`sm` … `2xl`), Progress ring (`xl` 24, `2xl` 32, `3xl` 48 default, `4xl`
   drawn at the card's 96px), App icon (`2xl` 32 default, `3xl` 48, `4xl` 64;
   `.px(..)` for another tile size).
 - Kept on their own because they are neither: `AvatarSize` (six steps, 24 …
   96px), `DialogSize` (widths). Row height is `Density` (List rows and the
   Virtual list — a row with a description is `Tall`; `row_height(px)` for the
-  rest), not a size; a Virtual grid takes `cell(Size)` and `gap(px)`; Table
-  says `dense()`; Card and Empty state say `compact()`.
+  rest), not a size; a Virtual grid takes `cell(Size)` and `gap(px)` — the
+  cell's width is the least a column takes, and the columns stretch to share
+  the width like CSS `repeat(auto-fill, minmax(w, 1fr))` (`stretch(false)`:
+  exact cells, the block centred); Table says `dense()`; Card and Empty state
+  say `compact()`.
 
 `widget::size` documents the table in code; a new component adds its row there
 and here.
@@ -180,6 +208,12 @@ from one macro (`field_props!(props, invalid)`):
 field anatomy (a group's message goes below the group) and take `invalid(bool)`.
 Anything else goes in `field(control)`, which has the same setters.
 
+The box's looks are adjectives taking a `bool`, not field props:
+`read_only`, `secure`, `mono` (Text field) and `borderless` (Text field,
+Search field: `surface-sunken` with no outline until focused or in error —
+not in the card, it is ewe Files' filter and path field, `files.css`
+`.fm-filter`).
+
 ## Overlays: how they close
 
 `on_close(msg)` is what every way of closing sends; two switches say which ways
@@ -192,6 +226,7 @@ there are:
 | Sheet | on | on | closes |
 | Toast | on with an action, off when busy | — (toasts time out) | — |
 | Menu, Select, Combobox, Date picker | — | always | closes |
+| Menu the app holds (`menu_at`) | — | always | closes; choosing an item sends its message, then `on_close` |
 
 ## Tooltips
 
@@ -199,6 +234,17 @@ One: `tooltip(content, tip)`, where `tip` is a `&str`/`String` (a label) or
 `tip("Title").description(..).shortcut([..])`. An Icon button carries one by
 itself (its label is its accessible name and tooltip). There is no other
 tooltip helper.
+
+## Minimum and maximum sizes
+
+iced has no `min-width` / `min-height`, and a container's `max_width` cannot
+say "as wide as the content, but at least". `bounded(content)` is the CSS
+pair for anything: `.min_width(px)`, `.max_width(px)`, `.min_height(px)`,
+`.max_height(px)` (from tokens). The content is measured shrunk, clamped
+(`min` wins, as in CSS), then laid out at that size; narrower than `min` it
+stays packed at the start, at `max` its `Fill` parts share what is left (a
+tab chip's `ellipsis` label truncates, its close button keeps its room —
+`Fill` on every level down to the label).
 
 ## The runtime's words
 

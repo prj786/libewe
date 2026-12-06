@@ -18,7 +18,7 @@
 //! .on_activate(Msg::Open)              // Enter or a double click: the index
 //! .id("files")                         // for `virtual_list::scroll_to("files", 5000)`
 //!
-//! // a grid: uniform cells, as many columns as fit the width
+//! // a grid: as many columns of at least `w` as fit, stretched to the width
 //! virtual_grid(self.apps.len(), |i| app_card(&self.apps[i]).into()).cell(Size::new(w, h))
 //! ```
 //!
@@ -32,6 +32,16 @@
 //!   cursor and report [`Pick::Move`]; Space reports [`Pick::Toggle`], Ctrl+A
 //!   [`Pick::All`], Enter activates. The cursor is kept in view. Without a
 //!   selection the same keys scroll the viewport.
+//! - **A grid's columns** follow CSS `repeat(auto-fill, minmax(<cell width>,
+//!   1fr))`: as many columns of at least the cell's width as fit (one at
+//!   least), stretched to share the width, the first at x 0 — every 1fr grid
+//!   of the design system (the launcher's, the wallpapers', Files' tiles) and
+//!   the Icon grid lay out this way. The cell's height stays as given, so
+//!   rows line up. [`VirtualList::stretch`]`(false)` keeps cells at exactly
+//!   the cell's size and centres the block of columns instead.
+//! - **Hover** is the List row card's `surface-hover` (the FilePicker grid's
+//!   too). On a glass surface the Glass card remaps that role for the whole
+//!   subtree, so the list needs no glass variant.
 //! - **Scrolling** is by pixel (the wheel, the thumb, keys); [`scroll_to`]
 //!   brings an index into view with the least movement, and iced's
 //!   `scrollable::scroll_to` / `snap_to` work on the list's id too.
@@ -70,8 +80,9 @@ const WHEEL_LINE: f32 = 60.0;
 enum Cells {
     /// Rows of one height, as wide as the list.
     Rows { height: f32 },
-    /// Cells of one size, `gap` apart, as many per row as fit.
-    Grid { cell: Size, gap: f32 },
+    /// Cells of one size, `gap` apart, as many per row as fit; `stretch`
+    /// widens them to share the width (CSS `minmax(cell, 1fr)`).
+    Grid { cell: Size, gap: f32, stretch: bool },
 }
 
 /// Where everything is, for the current width: computed in `layout`, kept in
@@ -83,7 +94,7 @@ struct Geometry {
     cell: Size,
     /// Row-to-row distance (cell height plus gap) and column-to-column.
     pitch: Size,
-    /// Left inset that centres a grid's block of columns.
+    /// Left inset that centres a grid's block of columns (0 when stretched).
     x0: f32,
     viewport: Size,
     content_height: f32,
@@ -93,11 +104,18 @@ impl Geometry {
     fn new(cells: Cells, len: usize, width: f32) -> Geometry {
         let (cols, cell, pitch, x0) = match cells {
             Cells::Rows { height } => (1, Size::new(width, height), Size::new(width, height), 0.0),
-            Cells::Grid { cell, gap } => {
-                let cols = (((width + gap) / (cell.width + gap)).floor() as usize).max(1);
-                let block = cols as f32 * cell.width + (cols - 1) as f32 * gap;
-                let x0 = ((width - block) / 2.0).max(0.0);
-                (cols, cell, Size::new(cell.width + gap, cell.height + gap), x0)
+            Cells::Grid { cell, gap, stretch } => {
+                let cols = grid_columns(width, cell.width, gap);
+                if stretch {
+                    // what is left over goes into the cells; narrower than one
+                    // cell, the one column takes the width (nothing scrolls sideways)
+                    let w = ((width - (cols - 1) as f32 * gap) / cols as f32).max(1.0);
+                    (cols, Size::new(w, cell.height), Size::new(w + gap, cell.height + gap), 0.0)
+                } else {
+                    let block = cols as f32 * cell.width + (cols - 1) as f32 * gap;
+                    let x0 = ((width - block) / 2.0).max(0.0);
+                    (cols, cell, Size::new(cell.width + gap, cell.height + gap), x0)
+                }
             }
         };
         let rows = len.div_ceil(cols);
@@ -168,6 +186,13 @@ impl Geometry {
         };
         self.clamp(new)
     }
+}
+
+/// How many columns of at least `cell` fit in `width` with `gap` between them
+/// (at least one). A thousandth of a column of slack, so a width an app
+/// computed as exactly `n` cells never loses a column to rounding.
+fn grid_columns(width: f32, cell: f32, gap: f32) -> usize {
+    ((((width + gap) / (cell + gap)) + 1e-3).floor() as usize).max(1)
 }
 
 // ---------------------------------------------------------------------------
@@ -270,16 +295,17 @@ pub fn virtual_list<'a, Message: Clone + 'a>(
     VirtualList::new(len, row, Cells::Rows { height: t.size.control_lg })
 }
 
-/// A grid of `len` cells, `cell(i)` building cell `i`; as many columns as fit.
-/// Cells are two `control-2xl` (96px) square, `space-s` apart, unless
-/// [`VirtualList::cell`] and [`VirtualList::gap`] say otherwise.
+/// A grid of `len` cells, `cell(i)` building cell `i`; as many columns as fit,
+/// stretched to share the width. Cells are at least two `control-2xl` (96px)
+/// wide and 96px tall, `space-s` apart, unless [`VirtualList::cell`] and
+/// [`VirtualList::gap`] say otherwise.
 pub fn virtual_grid<'a, Message: Clone + 'a>(
     len: usize,
     cell: impl Fn(usize) -> Element<'a, Message> + 'a,
 ) -> VirtualList<'a, Message> {
     let t = theme::tokens();
     let side = 2.0 * t.size.control_2xl;
-    VirtualList::new(len, cell, Cells::Grid { cell: Size::new(side, side), gap: t.size.space_s })
+    VirtualList::new(len, cell, Cells::Grid { cell: Size::new(side, side), gap: t.size.space_s, stretch: true })
 }
 
 impl<'a, Message: Clone + 'a> VirtualList<'a, Message> {
@@ -318,19 +344,30 @@ impl<'a, Message: Clone + 'a> VirtualList<'a, Message> {
         self.cells = Cells::Rows { height: height.max(1.0) };
         self
     }
-    /// The grid's cell size.
+    /// The grid's cell size: its height, and the least width a column takes
+    /// (the exact width with [`VirtualList::stretch`]`(false)`).
     pub fn cell(mut self, size: Size) -> Self {
-        let gap = match self.cells {
-            Cells::Grid { gap, .. } => gap,
-            Cells::Rows { .. } => theme::tokens().size.space_s,
+        let (gap, stretch) = match self.cells {
+            Cells::Grid { gap, stretch, .. } => (gap, stretch),
+            Cells::Rows { .. } => (theme::tokens().size.space_s, true),
         };
-        self.cells = Cells::Grid { cell: Size::new(size.width.max(1.0), size.height.max(1.0)), gap };
+        self.cells = Cells::Grid { cell: Size::new(size.width.max(1.0), size.height.max(1.0)), gap, stretch };
         self
     }
     /// The grid's gap between cells (both ways).
     pub fn gap(mut self, gap: f32) -> Self {
-        if let Cells::Grid { cell, .. } = self.cells {
-            self.cells = Cells::Grid { cell, gap: gap.max(0.0) };
+        if let Cells::Grid { cell, stretch, .. } = self.cells {
+            self.cells = Cells::Grid { cell, gap: gap.max(0.0), stretch };
+        }
+        self
+    }
+    /// A grid's cells stretch to share the width, the first column at x 0
+    /// (`true`, the default: CSS `repeat(auto-fill, minmax(<cell width>,
+    /// 1fr))`), or keep exactly the cell's size with the block of columns
+    /// centred (`false`). No effect on a list.
+    pub fn stretch(mut self, stretch: bool) -> Self {
+        if let Cells::Grid { cell, gap, .. } = self.cells {
+            self.cells = Cells::Grid { cell, gap, stretch };
         }
         self
     }
@@ -916,9 +953,13 @@ mod tests {
         assert_eq!(rows(0, 320.0).reveal(0.0, 3), 0.0);
     }
 
+    fn grid(cell: f32, gap: f32, stretch: bool, len: usize, width: f32) -> Geometry {
+        Geometry::new(Cells::Grid { cell: Size::new(cell, cell), gap, stretch }, len, width)
+    }
+
     #[test]
-    fn a_grid_takes_as_many_columns_as_fit_and_centres_them() {
-        let mut g = Geometry::new(Cells::Grid { cell: Size::new(96.0, 96.0), gap: 8.0 }, 10, 400.0);
+    fn a_fixed_grid_takes_as_many_columns_as_fit_and_centres_them() {
+        let mut g = grid(96.0, 8.0, false, 10, 400.0);
         g.viewport = Size::new(400.0, 300.0);
         // 3 × 96 + 2 × 8 = 304 fits; 4 × 96 + 3 × 8 = 408 doesn't
         assert_eq!(g.cols, 3);
@@ -931,7 +972,48 @@ mod tests {
         assert_eq!(g.index_at(Point::new(48.0 + 10.0, 3.0 * 104.0 + 10.0)), Some(9));
         assert_eq!(g.index_at(Point::new(48.0 + 104.0 + 10.0, 3.0 * 104.0 + 10.0)), None, "the last row is short");
         assert_eq!(g.page(), 6);
-        assert_eq!(Geometry::new(Cells::Grid { cell: Size::new(96.0, 96.0), gap: 8.0 }, 10, 50.0).cols, 1);
+        assert_eq!(grid(96.0, 8.0, false, 10, 50.0).cols, 1);
+    }
+
+    #[test]
+    fn a_grid_stretches_its_cells_like_css_auto_fill_minmax() {
+        // `repeat(auto-fill, minmax(112px, 1fr))`, 4px gaps, 1036px: 8 columns of 126px
+        let mut g = grid(112.0, 4.0, true, 20, 1036.0);
+        g.viewport = Size::new(1036.0, 400.0);
+        assert_eq!(g.cols, 8);
+        assert_eq!(g.x0, 0.0, "the first column at the left edge");
+        assert_eq!(g.cell, Size::new(126.0, 112.0), "wider, not taller");
+        assert_eq!(g.rect(7).x + g.rect(7).width, 1036.0, "the last column ends at the right edge");
+        assert_eq!(g.rect(9), Rectangle::new(Point::new(130.0, 116.0), Size::new(126.0, 112.0)));
+        assert_eq!(g.index_at(Point::new(2.0, 2.0)), Some(0));
+        assert_eq!(g.index_at(Point::new(127.0, 2.0)), None, "in the gap");
+        assert_eq!(g.index_at(Point::new(1035.0, 117.0)), Some(15));
+        // narrower than one cell: the one column takes the width
+        let narrow = grid(112.0, 4.0, true, 3, 80.0);
+        assert_eq!((narrow.cols, narrow.cell.width), (1, 80.0));
+    }
+
+    #[test]
+    fn a_width_computed_as_whole_cells_keeps_its_columns() {
+        // an app that computed the cell for a width (n cells and the gaps
+        // between) gets n columns back, whatever the rounding
+        for width in [517.0_f32, 803.3, 1036.0, 1279.7, 2047.9] {
+            for n in 1..=12 {
+                let cell = (width - (n - 1) as f32 * 4.0) / n as f32;
+                assert_eq!(grid_columns(width, cell, 4.0), n, "{n} columns of {cell} in {width}");
+            }
+        }
+    }
+
+    #[test]
+    fn rows_hover_with_the_list_row_cards_surface_hover() {
+        // the List row card and the FilePicker grid both say `surface-hover`
+        // (ewe Files 0.7's stylesheet used `glass-hover`; the card wins, and on
+        // a glass surface the Glass card remaps the role for the whole subtree)
+        for theme in [Theme::ewe_dark(), Theme::ewe_light()] {
+            let hover = button::Catalog::style(&theme, &BtnClass::Row { selected: false }, button::Status::Hovered);
+            assert_eq!(hover.background, Some(Background::Color(color(theme.colors().surface_hover))));
+        }
     }
 
     #[test]

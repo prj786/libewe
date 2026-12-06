@@ -8,7 +8,10 @@ members = [
     "examples/gallery",
     "examples/hello",
     "examples/notes",
+    "tools/transfer-peer",
 ]
+# a patched copy of a crates.io crate, not ours to lint (third_party/iced_tiny_skia/README.ewe.md)
+exclude = ["third_party/iced_tiny_skia"]
 
 [workspace.package]
 version = "0.1.0-alpha.1"
@@ -31,3 +34,8 @@ tempfile = "3"
 lto = "thin"
 codegen-units = 1
 strip = true
+
+# iced's software renderer with its shadow-damage fix (third_party/iced_tiny_skia/README.ewe.md).
+# Apps built on libewe add the same line until iced ships the fix.
+[patch.crates-io]
+iced_tiny_skia = { path = "third_party/iced_tiny_skia" }

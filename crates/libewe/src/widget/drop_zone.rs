@@ -24,8 +24,14 @@
 //! happen. Error: a `danger` border on `danger-subtle`, title and icon in
 //! `danger`.
 //!
-//! Drops arrive for the whole window (winit reports no position), so a zone
-//! shows the window's drag state; one zone per view is the pattern.
+//! Drops arrive for the whole window, so a zone shows the window's drag
+//! state; one zone per view is the pattern. On Wayland the events come from
+//! [`crate::transfer`] (winit has no drag and drop there): the names of the
+//! files are known only at the drop, so while dragging the zone shows its
+//! dragging title without a hint. On X11 winit's own events are used, which
+//! name the files while they hover. A zone takes everything, as a copy; an
+//! app that must refuse some drops uses a [`crate::widget::drag_area`] with
+//! `on_drop_files` and `drop_target`s instead.
 
 use std::path::PathBuf;
 
@@ -35,6 +41,7 @@ use iced::{Alignment, Length, Padding, Pixels, Point, Rectangle, Size, Subscript
 
 use crate::icon::icon;
 use crate::theme::{self, Container, Progress, Text as TextClass, Theme, Tone};
+use crate::transfer::DropEvent;
 use crate::widget::button::{ControlSize, button, icon_button};
 use crate::widget::ellipsis::ellipsis;
 use crate::{Element, Renderer, font};
@@ -46,7 +53,10 @@ use crate::{Element, Renderer, font};
 /// The window's file drag and drop, as [`file_drop_events`] reports it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FileDropEvent {
-    /// A file is dragged over the window (one event per file).
+    /// Files are dragged over the window; which ones is known at the drop
+    /// (Wayland).
+    Entered,
+    /// A file is dragged over the window (one event per file; X11).
     Hovered(PathBuf),
     /// A file was dropped (one event per file).
     Dropped(PathBuf),
@@ -54,13 +64,37 @@ pub enum FileDropEvent {
     Left,
 }
 
-/// The window's file drag-and-drop events.
+/// The window's file drag-and-drop events: winit's on X11, the transfer
+/// worker's on Wayland (where a drop is accepted anywhere in the window, as a
+/// copy, unless a [`crate::widget::drag_area`] in the window answers per
+/// target).
 pub fn file_drop_events() -> Subscription<FileDropEvent> {
-    iced::event::listen_with(|event, _status, _window| match event {
+    let winit = iced::event::listen_with(|event, _status, _window| match event {
         iced::Event::Window(window::Event::FileHovered(p)) => Some(FileDropEvent::Hovered(p)),
         iced::Event::Window(window::Event::FileDropped(p)) => Some(FileDropEvent::Dropped(p)),
         iced::Event::Window(window::Event::FilesHoveredLeft) => Some(FileDropEvent::Left),
         _ => None,
+    });
+    Subscription::batch([winit, Subscription::run(wayland_drops)])
+}
+
+/// Wayland drops as file drop events: one `Dropped` per file.
+fn wayland_drops() -> impl iced::futures::Stream<Item = FileDropEvent> {
+    use iced::futures::StreamExt;
+    crate::transfer::drop_stream().flat_map(|e| {
+        iced::futures::stream::iter(match e {
+            // the worker accepts everything as a copy until someone answers
+            // otherwise (a drag_area in the same window answers per target)
+            DropEvent::Enter { .. } | DropEvent::Motion { .. } => vec![FileDropEvent::Entered],
+            DropEvent::Leave { .. } => vec![FileDropEvent::Left],
+            DropEvent::Drop { payload, .. } => {
+                let mut v: Vec<FileDropEvent> = payload.paths.into_iter().map(FileDropEvent::Dropped).collect();
+                if v.is_empty() {
+                    v.push(FileDropEvent::Left);
+                }
+                v
+            }
+        })
     })
 }
 
@@ -79,29 +113,39 @@ pub enum DropState {
 #[derive(Debug, Clone, Default)]
 pub struct FileDrop {
     hovering: Vec<PathBuf>,
+    /// Files are over the window, names unknown (Wayland).
+    entered: bool,
 }
 
 impl FileDrop {
     /// Follow an event; a dropped file comes back to be used.
     pub fn update(&mut self, event: FileDropEvent) -> Option<PathBuf> {
         match event {
+            FileDropEvent::Entered => {
+                self.entered = true;
+                None
+            }
             FileDropEvent::Hovered(p) => {
-                self.hovering.push(p);
+                if !self.hovering.contains(&p) {
+                    self.hovering.push(p);
+                }
                 None
             }
             FileDropEvent::Left => {
                 self.hovering.clear();
+                self.entered = false;
                 None
             }
             FileDropEvent::Dropped(p) => {
                 self.hovering.clear();
+                self.entered = false;
                 Some(p)
             }
         }
     }
     /// Files are being dragged over the window.
     pub fn is_dragging(&self) -> bool {
-        !self.hovering.is_empty()
+        self.entered || !self.hovering.is_empty()
     }
     /// The files being dragged (their names make the hint: "kanagawa.yaml").
     pub fn hovering(&self) -> &[PathBuf] {

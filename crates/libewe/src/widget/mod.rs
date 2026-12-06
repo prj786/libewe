@@ -13,6 +13,7 @@ pub mod alert;
 pub mod anchor;
 pub mod avatar;
 pub mod badge;
+pub mod bounded;
 pub mod breadcrumb;
 pub mod button;
 pub mod button_group;
@@ -92,6 +93,7 @@ pub use accordion::{Accordion, AccordionItem, accordion, accordion_item};
 pub use alert::{InlineAlert, inline_alert};
 pub use avatar::{Avatar, AvatarSize, Presence, avatar, avatar_stack, initials};
 pub use badge::{Badge, badge, badge_count, badge_dot, format_count, with_badge};
+pub use bounded::{Bounded, bounded};
 pub use breadcrumb::{Breadcrumb, breadcrumb};
 pub use button::{ButtonMetrics, Variant, button, icon_button};
 pub use card::{Card, card};
@@ -134,8 +136,8 @@ pub use textarea::{Textarea, textarea};
 pub use about::{About, about, debug_info};
 pub use app_icon::{AppIcon, app_icon};
 pub use drag::{
-    DragArea, DragKey, DragSource, DropTarget, Dropped, Reorderable, drag_area, drag_source, drop_target, move_item,
-    reorderable,
+    DragArea, DragKey, DragSource, DropTarget, Dropped, FilesDropped, Reorderable, drag_area, drag_source, drop_target,
+    move_item, reorderable,
 };
 pub use icon_grid::{GridTile, IconGrid, grid_tile, icon_grid};
 pub use image::{
@@ -147,14 +149,16 @@ pub use status::{StatusKind, StatusPage, status_empty, status_error, status_load
 pub use toolbar::{Tool, ToolChoice, ToolElement, ToolItem, Toolbar, tool, tool_choice, tool_element, toolbar};
 pub use tree::{TreeNode, TreeView, tree, tree_node};
 
-pub use anchor::{Placement, Trigger};
+pub use anchor::{MenuAt, Placement, Trigger};
 pub use calendar::{Calendar, Date, DateText, Time, Weekday, calendar};
 pub use datetime::{DatePicker, HourCycle, TimeField, TimeSegment, date_picker, time_field};
 pub use dialog::{Dialog, DialogSize, Sheet, SheetSide, alert_dialog, dialog, modal, sheet, with_sheet};
 pub use drop_zone::{
     DropState, FileDrop, FileDropEvent, FileDropZone, FileRow, file_drop_events, file_drop_zone, file_row,
 };
-pub use menu::{ContextMenu, Menu, MenuButton, MenuItem, context_menu, menu, menu_button, menu_item};
+pub use menu::{
+    ContextMenu, Menu, MenuButton, MenuItem, MenuLayer, context_menu, menu, menu_at, menu_button, menu_item,
+};
 pub use popover::{Popover, popover, popover_button, with_popover};
 pub use toast::{Toast, ToastEvent, ToastId, Toasts, toast, toaster};
 pub use tooltip::{Tip, Tooltip, TooltipPosition, tip, tooltip};

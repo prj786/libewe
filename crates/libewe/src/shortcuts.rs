@@ -41,6 +41,7 @@
 //! good, `F1` opens help, `Esc` leaves a mode. Super is never an app's.
 
 use std::fmt;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use iced::keyboard::{Key, Modifiers};
 
@@ -48,6 +49,27 @@ use crate::widget::kbd::{Kbd, kbd};
 /// The key combination itself (what the shortcut recorder records and `kbd`
 /// shows): modifiers in the order Super, Ctrl, Alt, Shift and one key.
 pub use crate::widget::shortcut::Shortcut as Keys;
+
+/// Whether the key press being handled closed an overlay (Esc on a menu, a
+/// dialog, a popover, a drag). The runtime hears a key press after the
+/// widgets did; a press that closed an overlay reaches no shortcut, global or
+/// not — the overlay spent it. (A text field capturing a key is not this: a
+/// global shortcut still fires over a focused field.) One flag, not a count:
+/// two overlays closing on the same press spent one press, and the runtime
+/// clears it on every press it hears, so nothing is banked for later.
+static SPENT: AtomicBool = AtomicBool::new(false);
+
+/// An overlay closed (or a drag was cancelled) on the key press being handled:
+/// the press reaches no shortcut. libewe's own overlays call this; an app's
+/// overlay that handles Esc itself may too.
+pub fn spend() {
+    SPENT.store(true, Ordering::SeqCst);
+}
+
+/// The runtime, on every key press it hears: whether an overlay spent it.
+pub(crate) fn take_spent() -> bool {
+    SPENT.swap(false, Ordering::SeqCst)
+}
 
 /// Why a shortcut cannot be declared.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -251,6 +273,17 @@ impl<M> IntoIterator for Shortcuts<M> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_spent_press_is_taken_once_and_never_banked() {
+        // two overlays closing on the same press spent one press: the runtime
+        // takes it once, and the next press it hears is a fresh one
+        spend();
+        spend();
+        assert!(take_spent(), "the press was spent");
+        assert!(!take_spent(), "nothing banked for the next press");
+        assert!(!take_spent());
+    }
+
     use super::*;
     use iced::keyboard::key::Named;
 

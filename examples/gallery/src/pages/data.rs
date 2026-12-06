@@ -76,8 +76,10 @@ pub fn view<'a>(g: &'a Gallery, core: &'a Core) -> Element<'a, Message> {
         .class(Container::CardState { selected, disabled: false })
         .into()
     })
-    .cell(Size::new(2.0 * s.control_2xl, 2.0 * s.control_2xl))
-    .gap(s.space_s)
+    // the FilePicker grid's cell (2 × control-2xl + space-md) is the least
+    // width; the columns stretch to share the rest
+    .cell(Size::new(2.0 * s.control_2xl + s.space_md, 2.0 * s.control_2xl))
+    .gap(s.space_xs)
     .selection(cells)
     .on_select(|p| Message::Select("cells", p));
 
@@ -99,8 +101,9 @@ pub fn view<'a>(g: &'a Gallery, core: &'a Core) -> Element<'a, Message> {
         )
         .push(caption(format!("{}{opened}", summary(rows, "row"))).class(TextClass::Muted))
         .push(
-            section_header("Virtual grid")
-                .description("10 000 cells, as many columns as fit; Left and Right, Up and Down move the cursor"),
+            section_header("Virtual grid").description(
+                "10 000 cells, as many columns as fit, stretched to the width; the arrows move the cursor",
+            ),
         )
         .push(container(grid).height(well_h).width(Length::Fill))
         .push(caption(summary(cells, "cell")).class(TextClass::Muted))
