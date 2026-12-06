@@ -939,6 +939,7 @@ pub struct MenuLayer<'a, Message> {
     open: Option<(MenuAt, Menu<'a, Message>)>,
     on_close: Option<Message>,
     from_keyboard: bool,
+    placement: Placement,
 }
 
 /// `base` with a menu the app holds in its state: `Some((at, menu))` shows
@@ -950,7 +951,7 @@ pub fn menu_at<'a, Message>(
     base: impl Into<Element<'a, Message>>,
     open: Option<(MenuAt, Menu<'a, Message>)>,
 ) -> MenuLayer<'a, Message> {
-    MenuLayer { base: base.into(), open, on_close: None, from_keyboard: false }
+    MenuLayer { base: base.into(), open, on_close: None, from_keyboard: false, placement: Placement::Below }
 }
 
 impl<'a, Message> MenuLayer<'a, Message> {
@@ -966,6 +967,13 @@ impl<'a, Message> MenuLayer<'a, Message> {
         self.from_keyboard = keyboard;
         self
     }
+    /// Where a menu under a widget ([`MenuAt::Widget`]) opens:
+    /// [`Placement::Below`] (the default) or [`Placement::BelowEnd`] for a
+    /// row's ⋯ button.
+    pub fn placement(mut self, placement: Placement) -> Self {
+        self.placement = placement;
+        self
+    }
 }
 
 impl<'a, Message: Clone + 'a> From<MenuLayer<'a, Message>> for Element<'a, Message> {
@@ -979,6 +987,7 @@ impl<'a, Message: Clone + 'a> From<MenuLayer<'a, Message>> for Element<'a, Messa
         a.controlled = Some(open);
         a.on_close = l.on_close;
         a.at = at;
+        a.placement = l.placement;
         a.close_on_message = true;
         if l.from_keyboard {
             a.focus_on_open = FocusOnOpen::Always;

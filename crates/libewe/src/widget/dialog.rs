@@ -39,11 +39,14 @@
 //! when the dialog goes, since nothing under it was touched.
 //!
 //! **Sheet:** 400px (`panel-md`), full height inside `window-gap`, the same
-//! surface; a 48px header with a 15px title, actions and a close button; a
+//! surface; a 48px header with a 15px title (after a back arrow when the sheet
+//! is on a second step: `on_back`), actions and a close button; a
 //! scrolling body with 12px padding; an optional footer. It slides in from the
 //! edge over `durBase` (OutCubic; Reduce motion makes it instant), doesn't dim
 //! the window, and closes with Esc, its close button or a click outside (every
 //! overlay names these the same way: `close_button`, `close_on_outside_click`).
+//! On a second step Esc steps back (`on_back`) and the close button still
+//! closes.
 
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{Id, Operation, Tree, operation, tree};
@@ -338,7 +341,9 @@ pub struct Sheet<'a, Message> {
     actions: Vec<Element<'a, Message>>,
     body: Vec<Element<'a, Message>>,
     footer: Vec<Element<'a, Message>>,
+    footer_start: Option<Element<'a, Message>>,
     on_close: Option<Message>,
+    on_back: Option<Message>,
     close_button: bool,
     close_on_outside_click: bool,
     side: SheetSide,
@@ -351,7 +356,9 @@ pub fn sheet<'a, Message>(title: impl Into<String>) -> Sheet<'a, Message> {
         actions: Vec::new(),
         body: Vec::new(),
         footer: Vec::new(),
+        footer_start: None,
         on_close: None,
+        on_back: None,
         close_button: true,
         close_on_outside_click: true,
         side: SheetSide::Right,
@@ -374,9 +381,26 @@ impl<'a, Message: Clone + 'a> Sheet<'a, Message> {
         self.footer.push(e.into());
         self
     }
+    /// Something at the footer's start, before the buttons (a note: "4.1 GB
+    /// free"), as a dialog's `extra_action`.
+    pub fn footer_start(mut self, e: impl Into<Element<'a, Message>>) -> Self {
+        self.footer_start = Some(e.into());
+        self
+    }
     /// What Esc, the close button and a click outside send.
     pub fn on_close(mut self, message: Message) -> Self {
         self.on_close = Some(message);
+        self
+    }
+    /// A second step inside the sheet (a picker opened from its form): a back
+    /// arrow before the title sends `message`, and so does Esc; the close
+    /// button still sends `on_close`.
+    pub fn on_back(mut self, message: Message) -> Self {
+        self.on_back = Some(message);
+        self
+    }
+    pub fn on_back_maybe(mut self, message: Option<Message>) -> Self {
+        self.on_back = message;
         self
     }
     /// Show the `x` at the end of the header (default true; needs
@@ -400,16 +424,24 @@ impl<'a, Message: Clone + 'a> Sheet<'a, Message> {
         let t = theme::tokens();
         let s = &t.size;
         let gap = s.space_s + s.space_xs;
-        let mut head = row![
+        let back = self.on_back.clone().map(|m| {
+            Element::from(icon_button("arrow-left", crate::tr!("libewe-back")).size(ControlSize::Md).on_press(m))
+        });
+        // the arrow button sits `space-xs` into the header's inset (the
+        // apps' `.sheet-back`), so its glyph stays near the content's edge
+        let lead = if back.is_some() { s.space_md - s.space_xs } else { s.space_md };
+        let mut head = row![].spacing(s.space_s).align_y(Alignment::Center);
+        if let Some(b) = back {
+            head = head.push(b);
+        }
+        head = head.push(
             ellipsis(self.title)
                 .size(s.font_lg)
                 .line_height(Pixels(s.line_lg))
                 .font(font::sans(iced::font::Weight::Semibold))
                 .width(Length::Fill)
-                .class(TextClass::Primary)
-        ]
-        .spacing(s.space_s)
-        .align_y(Alignment::Center);
+                .class(TextClass::Primary),
+        );
         for a in self.actions {
             head = head.push(a);
         }
@@ -417,7 +449,7 @@ impl<'a, Message: Clone + 'a> Sheet<'a, Message> {
             head = head.push(icon_button("x", crate::tr!("libewe-close")).size(ControlSize::Md).on_press(m));
         }
         let head = container(head)
-            .padding(Padding { top: 0.0, right: gap, bottom: 0.0, left: s.space_md })
+            .padding(Padding { top: 0.0, right: gap, bottom: 0.0, left: lead })
             .height(s.control_2xl)
             .center_y(s.control_2xl)
             .width(Length::Fill);
@@ -428,8 +460,12 @@ impl<'a, Message: Clone + 'a> Sheet<'a, Message> {
             .height(Length::Fill)
             .width(Length::Fill);
         let mut col = column![head, rule::horizontal(t.shape.border_1), body].width(Length::Fill).height(Length::Fill);
-        if !self.footer.is_empty() {
-            let mut foot = row![space().width(Length::Fill)].spacing(s.space_s).align_y(Alignment::Center);
+        if !self.footer.is_empty() || self.footer_start.is_some() {
+            let mut foot = row![].spacing(s.space_s).align_y(Alignment::Center);
+            if let Some(e) = self.footer_start {
+                foot = foot.push(e);
+            }
+            foot = foot.push(space().width(Length::Fill));
             for f in self.footer {
                 foot = foot.push(f);
             }
@@ -456,8 +492,9 @@ pub fn with_sheet<'a, Message: Clone + 'a>(
     let t = theme::tokens();
     let (top, close, outside, side) = match sheet {
         Some(sh) => {
-            let close = sh.on_close.clone();
-            let outside = close.clone().filter(|_| sh.close_on_outside_click);
+            // Esc steps back on a second step, else closes
+            let close = sh.on_back.clone().or_else(|| sh.on_close.clone());
+            let outside = sh.on_close.clone().filter(|_| sh.close_on_outside_click);
             let side = sh.side;
             let card =
                 container(focus::scope(sh.card())).width(Length::Fill).height(Length::Fill).padding(t.size.window_gap);
