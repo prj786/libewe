@@ -198,8 +198,15 @@ impl<'a, Message: Clone + 'a> From<TextField<'a, Message>> for Element<'a, Messa
             content = content.push(icon(name).px(m.icon).class(muted));
         }
         if disabled {
-            // nothing to type into: the value (or placeholder) as plain text
-            let shown = if f.value.is_empty() { f.placeholder.clone() } else { f.value.clone() };
+            // nothing to type into: the value (or placeholder) as plain text —
+            // a password still as the input draws it, a dot a character
+            let shown = if f.value.is_empty() {
+                f.placeholder.clone()
+            } else if f.secure {
+                "\u{2022}".repeat(f.value.chars().count())
+            } else {
+                f.value.clone()
+            };
             let words = text(shown)
                 .size(m.font_size)
                 .line_height(Pixels(m.line_height))
@@ -388,5 +395,24 @@ impl<'a, Message: Clone + 'a> From<SearchField<'a, Message>> for Element<'a, Mes
             inner = inner.on_clear(clear);
         }
         inner.into()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::test;
+    use crate::widget::text_field;
+
+    /// A password field turned off while the form is sent (Signing in…)
+    /// keeps its dots: the words never show.
+    #[test]
+    fn a_disabled_password_still_shows_dots() {
+        let field = text_field::<()>("Password", "hunter2").secure(true).disabled(true);
+        let mut ui = test::dark().simulator(field);
+        assert!(!ui.has_text("hunter2"), "the password in clear");
+        assert!(ui.has_text("\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}"));
+        // not secure, a turned-off field shows its value
+        let mut ui = test::dark().simulator(text_field::<()>("Name", "Sam").disabled(true));
+        assert!(ui.has_text("Sam"));
     }
 }
