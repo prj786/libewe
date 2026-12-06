@@ -82,6 +82,12 @@ ICED_TEST_BACKEND=tiny-skia cargo run -q -p libewe-gallery --bin ewe-shot -- --o
 The gallery's pixels are checked against `examples/gallery/tests/golden`
 (`ewe-shot --check examples/gallery/tests/golden`; CI does it). When a look
 changes on purpose: `ewe-shot --update`, look at the PNGs, commit the hashes.
+**CI's container is the reference** (Arch + the font packages an ewe install
+has, `LANG=en_US.UTF-8`): a page with text in a script Geist lacks (the focus
+page's Japanese line) takes its fallback face from the machine, and a dev box
+with its own font setup can draw it a couple of pixels apart. When only such a
+page differs locally, take the hash from CI's failing run (its
+`golden-check-shots` artifact has the frames) rather than from your box.
 A template change under `crates/cargo-ewe/templates/` is proven by generating
 an app (`cargo run -p cargo-ewe -- new ewe-try --path . --dir /tmp/x`) and
 running `cargo ewe check` and `cargo ewe shot` in it (CI does both layouts).
