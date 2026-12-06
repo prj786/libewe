@@ -12,7 +12,7 @@ jobs:
     container: archlinux:base-devel
     steps:
       - name: Packages
-        run: pacman -Syu --noconfirm --needed rust git pkgconf fontconfig libxkbcommon wayland vulkan-icd-loader python python-pillow noto-fonts adobe-source-han-sans-otc-fonts jq
+        run: pacman -Syu --noconfirm --needed rust git pkgconf fontconfig libxkbcommon wayland vulkan-icd-loader python python-pillow noto-fonts noto-fonts-emoji adobe-source-han-sans-otc-fonts ttf-ubuntu-font-family ttf-nerd-fonts-symbols-mono jq
       - uses: actions/checkout@v4
       - uses: actions/cache@v4
         with:
