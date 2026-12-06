@@ -392,7 +392,7 @@ fn grid_card<'a, Message: Clone + 'a>(c: AppCard<'a, Message>) -> Element<'a, Me
         .padding(0)
         .width(width)
         .on_press(on_press.clone())
-        .class(BtnClass::Card { selected: false });
+        .class(BtnClass::Card { selected: false, pane: false });
     focusable(b).on_activate(on_press).ring(Ring::Outside).radius(t.shape.rounded).into()
 }
 

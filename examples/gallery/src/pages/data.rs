@@ -73,7 +73,7 @@ pub fn view<'a>(g: &'a Gallery, core: &'a Core) -> Element<'a, Message> {
             .align_x(Alignment::Center),
         )
         .center(Length::Fill)
-        .class(Container::CardState { selected, disabled: false })
+        .class(Container::CardState { selected, disabled: false, pane: false })
         .into()
     })
     // the FilePicker grid's cell (2 × control-2xl + space-md) is the least

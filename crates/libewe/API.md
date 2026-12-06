@@ -193,7 +193,8 @@ so with a `bool`, as `compact(..)` does for the rail:
   cell's width is the least a column takes, and the columns stretch to share
   the width like CSS `repeat(auto-fill, minmax(w, 1fr))` (`stretch(false)`:
   exact cells, the block centred); Table says `dense()`; Card and Empty state
-  say `compact()`.
+  say `compact()`. A card inside an app shell's pane says `in_pane(true)`:
+  `surface-overlay` at rest, as the pane's lists are.
 
 `widget::size` documents the table in code; a new component adds its row there
 and here.

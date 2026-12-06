@@ -45,6 +45,7 @@ pub struct Card<'a, Message> {
     selected: bool,
     compact: bool,
     disabled: bool,
+    pane: bool,
     width: Length,
 }
 
@@ -63,6 +64,7 @@ pub fn card<'a, Message>() -> Card<'a, Message> {
         selected: false,
         compact: false,
         disabled: false,
+        pane: false,
         width: Length::Fill,
     }
 }
@@ -153,6 +155,14 @@ impl<'a, Message: Clone + 'a> Card<'a, Message> {
         self.disabled = d;
         self
     }
+    /// On `surface-overlay` instead of `surface-raised`: a card inside an app
+    /// shell's pane, which sits on the pane's raised surface as its lists do
+    /// (ewe Settings', Komble's and ewe Sync's `.ewe-appwin__pane .ewe-card`).
+    /// Hover and selection look the same.
+    pub fn in_pane(mut self, pane: bool) -> Self {
+        self.pane = pane;
+        self
+    }
     pub fn width(mut self, w: impl Into<Length>) -> Self {
         self.width = w.into();
         self
@@ -226,7 +236,7 @@ impl<'a, Message: Clone + 'a> From<Card<'a, Message>> for Element<'a, Message> {
             None => container(parts).padding(pad).into(),
         };
 
-        let selected = cd.selected;
+        let (selected, pane) = (cd.selected, cd.pane);
         match cd.on_press {
             Some(m) => {
                 let on_press = (!disabled).then_some(m);
@@ -234,11 +244,11 @@ impl<'a, Message: Clone + 'a> From<Card<'a, Message>> for Element<'a, Message> {
                     .padding(0)
                     .width(cd.width)
                     .on_press_maybe(on_press.clone())
-                    .class(BtnClass::Card { selected });
+                    .class(BtnClass::Card { selected, pane });
                 // one control, named by its title
                 focusable(b).on_activate_maybe(on_press).ring(Ring::Outside).radius(t.shape.rounded).into()
             }
-            None => container(content).width(cd.width).class(Container::CardState { selected, disabled }).into(),
+            None => container(content).width(cd.width).class(Container::CardState { selected, disabled, pane }).into(),
         }
     }
 }

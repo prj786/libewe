@@ -98,6 +98,9 @@ pub enum Button<'a> {
     Card {
         /// The card is selected.
         selected: bool,
+        /// At rest on `surface-overlay` (a card in an app shell's pane) instead
+        /// of `surface-raised`.
+        pane: bool,
     },
     /// A text link (`quiet` = secondary text, underlined by the widget).
     Link {
@@ -305,13 +308,14 @@ impl button::Catalog for Theme {
                 (true, _) | (false, Hovered | Pressed) => base(None, None, c.text_primary, s.slight),
                 (false, Active) => base(None, None, c.text_secondary, s.slight),
             },
-            Button::Card { selected } => {
+            Button::Card { selected, pane } => {
                 let text = if status == Disabled { c.text_disabled } else { c.text_primary };
+                let rest = if *pane { c.surface_overlay } else { c.surface_raised };
                 let (fill, line) = match (selected, status) {
                     (true, _) => (c.accent_subtle, c.accent_text),
                     (false, Hovered) => (c.surface_hover, c.border_subtle),
                     (false, Pressed) => (c.surface_pressed, c.border_subtle),
-                    (false, Active | Disabled) => (c.surface_raised, c.border_subtle),
+                    (false, Active | Disabled) => (rest, c.border_subtle),
                 };
                 base(Some(fill), Some(line), text, s.rounded)
             }
@@ -523,6 +527,9 @@ pub enum Container<'a> {
         selected: bool,
         /// The card is disabled.
         disabled: bool,
+        /// On `surface-overlay` (a card in an app shell's pane) instead of
+        /// `surface-raised`.
+        pane: bool,
     },
     /// A table's header band: `surface-base`, its top corners following the card's.
     TableHead,
@@ -746,9 +753,9 @@ impl container::Catalog for Theme {
             }
             Container::Header => surf(c.surface_base, None, 0.0, none),
             Container::Track => surf(c.surface_hover, None, s.full, none),
-            Container::CardState { selected, disabled } => {
-                let (fill, line) =
-                    if *selected { (c.accent_subtle, c.accent_text) } else { (c.surface_raised, c.border_subtle) };
+            Container::CardState { selected, disabled, pane } => {
+                let rest = if *pane { c.surface_overlay } else { c.surface_raised };
+                let (fill, line) = if *selected { (c.accent_subtle, c.accent_text) } else { (rest, c.border_subtle) };
                 container::Style {
                     background: Some(bg(fill)),
                     border: outline(line, bw, s.rounded),

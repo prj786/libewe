@@ -621,3 +621,27 @@ fn an_icon_avatar_takes_the_accent_wash_when_asked() {
     assert!(near(at(&plain), rgb(c.surface_hover)), "neutral by default: {:?}", at(&plain));
     assert!(near(at(&washed), rgb(c.accent_subtle)), "the accent wash: {:?}", at(&washed));
 }
+
+#[test]
+fn a_card_in_a_pane_sits_on_the_overlay_surface() {
+    use ewe::widget::card;
+    let face = |pane: bool| -> Element<'static, Msg> { card().title("Welcome back").in_pane(pane).into() };
+    let (w, h) = (200, 80);
+    let raised = pixels(w, h, face(false));
+    let overlay = pixels(w, h, face(true));
+    let k = raised.width() / w;
+    // inside the card, right of its title
+    let at = |img: &::image::RgbaImage| *img.get_pixel((w - 20) * k, (h / 2) * k);
+    let theme = ewe::theme::current();
+    let c = theme.colors();
+    let rgb = |c: ewe::theme::Rgba| {
+        let c = ewe::theme::color(c);
+        [c.r, c.g, c.b].map(|v| (v * 255.0).round() as i32)
+    };
+    let near = |p: ::image::Rgba<u8>, want: [i32; 3]| {
+        let [r, g, b, _] = p.0;
+        (r as i32 - want[0]).abs() + (g as i32 - want[1]).abs() + (b as i32 - want[2]).abs() < 6
+    };
+    assert!(near(at(&raised), rgb(c.surface_raised)), "raised by default: {:?}", at(&raised));
+    assert!(near(at(&overlay), rgb(c.surface_overlay)), "in a pane: {:?}", at(&overlay));
+}
