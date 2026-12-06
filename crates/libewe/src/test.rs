@@ -358,7 +358,7 @@ impl<'a, Message: 'a> Ui<'a, Message> {
     }
 
     /// Is there a widget showing `text`? A `text`, a field's value, or rich
-    /// text ([`crate::widget::rich_text`]: its whole line or any one span —
+    /// text ([`crate::widget::rich_text()`]: its whole line or any one span —
     /// "Sam" in "**Sam** · 4 min ago", a toast's bold part). The words must
     /// match exactly.
     pub fn has_text(&mut self, text: &str) -> bool {
