@@ -23,7 +23,7 @@ use iced::advanced::renderer;
 use iced::advanced::widget::{Operation, Tree};
 use iced::advanced::{Clipboard, Shell, Widget, overlay};
 use iced::widget::markdown::{Bullet, HeadingLevel, Settings, Style, Text, Viewer};
-use iced::widget::{Column, column, container, rich_text, row, rule, scrollable};
+use iced::widget::{Column, column, container, row, rule, scrollable};
 use iced::{Event, Length, Padding, Pixels, Rectangle, Size, Vector, mouse};
 
 pub use iced::widget::markdown::{Content, Item, Uri, parse};
@@ -31,6 +31,7 @@ pub use iced::widget::markdown::{Content, Item, Uri, parse};
 use crate::theme::{self, Container, Divider, Theme, markdown_style};
 use crate::typography::Type;
 use crate::widget::divider::divider;
+use crate::widget::rich::rich_text;
 use crate::{Element, Renderer, font};
 
 /// A Markdown view. Build with [`markdown`].

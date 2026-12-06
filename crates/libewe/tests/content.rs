@@ -1,8 +1,9 @@
 //! Content and layout widgets under `iced_test::Simulator`: the tree's keys,
 //! the split divider (drag, double-click, keys, collapse), the toolbar's
 //! overflow, the icon grid's cursor, drag and drop (sources onto targets,
-//! rows reordered), an image moving from loading to ready or failed, and
-//! `bounded`'s CSS min-width / max-width.
+//! rows reordered), an image moving from loading to ready or failed,
+//! `bounded`'s CSS min-width / max-width, and the narrow tier (a row folding
+//! its trailing part, a page's sides, an alert's actions wrapping).
 
 use std::borrow::Cow;
 use std::sync::Once;
@@ -512,4 +513,111 @@ fn a_vector_icon_draws_its_paths_with_the_stroke_and_fill_asked_for() {
     };
     assert!(near(at(&plain, 24.0, 40.0)), "the stroke: {:?}", at(&plain, 24.0, 40.0));
     assert!(!near(at(&plain, 24.0, 41.5)), "and not 4px of it, as the font draws at 48px");
+}
+
+/// A settings row whose trailing part is wide: "Open ewe Safe" and a chevron.
+fn safe_row<'a>(fold: bool) -> Element<'a, Msg> {
+    ewe::widget::list([ewe::widget::list_row("Passwords")
+        .description("Kept by ewe Safe")
+        .tile("lock")
+        .trailing(text("Open ewe Safe"))
+        .chevron()
+        .wrap(true)
+        .wrap_trailing(fold)
+        .on_press(Msg::Press("safe"))
+        .into()])
+}
+
+#[test]
+fn a_folding_row_drops_its_trailing_part_under_the_text_only_when_it_must() {
+    let basis = ewe::widget::list::text_basis();
+    // wide: one line, the trailing part at the end, as without folding
+    for fold in [false, true] {
+        let mut s = sim_sized(Size::new(600.0, 200.0), safe_row(fold));
+        let title = s.find("Passwords").unwrap().bounds();
+        let open = s.find("Open ewe Safe").unwrap().bounds();
+        assert!(open.x > title.x + basis, "beside the text: {open:?}");
+        assert!(open.y < title.y + title.height, "on the title's line: {open:?} vs {title:?}");
+    }
+    // narrow: the text keeps its basis, so the trailing part takes a line of
+    // its own under it, at the row's start (under the tile)
+    let mut s = sim_sized(Size::new(300.0, 200.0), safe_row(true));
+    let title = s.find("Passwords").unwrap().bounds();
+    let desc = s.find("Kept by ewe Safe").unwrap().bounds();
+    let open = s.find("Open ewe Safe").unwrap().bounds();
+    assert!(open.y > desc.y + desc.height, "under the text: {open:?} vs {desc:?}");
+    assert!(open.x < title.x, "at the start of the row, not under the text: {open:?}");
+    assert!(title.width + 1.0 >= basis.min(300.0 - title.x), "the text takes the line: {title:?}");
+    // and the whole row is still the one button
+    s.click("Open ewe Safe").unwrap();
+    assert_eq!(s.into_messages().collect::<Vec<_>>(), vec![Msg::Press("safe")]);
+    // not folding, the same width keeps one line (and squeezes the text)
+    let mut s = sim_sized(Size::new(300.0, 200.0), safe_row(false));
+    let title = s.find("Passwords").unwrap().bounds();
+    let open = s.find("Open ewe Safe").unwrap().bounds();
+    assert!(open.y < title.y + title.height, "{open:?} vs {title:?}");
+}
+
+#[test]
+fn a_narrow_page_gives_back_its_sides() {
+    use ewe::widget::page;
+    let t = ewe::theme::tokens();
+    for (narrow, side) in [(false, t.size.space_md + t.size.space_s), (true, t.size.space_md)] {
+        let mut s = sim_sized(Size::new(400.0, 300.0), page().title("Overview").narrow(narrow).push(text("Body")));
+        let x = s.find("Body").unwrap().bounds().x;
+        assert!((x - side).abs() < 0.5, "narrow {narrow}: {x} ≠ {side}");
+        assert!(s.find("Overview").is_ok());
+    }
+    // a narrow page's title wraps rather than ending in an ellipsis
+    let long = "Settings and apps on this computer";
+    let mut s = sim_sized(Size::new(200.0, 300.0), page().title(long).narrow(true));
+    let title = s.find(long).unwrap().bounds();
+    assert!(title.height > t.size.line_2xl, "two lines or more: {title:?}");
+}
+
+#[test]
+fn an_alerts_actions_wrap_when_they_do_not_fit() {
+    use ewe::theme::Tone;
+    use ewe::widget::inline_alert;
+    let alert = || -> Element<'static, Msg> {
+        inline_alert(Tone::Danger, "Couldn’t sync Documents")
+            .action(button("Try again").on_press(Msg::Press("retry")))
+            .action(button("See details").ghost().on_press(Msg::Press("details")))
+            .into()
+    };
+    let mut s = sim_sized(Size::new(600.0, 200.0), alert());
+    let (a, b) = (s.find("Try again").unwrap().bounds(), s.find("See details").unwrap().bounds());
+    assert!((a.y - b.y).abs() < 0.5 && b.x > a.x, "one line: {a:?} {b:?}");
+    let mut s = sim_sized(Size::new(200.0, 300.0), alert());
+    let (a, b) = (s.find("Try again").unwrap().bounds(), s.find("See details").unwrap().bounds());
+    assert!(b.y > a.y + a.height && (b.x - a.x).abs() < 0.5, "the second under the first: {a:?} {b:?}");
+    s.click("See details").unwrap();
+    assert_eq!(s.into_messages().collect::<Vec<_>>(), vec![Msg::Press("details")]);
+}
+
+#[test]
+fn an_icon_avatar_takes_the_accent_wash_when_asked() {
+    use ewe::widget::avatar;
+    let face = |accent: bool| -> Element<'static, Msg> {
+        let a = avatar("").icon("user");
+        if accent { a.accent().into() } else { a.into() }
+    };
+    let side = ewe::theme::tokens().size.control_lg as u32;
+    let plain = pixels(side, side, face(false));
+    let washed = pixels(side, side, face(true));
+    let k = plain.width() / side;
+    // inside the circle, left of the icon (55 % of the side, centred)
+    let at = |img: &::image::RgbaImage| *img.get_pixel(5 * k, side / 2 * k);
+    let theme = ewe::theme::current();
+    let c = theme.colors();
+    let rgb = |c: ewe::theme::Rgba| {
+        let c = ewe::theme::color(c);
+        [c.r, c.g, c.b].map(|v| (v * 255.0).round() as i32)
+    };
+    let near = |p: ::image::Rgba<u8>, want: [i32; 3]| {
+        let [r, g, b, _] = p.0;
+        (r as i32 - want[0]).abs() + (g as i32 - want[1]).abs() + (b as i32 - want[2]).abs() < 6
+    };
+    assert!(near(at(&plain), rgb(c.surface_hover)), "neutral by default: {:?}", at(&plain));
+    assert!(near(at(&washed), rgb(c.accent_subtle)), "the accent wash: {:?}", at(&washed));
 }

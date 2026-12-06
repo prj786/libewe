@@ -36,13 +36,14 @@
 //! Enter accepts; Esc rejects. Shown with [`crate::widget::modal`], it holds
 //! the keyboard until answered.
 
-use iced::widget::{Row, container, rich_text, row, span, text};
+use iced::widget::{Row, container, row, span, text};
 use iced::{Alignment, Length, Padding, Pixels};
 
 use crate::icon::icon;
 use crate::theme::{self, Container, Text as TextClass};
 use crate::widget::button::button;
 use crate::widget::dialog::{Dialog, DialogSize, dialog};
+use crate::widget::rich::rich_text;
 use crate::widget::text_field::text_field;
 use crate::{Element, font};
 
@@ -219,7 +220,7 @@ impl<'a, Message: Clone + 'a> BluetoothPairing<'a, Message> {
                 const MARK: &str = "\u{E000}";
                 let words = crate::tr!("libewe-bt-authorize-body", device = self.device.name.clone(), service = MARK);
                 let (before, after) = words.split_once(MARK).unwrap_or((words.as_str(), ""));
-                let body = rich_text::<(), Message, theme::Theme, crate::Renderer>([
+                let body = rich_text::<(), Message>([
                     span(before.to_string()),
                     span(service).font(font::sans(iced::font::Weight::Semibold)),
                     span(after.to_string()),

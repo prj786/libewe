@@ -8,6 +8,7 @@
 //! avatar("Sam Carter").status(Presence::Away)           // repeat the status in text nearby
 //! avatar("Nextcloud").square()                          // services and machines
 //! avatar("").size(AvatarSize::Lg)                       // no name, no picture: the user icon
+//! avatar("").icon("user").accent()                     // the icon on the accent wash (signed out)
 //! avatar_stack([avatar("Sam Carter"), avatar("Nia Kim").neutral(), …])   // three, then "+N"
 //! ```
 
@@ -101,6 +102,7 @@ pub struct Avatar<'a> {
     px: Option<f32>,
     square: bool,
     neutral: bool,
+    accent: bool,
     status: Option<Presence>,
     ring: bool,
 }
@@ -117,6 +119,7 @@ pub fn avatar<'a>(name: impl Into<String>) -> Avatar<'a> {
         px: None,
         square: false,
         neutral: false,
+        accent: false,
         status: None,
         ring: false,
     }
@@ -156,6 +159,16 @@ impl<'a> Avatar<'a> {
     /// `surface-hover` / `text-secondary` instead of the accent wash.
     pub fn neutral(mut self) -> Self {
         self.neutral = true;
+        self.accent = false;
+        self
+    }
+    /// The accent wash (`accent-subtle` / `accent-text`) for an icon or an
+    /// empty name too, which are neutral otherwise: the plain `.ewe-avatar`
+    /// around an icon (ewe Sync's rail when no one is signed in). The last of
+    /// `accent` and `neutral` wins.
+    pub fn accent(mut self) -> Self {
+        self.accent = true;
+        self.neutral = false;
         self
     }
     /// A presence dot (a quarter of the size, at least 8px, with a 2px ring).
@@ -191,7 +204,7 @@ impl<'a, Message: 'a> From<Avatar<'a>> for Element<'a, Message> {
         };
         let radius = if a.square { sh.primary } else { sh.full };
         let letters = a.label.clone().unwrap_or_else(|| initials(&a.name));
-        let neutral = a.neutral || (a.image.is_none() && (a.icon.is_some() || letters.is_empty()));
+        let neutral = a.neutral || (!a.accent && a.image.is_none() && (a.icon.is_some() || letters.is_empty()));
         let face: Element<'a, Message> = match a.image {
             Some(handle) => {
                 image(handle).content_fit(ContentFit::Cover).width(side).height(side).border_radius(radius).into()

@@ -364,6 +364,12 @@ impl Core {
         self.window_size.width < crate::widget::shell::RAIL_COMPACT_BELOW
     }
 
+    /// True below 480px of the main window's width: pages take their narrow
+    /// tier ([`Page::narrow`](crate::widget::Page::narrow)).
+    pub fn narrow(&self) -> bool {
+        self.window_size.width < crate::widget::shell::NARROW_BELOW
+    }
+
     /// The active theme (process-wide; see [`crate::theme::current`]).
     pub fn theme(&self) -> Theme {
         theme::current()

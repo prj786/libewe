@@ -136,7 +136,30 @@ a noun (`back(msg)`), or two closures in one setter.
   draws a glyph until the picture is ready asks only for those.
 - iced's own widgets keep iced's signatures (`ewe::widget::{text_input,
   pick_list, …}` are re-exports, themed); the ewe components above are the
-  ones that follow this page.
+  ones that follow this page. One is libewe's own under iced's name:
+  `rich_text(spans)` / `rich_text![..]` (`ewe::widget::Rich`) draws exactly
+  as iced's and keeps its builder (`size`, `line_height`, `font`, `width`,
+  `height`, `center`, `align_x`, `align_y`, `wrapping`, `on_link_click`,
+  `class` — paint is a class, so no `style` / `color`), and reports its words
+  to operations (the whole line and each span), so `ewe::test`'s `has_text`
+  finds them.
+
+## The narrow tier
+
+Below `NARROW_BELOW` (480px of window, `core.narrow()`) ewe's settings pages
+give back room the way their `@media (max-width: 480px)` did. Each part says
+so with a `bool`, as `compact(..)` does for the rail:
+
+- `page().narrow(bool)`: 16px sides (`space-md`) instead of 24, a title that
+  wraps instead of ending in an ellipsis.
+- `list_row(..).wrap_trailing(bool)`: the trailing part (a value, badges, a
+  meter) drops to a line of its own under the text, at the row's start, when
+  the text would be narrower than `list::text_basis()` (`6 × control-md`)
+  beside it — CSS `flex-wrap: wrap` with the text's `flex: 1 1 basis`. Wide
+  enough, the row is drawn as without it. Usually with `wrap(true)` (title
+  and description wrap).
+- An inline alert's actions run on to another line when they don't fit, at
+  any width (no setter).
 
 ## Sizes: `.size(..)` with one of two scales
 
@@ -162,7 +185,9 @@ a noun (`back(msg)`), or two closures in one setter.
   drawn at the card's 96px), App icon (`2xl` 32 default, `3xl` 48, `4xl` 64;
   `.px(..)` for another tile size).
 - Kept on their own because they are neither: `AvatarSize` (six steps, 24 …
-  96px; `Avatar::px(side)` for a side between them), `DialogSize` (widths). Row height is `Density` (List rows and the
+  96px; `Avatar::px(side)` for a side between them; the wash is
+  `accent-subtle` for initials and `surface-hover` for an icon, and
+  `neutral()` / `accent()` say otherwise), `DialogSize` (widths). Row height is `Density` (List rows and the
   Virtual list — a row with a description is `Tall`; `row_height(px)` for the
   rest), not a size; a Virtual grid takes `cell(Size)` and `gap(px)` — the
   cell's width is the least a column takes, and the columns stretch to share

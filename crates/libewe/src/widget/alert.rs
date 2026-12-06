@@ -72,7 +72,8 @@ impl<'a, Message: Clone + 'a> InlineAlert<'a, Message> {
         self.icon = Some(name);
         self
     }
-    /// An action under the text: a secondary button first, then ghost ones (or a Link).
+    /// An action under the text: a secondary button first, then ghost ones (or
+    /// a Link). Actions that don't fit on one line wrap onto the next.
     pub fn action(mut self, e: impl Into<Element<'a, Message>>) -> Self {
         self.actions.push(e.into());
         self
@@ -108,8 +109,11 @@ impl<'a, Message: Clone + 'a> From<InlineAlert<'a, Message>> for Element<'a, Mes
             body = body.push(apply(text(d), Type::Body).class(TextClass::Primary));
         }
         if !a.actions.is_empty() {
+            // the actions run on to another line rather than out of the alert
+            // when they don't fit (ewe's settings pages, `.ewe-alert__actions
+            // { flex-wrap: wrap }` under 480px)
             body = body.push(
-                container(Row::with_children(a.actions).spacing(s.space_s).align_y(Alignment::Center))
+                container(Row::with_children(a.actions).spacing(s.space_s).align_y(Alignment::Center).wrap())
                     .padding(Padding { top: s.space_xs, ..Padding::ZERO }),
             );
         }
