@@ -558,6 +558,33 @@ fn a_folding_row_drops_its_trailing_part_under_the_text_only_when_it_must() {
     assert!(open.y < title.y + title.height, "{open:?} vs {title:?}");
 }
 
+/// A folding row laid out with no width bound (a horizontal scrollable gives
+/// its content an infinite one) keeps one line at its natural width — the
+/// text at its basis — instead of a row infinitely wide with its trailing
+/// part out at infinity.
+#[test]
+fn a_folding_row_in_an_unbounded_parent_stays_finite() {
+    use ewe::iced::widget::scrollable::{Direction, Scrollbar};
+    let basis = ewe::widget::list::text_basis();
+    let row: Element<'_, Msg> = ewe::widget::list_row("Passwords")
+        .description("Kept by ewe Safe")
+        .tile("lock")
+        .trailing(text("Open ewe Safe"))
+        .chevron()
+        .wrap(true)
+        .wrap_trailing(true)
+        .on_press(Msg::Press("safe"))
+        .into();
+    let unbounded = ewe::iced::widget::scrollable(row).direction(Direction::Horizontal(Scrollbar::default()));
+    let mut s = sim_sized(Size::new(900.0, 200.0), unbounded);
+    let title = s.find("Passwords").unwrap().bounds();
+    let open = s.find("Open ewe Safe").unwrap().bounds();
+    assert!(open.x.is_finite() && open.width.is_finite(), "{open:?}");
+    assert!(open.x > title.x, "beside the text: {open:?} vs {title:?}");
+    assert!(open.x < title.x + basis + 200.0, "right after the text's basis: {open:?}");
+    assert!(open.y < title.y + title.height, "on the title's line: {open:?} vs {title:?}");
+}
+
 #[test]
 fn a_narrow_page_gives_back_its_sides() {
     use ewe::widget::page;

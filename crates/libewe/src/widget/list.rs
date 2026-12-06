@@ -322,8 +322,11 @@ impl<Message> Widget<Message, Theme, Renderer> for Fold<'_, Message> {
         let trail = lay(trail_i, &loose);
         let lead_w = lead.as_ref().map_or(0.0, |l| l.size().width + self.gap);
         let trail_size = trail.size();
-        let one_line = lead_w + self.basis + self.gap + trail_size.width <= max.width;
-        let text_w = if one_line { max.width - lead_w - self.gap - trail_size.width } else { max.width - lead_w };
+        // no width bound (a horizontal scrollable's content): one line, the
+        // text at its basis — never a row infinitely wide
+        let width = if max.width.is_finite() { max.width } else { lead_w + self.basis + self.gap + trail_size.width };
+        let one_line = lead_w + self.basis + self.gap + trail_size.width <= width;
+        let text_w = if one_line { width - lead_w - self.gap - trail_size.width } else { width - lead_w };
         let text_w = text_w.max(0.0);
         let text = lay(text_i, &layout::Limits::new(Size::new(text_w, 0.0), Size::new(text_w, max.height)));
         let text_size = text.size();
@@ -343,11 +346,11 @@ impl<Message> Widget<Message, Theme, Renderer> for Fold<'_, Message> {
         }
         nodes.push(text.move_to(Point::new(lead_w, mid(text_size.height))));
         nodes.push(if one_line {
-            trail.move_to(Point::new(max.width - trail_size.width, mid(trail_size.height)))
+            trail.move_to(Point::new(width - trail_size.width, mid(trail_size.height)))
         } else {
             trail.move_to(Point::new(0.0, line_h + self.gap))
         });
-        layout::Node::with_children(Size::new(max.width, height), nodes)
+        layout::Node::with_children(Size::new(width, height), nodes)
     }
 
     fn operate(&mut self, tree: &mut Tree, layout: Layout<'_>, renderer: &Renderer, operation: &mut dyn Operation) {
