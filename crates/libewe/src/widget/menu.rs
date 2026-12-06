@@ -413,7 +413,11 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for MenuRow<'_, Message> {
             Length::Fill,
             self.height,
             self.padding,
-            |l| self.content.as_widget_mut().layout(&mut tree.children[0], renderer, l),
+            // loose: under the row's fixed height the content row would take
+            // 28px as its minimum but centre its items only inside the
+            // tallest of them (iced compresses a Shrink row), which left icon,
+            // label and key caps 4px high; at its own height it is centred below
+            |l| self.content.as_widget_mut().layout(&mut tree.children[0], renderer, &l.loose()),
             |node, size| node.align(Alignment::Start, Alignment::Center, size),
         )
     }
