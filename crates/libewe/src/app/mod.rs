@@ -354,6 +354,8 @@ pub struct Core {
     /// Every open window, the main one first.
     pub windows: Vec<Window>,
     remember_windows: bool,
+    /// How the main window opens ([`Core::open_main_window`]).
+    main_spec: WindowSpec,
 }
 
 impl Core {
@@ -395,6 +397,22 @@ impl Core {
         window::close(id)
     }
 
+    /// Bring the main window to the front, opening it first when there is none:
+    /// an app that started with [`App::start_hidden`], or a resident one
+    /// (`Settings::exit_on_close` off) whose main window was closed. The new
+    /// window is the main one again ([`App::view`]), at its remembered size.
+    /// A second launch does this by itself before [`App::activate`].
+    pub fn open_main_window<M: Send + 'static>(&self) -> Task<M> {
+        if let Some(id) = self.window {
+            return window::gain_focus(id);
+        }
+        let opening = PENDING.lock().map(|p| p.iter().any(|(_, s)| s.kind == MAIN)).unwrap_or(false);
+        if opening {
+            return Task::none();
+        }
+        self.open_window(self.main_spec.clone())
+    }
+
     /// The remembered state of a window kind.
     fn remembered(&self, kind: &str) -> Option<WindowState> {
         AppState::new(self.id).load(&state_name(kind))
@@ -418,6 +436,7 @@ impl Core {
             window: Some(main.id),
             windows: vec![main],
             remember_windows: false,
+            main_spec: WindowSpec::main(&Settings { size: window_size, ..Settings::default() }),
         }
     }
 }
@@ -448,6 +467,15 @@ pub trait App: Sized + 'static {
         Settings::default()
     }
 
+    /// Start with no window: a resident app started at login (`--hidden`)
+    /// runs its subscriptions and tasks with nothing on screen, and opens its
+    /// main window when a later launch asks ([`Core::open_main_window`]).
+    /// Pair it with `Settings::exit_on_close` off. `core.window` is `None`
+    /// until the window is open.
+    fn start_hidden(_args: &Args) -> bool {
+        false
+    }
+
     /// Build the state. `core.args` holds the launch arguments.
     fn init(core: &Core) -> (Self, Task<Self::Message>);
 
@@ -468,7 +496,8 @@ pub trait App: Sized + 'static {
     }
 
     /// A second launch handed over its arguments (open these files, show this
-    /// page). The window is already raised.
+    /// page). The window is already raised — or, with no main window (a
+    /// resident app, [`App::start_hidden`]), already opening.
     fn activate(&mut self, _core: &Core, _args: Args) -> Task<Self::Message> {
         Task::none()
     }
@@ -623,6 +652,7 @@ pub fn run<A: App>() -> iced::Result {
 }
 
 fn boot<A: App>(args: Args, settings: Settings) -> (Runtime<A>, Task<Message<A::Message>>) {
+    let hidden = A::start_hidden(&args);
     let mut core = Core {
         id: A::ID,
         name: A::NAME,
@@ -632,20 +662,27 @@ fn boot<A: App>(args: Args, settings: Settings) -> (Runtime<A>, Task<Message<A::
         window: None,
         windows: Vec::new(),
         remember_windows: settings.remember_windows,
+        main_spec: WindowSpec::main(&settings),
     };
-    // the main window opens first, at its remembered size
-    let spec = WindowSpec::main(&settings);
+    // the main window opens first, at its remembered size (a resident app
+    // started hidden opens it later: `Core::open_main_window`)
+    let spec = core.main_spec.clone();
     let remembered = spec.remember.then(|| core.remembered(MAIN)).flatten();
-    let (id, open) = window::open(spec.window_settings(A::ID, remembered));
-    if let Ok(mut pending) = PENDING.lock() {
-        pending.push((id, spec));
-    }
-    core.window = Some(id);
     core.window_size = remembered.map(|w| Size::new(w.width, w.height)).unwrap_or(settings.size);
+    let open = if hidden {
+        Task::none()
+    } else {
+        let (id, open) = window::open(spec.window_settings(A::ID, remembered));
+        if let Ok(mut pending) = PENDING.lock() {
+            pending.push((id, spec));
+        }
+        core.window = Some(id);
+        open.discard()
+    };
     let (app, task) = A::init(&core);
     let mut r = Runtime { app, core, settings, dirty: false, opening: Vec::new() };
     r.note_opening();
-    (r, Task::batch([task.map(Message::App), open.discard()]))
+    (r, Task::batch([task.map(Message::App), open]))
 }
 
 fn update<A: App>(r: &mut Runtime<A>, message: Message<A::Message>) -> Task<Message<A::Message>> {
@@ -664,10 +701,9 @@ fn handle<A: App>(r: &mut Runtime<A>, message: Message<A::Message>) -> Task<Mess
             r.app.theme_changed(&r.core).map(Message::App)
         }
         Message::Activate(args) => {
-            let raise = match r.core.window {
-                Some(id) => window::gain_focus(id),
-                None => Task::none(),
-            };
+            // raise the main window, or open it when there is none (a resident
+            // app started hidden, or whose window was closed)
+            let raise = r.core.open_main_window();
             let task = r.app.activate(&r.core, args).map(Message::App);
             Task::batch([raise, task])
         }
@@ -679,6 +715,8 @@ fn handle<A: App>(r: &mut Runtime<A>, message: Message<A::Message>) -> Task<Mess
             // a window iced opened that the runtime did not ask for (an app
             // calling `window::open` itself) is tracked as its own kind
             let spec = spec.unwrap_or_else(|| WindowSpec::new("window").remember(false));
+            // the first window, or the main kind opened again by a resident app
+            // whose main window had closed (`core.window` is None then)
             let is_main = r.core.window.is_none_or(|main| main == id);
             if is_main {
                 r.core.window = Some(id);
@@ -708,10 +746,16 @@ fn handle<A: App>(r: &mut Runtime<A>, message: Message<A::Message>) -> Task<Mess
             let Some(i) = r.core.windows.iter().position(|w| w.id == id) else { return Task::none() };
             let w = r.core.windows.remove(i);
             r.core.remember(&w);
-            let task = r.app.window_closed(&r.core, w).map(Message::App);
-            if r.core.windows.is_empty() && r.settings.exit_on_close {
-                return Task::batch([task, iced::exit()]);
+            if r.core.windows.is_empty() {
+                if r.settings.exit_on_close {
+                    let task = r.app.window_closed(&r.core, w).map(Message::App);
+                    return Task::batch([task, iced::exit()]);
+                }
+                // a resident app lives on with no window: the next main window
+                // it opens (`Core::open_main_window`) is the main one again
+                r.core.window = None;
             }
+            let task = r.app.window_closed(&r.core, w).map(Message::App);
             Task::none().chain(task)
         }
         Message::Resized(id, size) => {
@@ -973,6 +1017,7 @@ mod tests {
             window: Some(main),
             windows: Vec::new(),
             remember_windows: false,
+            main_spec: WindowSpec::main(&Settings::default()),
         };
         let mut r = Runtime { app: Kinds, core, settings: Settings::default(), dirty: false, opening: Vec::new() };
         let before: Vec<window::Id> = PENDING.lock().unwrap().iter().map(|(id, _)| *id).collect();

@@ -97,6 +97,8 @@ pub struct Avatar<'a> {
     image: Option<image::Handle>,
     icon: Option<&'a str>,
     size: AvatarSize,
+    /// A side between the steps (`px`), in place of `size`'s.
+    px: Option<f32>,
     square: bool,
     neutral: bool,
     status: Option<Presence>,
@@ -112,6 +114,7 @@ pub fn avatar<'a>(name: impl Into<String>) -> Avatar<'a> {
         image: None,
         icon: None,
         size: AvatarSize::Md,
+        px: None,
         square: false,
         neutral: false,
         status: None,
@@ -122,6 +125,12 @@ pub fn avatar<'a>(name: impl Into<String>) -> Avatar<'a> {
 impl<'a> Avatar<'a> {
     pub fn size(mut self, size: AvatarSize) -> Self {
         self.size = size;
+        self
+    }
+    /// A side between the steps (an account row's `control-xl`, 40px): the
+    /// initials take the font of the next step up.
+    pub fn px(mut self, side: f32) -> Self {
+        self.px = Some(side);
         self
     }
     /// A photo, cropped to fill.
@@ -166,7 +175,20 @@ impl<'a, Message: 'a> From<Avatar<'a>> for Element<'a, Message> {
         let t = theme::tokens();
         let s = &t.size;
         let sh = &t.shape;
-        let (side, font_size) = a.size.metrics();
+        let (side, font_size) = match a.px {
+            None => a.size.metrics(),
+            Some(px) => {
+                const STEPS: [AvatarSize; 6] =
+                    [AvatarSize::Xs, AvatarSize::Sm, AvatarSize::Md, AvatarSize::Lg, AvatarSize::Xl, AvatarSize::Xxl];
+                let font = STEPS
+                    .iter()
+                    .map(|st| st.metrics())
+                    .find(|(side, _)| *side >= px)
+                    .unwrap_or_else(|| AvatarSize::Xxl.metrics())
+                    .1;
+                (px, font)
+            }
+        };
         let radius = if a.square { sh.primary } else { sh.full };
         let letters = a.label.clone().unwrap_or_else(|| initials(&a.name));
         let neutral = a.neutral || (a.image.is_none() && (a.icon.is_some() || letters.is_empty()));

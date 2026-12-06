@@ -116,6 +116,13 @@ fn main() -> ewe::iced::Result {
   ewe Settings, every window repaints.
 - **Tab, Shift+Tab and Escape** work in every view.
 
+An app that must keep running with no window (a sync service, a tray-less
+resident: `myapp --hidden` from a login unit) says so: `App::start_hidden(&args)`
+returns true for that launch, `App::settings()` sets `exit_on_close: false`, and
+`core.open_main_window()` brings the window back (a second launch does it by
+itself). Closing the window then leaves the process, its subscriptions and its
+tasks running.
+
 `Core` is what the runtime knows: `core.args` (the launch arguments;
 `args.paths()` gives files as absolute paths), `core.window_size`,
 `core.compact()` (true below 720px, when the rail folds to icons).

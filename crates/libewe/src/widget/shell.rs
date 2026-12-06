@@ -27,7 +27,7 @@ use iced::{Alignment, Length, Padding, Pixels, Subscription, event, keyboard};
 
 use crate::focus::{self, Ring, focusable};
 use crate::icon::icon;
-use crate::theme::{self, Button as BtnClass, Container, Svg, Text as TextClass};
+use crate::theme::{self, Button as BtnClass, Container, Svg, Text as TextClass, Tone};
 use crate::typography::{Type, apply};
 use crate::widget::button::{ControlSize, icon_button};
 use crate::widget::ellipsis::ellipsis;
@@ -66,15 +66,24 @@ pub struct NavItem<Id> {
     pub icon: &'static str,
     /// A count badge ("3", "9+").
     pub badge: Option<String>,
+    /// The badge's status: `None` is the neutral count; a tone draws it solid
+    /// in that tone ("2 need you" in `warning`, a failure in `danger`).
+    pub badge_tone: Option<Tone>,
     pub disabled: bool,
 }
 
 impl<Id> NavItem<Id> {
     pub fn new(id: Id, label: impl Into<String>, icon: &'static str) -> Self {
-        NavItem { id, label: label.into(), icon, badge: None, disabled: false }
+        NavItem { id, label: label.into(), icon, badge: None, badge_tone: None, disabled: false }
     }
     pub fn badge(mut self, b: impl Into<String>) -> Self {
         self.badge = Some(b.into());
+        self
+    }
+    /// The count badge in a status tone, solid (Badge card: a count that asks
+    /// for action). Without it the badge is neutral.
+    pub fn badge_tone(mut self, tone: Tone) -> Self {
+        self.badge_tone = Some(tone);
         self
     }
     pub fn disabled(mut self, d: bool) -> Self {
@@ -219,9 +228,12 @@ impl<'a, Id: Clone + PartialEq + 'a, Message: Clone + 'a> SideNav<'a, Id, Messag
     }
 }
 
-/// The rail's count badge: the Badge component, neutral.
-fn count_badge<'a, Message: 'a>(label: String) -> Element<'a, Message> {
-    crate::widget::badge::badge(label).into()
+/// The rail's count badge: the Badge component, neutral — or solid in a tone.
+fn count_badge<'a, Message: 'a>(label: String, tone: Option<Tone>) -> Element<'a, Message> {
+    match tone {
+        Some(tone) => crate::widget::badge::badge(label).tone(tone).solid().into(),
+        None => crate::widget::badge::badge(label).into(),
+    }
 }
 
 impl<'a, Id: Clone + PartialEq + 'a, Message: Clone + 'a> From<SideNav<'a, Id, Message>> for Element<'a, Message> {
@@ -275,7 +287,18 @@ impl<'a, Id: Clone + PartialEq + 'a, Message: Clone + 'a> From<SideNav<'a, Id, M
                 };
                 let msg = nav.on_select.as_ref().filter(|_| !item.disabled).map(|f| f(item.id.clone()));
                 let content: Element<'a, Message> = if nav.compact {
-                    container(icon(item.icon).class(icon_class)).center(Length::Fill).into()
+                    // the count stays on the icon (the label is a tooltip now)
+                    let glyph: Element<'a, Message> = match &item.badge {
+                        Some(b) => {
+                            let badge = match item.badge_tone {
+                                Some(tone) => crate::widget::badge::badge(b.clone()).tone(tone).solid(),
+                                None => crate::widget::badge::badge(b.clone()),
+                            };
+                            crate::widget::badge::with_badge(icon(item.icon).class(icon_class), badge)
+                        }
+                        None => icon(item.icon).class(icon_class).into(),
+                    };
+                    container(glyph).center(Length::Fill).into()
                 } else {
                     let label = ellipsis(item.label.clone())
                         .style(if selected { Type::BodyStrong } else { Type::Body })
@@ -283,7 +306,7 @@ impl<'a, Id: Clone + PartialEq + 'a, Message: Clone + 'a> From<SideNav<'a, Id, M
                     let mut r =
                         row![icon(item.icon).class(icon_class), label].spacing(s.space_s).align_y(Alignment::Center);
                     if let Some(b) = &item.badge {
-                        r = r.push(count_badge(b.clone()));
+                        r = r.push(count_badge(b.clone(), item.badge_tone));
                     }
                     container(r).center_y(Length::Fill).into()
                 };

@@ -101,7 +101,7 @@ a noun (`back(msg)`), or two closures in one setter.
   `Combobox::chosen(values, on_remove)`.
 - **Tasks are functions**: `virtual_list::scroll_to(id, index)`,
   `focus::to(id)` / `focus::reveal()`, `app::exit()`, and
-  `Core::open_window(spec)` / `Core::close_window(id)` (they need the core).
+  `Core::open_window(spec)` / `Core::close_window(id)` / `Core::open_main_window()` (they need the core).
   `Combobox::chosen(values, on_remove)`, `About::link(label, msg)` /
   `license(spdx, msg)` (and `credit(role, names)`, data only).
 - **Toolbars take tools**: `toolbar().push(tool(icon, label).on_press(..))`,
@@ -162,7 +162,7 @@ a noun (`back(msg)`), or two closures in one setter.
   drawn at the card's 96px), App icon (`2xl` 32 default, `3xl` 48, `4xl` 64;
   `.px(..)` for another tile size).
 - Kept on their own because they are neither: `AvatarSize` (six steps, 24 …
-  96px), `DialogSize` (widths). Row height is `Density` (List rows and the
+  96px; `Avatar::px(side)` for a side between them), `DialogSize` (widths). Row height is `Density` (List rows and the
   Virtual list — a row with a description is `Tall`; `row_height(px)` for the
   rest), not a size; a Virtual grid takes `cell(Size)` and `gap(px)` — the
   cell's width is the least a column takes, and the columns stretch to share
@@ -255,6 +255,11 @@ tab chip's `ellipsis` label truncates, its close button keeps its room —
   to open one (the runtime frames it); `core.windows` lists them, the main one
   first. Sizes are remembered per kind (`Settings::remember_windows`,
   `WindowSpec::remember`).
+- **Resident apps** (ewe Sync: a folder runner and the bar's feed for the
+  whole session): `App::start_hidden(&Args)` starts with no window,
+  `Settings::exit_on_close = false` keeps the process when the last window
+  closes, `Core::open_main_window()` opens the main window again (or raises
+  it); a second launch does that by itself before `App::activate`.
 - **Shortcuts**: `App::shortcuts()` returns `Shortcuts::new([Shortcut::new("Ctrl+F",
   Msg::Find).label(..)])`; `.global()` fires while a field has the key; the
   map's `keys_for(&msg)` feeds `menu_item(..).shortcut(..)` and

@@ -98,6 +98,7 @@ pub struct ListRow<'a, Message> {
     selected: bool,
     active: bool,
     disabled: bool,
+    wrap: bool,
     on_press: Option<Message>,
 }
 
@@ -112,6 +113,7 @@ pub fn list_row<'a, Message>(title: impl Into<String>) -> ListRow<'a, Message> {
         selected: false,
         active: false,
         disabled: false,
+        wrap: false,
         on_press: None,
     }
 }
@@ -176,6 +178,13 @@ impl<'a, Message: Clone + 'a> ListRow<'a, Message> {
         self.on_press = Some(m);
         self
     }
+    /// The title and description wrap onto more lines instead of ending in an
+    /// ellipsis: settings rows, whose description explains the setting
+    /// (Georgian runs about 30 % longer; the Writing guide).
+    pub fn wrap(mut self, wrap: bool) -> Self {
+        self.wrap = wrap;
+        self
+    }
     pub fn on_press_maybe(mut self, m: Option<Message>) -> Self {
         self.on_press = m;
         self
@@ -206,10 +215,16 @@ impl<'a, Message: Clone + 'a> From<ListRow<'a, Message>> for Element<'a, Message
             Lead::Element(e) => e,
         });
         let title_style = if r.active { Type::BodyStrong } else { Type::Body };
-        let mut texts =
-            column![ellipsis(r.title).style(title_style).class(muted(TextClass::Primary))].width(Length::Fill);
+        let line_of = |words: String, style: Type, class: TextClass| -> Element<'a, Message> {
+            if r.wrap {
+                apply(text(words), style).class(class).width(Length::Fill).into()
+            } else {
+                ellipsis(words).style(style).class(class).into()
+            }
+        };
+        let mut texts = column![line_of(r.title, title_style, muted(TextClass::Primary))].width(Length::Fill);
         if let Some(d) = r.description {
-            texts = texts.push(ellipsis(d).style(Type::Caption).class(muted(TextClass::Muted)));
+            texts = texts.push(line_of(d, Type::Caption, muted(TextClass::Muted)));
         }
         // iced has no min-height: a strut of the minimum height (and no width)
         // sits beside the content and the row centres on it. Its width stays

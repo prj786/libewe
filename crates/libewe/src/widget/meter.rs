@@ -88,6 +88,7 @@ pub struct Meter<'a> {
     segments: Vec<(String, f32)>,
     free: Option<String>,
     segmented: bool,
+    bare: bool,
 }
 
 /// A meter for `label` at `value` (of 100 unless you set [`Meter::max`]).
@@ -102,6 +103,7 @@ pub fn meter<'a>(label: impl Into<String>, value: f32) -> Meter<'a> {
         segments: Vec::new(),
         free: None,
         segmented: false,
+        bare: false,
     }
 }
 
@@ -139,6 +141,13 @@ impl<'a> Meter<'a> {
     /// Ten equal segments: the battery in quick settings.
     pub fn segmented(mut self) -> Self {
         self.segmented = true;
+        self
+    }
+    /// The track alone, no label or value line: a small meter inside a row
+    /// whose own words say the amount (ewe Sync's "4.1 GB free of 5.4 GB").
+    /// The label stays the meter's name for assistive technology.
+    pub fn bare(mut self) -> Self {
+        self.bare = true;
         self
     }
 
@@ -299,6 +308,9 @@ impl<'a, Message: 'a> From<Meter<'a>> for Element<'a, Message> {
             container(r).width(Length::Fill).height(h).class(Container::Track).into()
         };
 
+        if m.bare {
+            return track;
+        }
         let mut col = Column::new().spacing(s.space_xs).width(Length::Fill).push(head).push(track);
         if breakdown {
             let swatch = |i: Option<usize>| -> Element<'a, Message> {
