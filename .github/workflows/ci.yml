@@ -29,6 +29,8 @@ jobs:
       - name: Test
         env:
           ICED_TEST_BACKEND: tiny-skia
+          # cosmic-text orders its script fallbacks by the locale (the CJK face)
+          LANG: en_US.UTF-8
         run: cargo test --workspace
       - name: Docs
         env:
@@ -37,6 +39,8 @@ jobs:
       - name: Gallery screenshots
         env:
           ICED_TEST_BACKEND: tiny-skia
+          # cosmic-text orders its script fallbacks by the locale (the CJK face)
+          LANG: en_US.UTF-8
         run: cargo run -q -p libewe-gallery --bin ewe-shot -- --out target/shots
       - uses: actions/upload-artifact@v4
         with:
@@ -48,6 +52,8 @@ jobs:
       - name: Gallery goldens
         env:
           ICED_TEST_BACKEND: tiny-skia
+          # cosmic-text orders its script fallbacks by the locale (the CJK face)
+          LANG: en_US.UTF-8
         run: |
           cargo run -q -p libewe-gallery --bin ewe-shot -- --out target/golden-shots --check examples/gallery/tests/golden | tee goldens.json
           jq -e .ok goldens.json
@@ -64,6 +70,8 @@ jobs:
       - name: Notes screenshots
         env:
           ICED_TEST_BACKEND: tiny-skia
+          # cosmic-text orders its script fallbacks by the locale (the CJK face)
+          LANG: en_US.UTF-8
         run: |
           cargo run -q -p example-notes --example shots -- --out target/shots/notes | tee notes-shots.json
           jq -e .ok notes-shots.json
@@ -71,6 +79,8 @@ jobs:
       - name: cargo ewe new
         env:
           ICED_TEST_BACKEND: tiny-skia
+          # cosmic-text orders its script fallbacks by the locale (the CJK face)
+          LANG: en_US.UTF-8
           CARGO_TARGET_DIR: ${{ github.workspace }}/target
         run: |
           cargo build -q -p cargo-ewe
