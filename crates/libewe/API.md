@@ -37,7 +37,7 @@ button("Install").primary().on_press(Msg::Install)
 Event-specific verbs, each for one thing: `on_open` (a menu opened),
 `on_release` (a slider drag ended), `on_sort` (a table header), `on_menu` (a
 split button's arrow), `on_remove` (a tag's or file row's `x`), `on_copy` (a
-key-value copy button), `on_back` (a header bar's back arrow), `on_choose` (a
+key-value copy button), `on_back` (a header bar's back arrow; a sheet's second step: its arrow and Esc), `on_choose` (a
 drop zone's choose button), `on_custom` (the accent picker's custom swatch),
 `on_month_change` (a calendar page), `on_start` / `on_held` / `on_cancel` /
 `on_reset` (the shortcut recorder's recording), `on_paste` / `on_escape` (a
@@ -118,8 +118,9 @@ a noun (`back(msg)`), or two closures in one setter.
   menu)))` — a menu the app holds in its state, opened at the pointer (the
   last right press inside `base`: a row asked for it), at a `Point`, or under
   a `Widget(id)` (the Menu key at the selection) — because a `Menu` has no
-  close of its own: `.on_close(msg)` and `.from_keyboard(bool)` are on the
-  layer.
+  close of its own: `.on_close(msg)`, `.from_keyboard(bool)` and
+  `.placement(Placement::BelowEnd)` (a row's ⋯: end-aligned under it) are on
+  the layer.
 - **Transfers are functions in `ewe::transfer`**, not builders: `drops()` /
   `events()` (subscriptions: `DropEvent::{Enter, Motion, Leave, Drop}`,
   `DragOutcome`), `respond(Response)` (synchronous, cheap: the answer to the
@@ -223,7 +224,7 @@ there are:
 |---|---|---|---|
 | Dialog | off | off (a click on the scrim does nothing) | closes (or the secondary action) |
 | Popover | on (needs `on_close`) | on (off for a popover with a form) | closes |
-| Sheet | on | on | closes |
+| Sheet | on | on | closes (steps back with `on_back`) |
 | Toast | on with an action, off when busy | — (toasts time out) | — |
 | Menu, Select, Combobox, Date picker | — | always | closes |
 | Menu the app holds (`menu_at`) | — | always | closes; choosing an item sends its message, then `on_close` |
