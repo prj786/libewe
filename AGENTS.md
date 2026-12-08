@@ -20,6 +20,9 @@ what is specific to this repo.
 | `examples/hello/`, `examples/notes/` | the smallest app, and a small real one (rail, list, editor, dialog, toast, search, settings, i18n) |
 | `crates/cargo-ewe/` | `cargo ewe new / check / shot / lint`; the app templates are in `templates/` |
 | `crates/libewe/src/test*` | `ewe::test` (feature `test-utils`): simulator helpers, pinned schemes, goldens, the shot runner |
+| `crates/libewe/src/shell/` | `ewe::shell` (feature `shell`): layer-shell surfaces declared by the shell and reconciled by the runtime (`plan.rs`, pure and tested), measured before they open (`measure.rs`), input masks and popup anchors (`widgets.rs`), the focus grab (`grab.rs`, `protocols/`), the session lock; `examples/shell-demo` runs it |
+| `third_party/` | vendored and patched crates, each with a `README.ewe.md`: `iced_tiny_skia` (damage, clip-mask cache, shadows inside the damage), `softbuffer` (ARGB8888), and iced_exwlshell 0.21.4's stack (`iced_exwlshell`, `exwlshellev`, `iced_wayland_subscriber`, `iced_exwlshell_macros`) |
+| `tools/transfer-peer`, `tools/im-peer` | test peers for a nested compositor: drops, drags, a virtual pointer and keyboard; a stand-in input method |
 | `docs/GUIDE.md` | the developer guide |
 | `assets/fonts/` | Geist/Geist Mono static instances + Lucide.ttf (generated, see `tools/`) |
 | `tools/` | `parity-ewe-theme.sh` (the Rust engine against ewe's Python one, byte for byte), `gen-lucide.py`, `font-instance.py` |
@@ -75,7 +78,7 @@ so in your report and pick the closest documented pattern.
 ```sh
 cargo build --workspace
 cargo test --workspace
-cargo clippy --workspace
+cargo clippy --workspace --all-features
 # portals + notifications against a fake server on a PRIVATE bus (never your session):
 EWE_DESKTOP_PRIVATE_BUS=1 dbus-run-session -- cargo test -p ewe-desktop --test bus -- --ignored
 ICED_TEST_BACKEND=tiny-skia cargo run -q -p libewe-gallery --bin ewe-shot -- --out target/shots <page-slug>…

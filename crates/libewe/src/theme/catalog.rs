@@ -182,8 +182,60 @@ pub enum Button<'a> {
         /// Something is being dragged over it.
         drop: bool,
     },
+    /// A bar module (`Bar` card, "Module states"): glyphs `text-secondary`
+    /// and no fill at rest, `surface-hover` + `text-primary` hovered,
+    /// `surface-pressed` + `text-primary` while its popup is `open`;
+    /// `primary` radius. The workspace chip is one too (its number is
+    /// `text-primary` by its own class).
+    BarModule {
+        /// Its popup (or the Overview, for the workspace chip) is open.
+        open: bool,
+    },
+    /// A dock launcher (`Dock` card, "States"): `text-secondary` at rest,
+    /// `surface-hover` / `surface-pressed` + `text-primary`, `accent-subtle`
+    /// + `accent-text` while its panel is `open`; `primary` radius.
+    DockItem {
+        /// Its panel is open.
+        open: bool,
+    },
+    /// A dock window tile: `surface-hover` hovered, solid `accent` behind the
+    /// app icon for the focused window; `secondary` radius.
+    DockWindow {
+        /// The focused window.
+        focused: bool,
+    },
+    /// A part of a Quick settings tile (`Quick settings tile` card): the part
+    /// under the pointer fills with `surface-hover` (on: `accent-subtle`
+    /// toward `accent`); the tile's own fill and edge are its container's
+    /// ([`Container::QuickTile`]). `zone` picks the corners it rounds.
+    QuickTile {
+        /// The feature is on.
+        on: bool,
+        /// Which part of the tile.
+        zone: TileZone,
+    },
+    /// A chip (`Desktop widgets` card, arrange mode): `surface-overlay`, 1px
+    /// `border-subtle`, fully rounded; `on`: `accent-subtle`, `accent`
+    /// outline, `accent-text`; `name`: solid `accent`, `on-accent`.
+    Chip {
+        /// The chip's setting is on (Pinned, Lock).
+        on: bool,
+        /// The widget's name chip (not a control).
+        name: bool,
+    },
     /// A style function, for apps and paint that changes per frame.
     Custom(StyleFn<'a, button::Style, button::Status>),
+}
+
+/// The parts of a Quick settings tile ([`Button::QuickTile`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TileZone {
+    /// The whole tile (no details button, or a small tile).
+    Whole,
+    /// The toggle part, left of the details button.
+    Main,
+    /// The details button (`chevron-right`) at the right end.
+    Details,
 }
 
 impl<'a> Button<'a> {
@@ -443,6 +495,67 @@ impl button::Catalog for Theme {
                     (false, Active) => base(None, None, c.text_primary, s.primary),
                 }
             }
+            Button::BarModule { open } => match (open, status) {
+                (_, Disabled) => base(None, None, c.text_disabled, s.primary),
+                (true, _) | (false, Pressed) => base(Some(c.surface_pressed), None, c.text_primary, s.primary),
+                (false, Hovered) => base(Some(c.surface_hover), None, c.text_primary, s.primary),
+                (false, Active) => base(None, None, c.text_secondary, s.primary),
+            },
+            Button::DockItem { open } => match (open, status) {
+                (_, Disabled) => base(None, None, c.text_disabled, s.primary),
+                (true, _) => base(Some(c.accent_subtle), None, c.accent_text, s.primary),
+                (false, Hovered) => base(Some(c.surface_hover), None, c.text_primary, s.primary),
+                (false, Pressed) => base(Some(c.surface_pressed), None, c.text_primary, s.primary),
+                (false, Active) => base(None, None, c.text_secondary, s.primary),
+            },
+            Button::DockWindow { focused } => match (focused, status) {
+                (true, _) => base(Some(c.accent), None, c.on_accent, s.secondary),
+                (false, Hovered) => base(Some(c.surface_hover), None, c.text_primary, s.secondary),
+                (false, Pressed) => base(Some(c.surface_pressed), None, c.text_primary, s.secondary),
+                (false, Active | Disabled) => base(None, None, c.text_primary, s.secondary),
+            },
+            Button::QuickTile { on, zone } => {
+                let r = s.rounded;
+                let radius = match zone {
+                    TileZone::Whole => border::Radius::from(r),
+                    TileZone::Main => border::Radius { top_left: r, top_right: 0.0, bottom_right: 0.0, bottom_left: r },
+                    TileZone::Details => {
+                        border::Radius { top_left: 0.0, top_right: r, bottom_right: r, bottom_left: 0.0 }
+                    }
+                };
+                let text = match (on, zone, status) {
+                    (_, _, Disabled) => c.text_disabled,
+                    (true, TileZone::Details, _) => c.accent_text,
+                    (false, TileZone::Details, _) => c.text_secondary,
+                    _ => c.text_primary,
+                };
+                let fill = match (on, status) {
+                    (_, Disabled | Active) => None,
+                    (false, Hovered) => Some(c.surface_hover),
+                    (false, Pressed) => Some(c.surface_pressed),
+                    (true, Hovered) => Some(mix_toward(c.accent_subtle, c.accent, 0.2)),
+                    (true, Pressed) => Some(mix_toward(c.accent_subtle, c.accent, 0.35)),
+                };
+                button::Style {
+                    background: fill.map(bg),
+                    text_color: color(text),
+                    border: Border { radius, ..Border::default() },
+                    shadow: Shadow::default(),
+                    snap: true,
+                }
+            }
+            Button::Chip { on, name } => {
+                let f = s.full;
+                if *name {
+                    return base(Some(c.accent), Some(c.accent), c.on_accent, f);
+                }
+                match (on, status) {
+                    (_, Disabled) => base(Some(c.surface_overlay), Some(c.border_subtle), c.text_disabled, f),
+                    (true, _) => base(Some(c.accent_subtle), Some(c.accent), c.accent_text, f),
+                    (false, Hovered | Pressed) => base(Some(c.surface_hover), Some(c.border_subtle), c.text_primary, f),
+                    (false, Active) => base(Some(c.surface_overlay), Some(c.border_subtle), c.text_primary, f),
+                }
+            }
             Button::Custom(f) => f(self, status),
         }
     }
@@ -649,6 +762,45 @@ pub enum Container<'a> {
     },
     /// A quotation in running text (Markdown): `text-secondary`, nothing drawn.
     Quote,
+    /// A Quick settings tile (`Quick settings tile` card): `surface-overlay`,
+    /// 1px `border-subtle`, `rounded`; `on`: `accent-subtle`, no outline;
+    /// `open` (its details page is open): a 2px `accent-text` edge.
+    QuickTile {
+        /// The feature is on.
+        on: bool,
+        /// Its details page is open.
+        open: bool,
+    },
+    /// A desktop notification (`Notification` card): `surface-raised`, 1px
+    /// `border-subtle`, `rounded`, `shadow-float`; `critical`: a `danger`
+    /// edge; `phone`: an `accent` edge (from your phone).
+    Notification {
+        /// Critical urgency.
+        critical: bool,
+        /// From the paired phone.
+        phone: bool,
+    },
+    /// A pill (`OSD` card; the desktop widget's hover toolbar):
+    /// `surface-overlay`, 1px `border-subtle`, fully rounded, with
+    /// `shadow-float` when `float`.
+    Pill {
+        /// Floats over the desktop (the OSD): `shadow-float`.
+        float: bool,
+    },
+    /// The dock (`Dock` card): `surface-raised`, 1px `border-subtle`,
+    /// `shadow-float`, its radius `primary` + `space-s` (concentric with the
+    /// items inside).
+    Dock,
+    /// A desktop widget's Glass card (`Desktop widgets` card): `glass-raised`,
+    /// 1px `glass-border`, `rounded`.
+    Glass,
+    /// Arrange mode's outline around a desktop widget, `space-xs` outside it:
+    /// 1px `accent`; the card lifts (`shadow-float`) while `dragging`. (The
+    /// card's line is dashed; iced draws solid lines.)
+    Arranging {
+        /// Being dragged.
+        dragging: bool,
+    },
     /// A style function, for apps and paint that changes per frame.
     Custom(Box<dyn Fn(&Theme) -> container::Style + 'a>),
 }
@@ -825,6 +977,40 @@ impl container::Catalog for Theme {
             Container::Quote => {
                 container::Style { text_color: Some(color(c.text_secondary)), ..container::Style::default() }
             }
+            Container::QuickTile { on, open } => {
+                let mut st = if *on {
+                    surf(c.accent_subtle, None, s.rounded, none)
+                } else {
+                    surf(c.surface_overlay, Some(c.border_subtle), s.rounded, none)
+                };
+                if *open {
+                    st.border = outline(c.accent_text, s.border_2, s.rounded);
+                }
+                st
+            }
+            Container::Notification { critical, phone } => {
+                let line = if *critical {
+                    c.danger
+                } else if *phone {
+                    c.accent
+                } else {
+                    c.border_subtle
+                };
+                surf(c.surface_raised, Some(line), s.rounded, shadow(t.shadow.float))
+            }
+            Container::Pill { float } => {
+                let sh = if *float { shadow(t.shadow.float) } else { none };
+                surf(c.surface_overlay, Some(c.border_subtle), s.full, sh)
+            }
+            Container::Dock => {
+                surf(c.surface_raised, Some(c.border_subtle), s.primary + t.size.space_s, shadow(t.shadow.float))
+            }
+            Container::Glass => surf(c.glass_raised, Some(c.glass_border), s.rounded, none),
+            Container::Arranging { dragging } => container::Style {
+                border: outline(c.accent, bw, s.rounded + t.size.space_xs),
+                shadow: if *dragging { shadow(t.shadow.float) } else { none },
+                ..container::Style::default()
+            },
             Container::Custom(f) => f(self),
         }
     }

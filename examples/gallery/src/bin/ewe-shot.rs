@@ -24,7 +24,7 @@
 //! look at, never to check against the goldens.
 
 use ewe::iced::Size;
-use ewe::test::shot::Shots;
+use ewe::test::shot::{Shots, State};
 use libewe_gallery::{Gallery, Page};
 
 fn main() {
@@ -38,13 +38,18 @@ fn main() {
         .then(|| libewe_gallery::pages::system::State::snapshot(std::time::Duration::from_secs(4)));
     for page in Page::ALL.iter().copied() {
         let live = live.clone();
-        shots = shots.state(page.slug(), move || {
+        let make = move || {
             let mut g = Gallery::demo(page);
             if let (Some(s), Page::System) = (&live, page) {
                 g.system = s.clone();
             }
             g
-        });
+        };
+        shots = match page {
+            // the shell parts are one tall page: the bar, then two columns
+            Page::Shell => shots.push(State::new(page.slug(), make).size(Size::new(1100.0, 1560.0))),
+            _ => shots.state(page.slug(), make),
+        };
     }
     shots.run()
 }

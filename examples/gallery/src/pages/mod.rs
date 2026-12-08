@@ -27,6 +27,7 @@ mod layout;
 mod lists;
 pub mod overlays;
 pub mod settings;
+mod shell;
 pub mod system;
 pub mod transfer;
 
@@ -53,6 +54,7 @@ pub enum Page {
     /// What the desktop is doing (ewe-system): in the rail only when the
     /// gallery runs live ([`crate::LIVE`]); screenshots draw the scripted models.
     System,
+    Shell,
 }
 
 impl Page {
@@ -75,6 +77,7 @@ impl Page {
         Page::Cards,
         Page::Settings,
         Page::System,
+        Page::Shell,
     ];
 
     /// The page's name in screenshots and `--page=`.
@@ -98,6 +101,7 @@ impl Page {
             Page::Cards => "cards",
             Page::Settings => "settings",
             Page::System => "system",
+            Page::Shell => "shell",
         }
     }
 
@@ -140,6 +144,9 @@ static GROUPS: LazyLock<Vec<NavGroup<Page>>> = LazyLock::new(|| {
     groups
 });
 
+// The Shell page (`--page=shell`, `ewe-shot shell`) has no item in the side
+// nav yet: an item there shows on every page and would change every golden.
+// Adding it is one commit that adds the item and re-blesses all of them.
 pub fn groups() -> &'static [NavGroup<Page>] {
     &GROUPS
 }
@@ -164,5 +171,6 @@ pub fn view<'a>(g: &'a Gallery, core: &'a Core) -> Element<'a, Message> {
         Page::Cards => cards::view(g, core),
         Page::Settings => settings::view(g, core),
         Page::System => system::view(g, core),
+        Page::Shell => shell::view(g, core),
     }
 }

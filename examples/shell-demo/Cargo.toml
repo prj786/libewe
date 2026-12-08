@@ -1,0 +1,15 @@
+[package]
+name = "ewe-shell-demo"
+description = "The RFC-016 spike rebuilt on ewe::shell: a bar per output, Quick settings, a tray menu, a dock, the merged taskbar, the lock"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[[bin]]
+name = "ewe-shell-demo"
+path = "src/main.rs"
+
+[dependencies]
+libewe = { workspace = true, features = ["shell"] }
+jiff = "1"
