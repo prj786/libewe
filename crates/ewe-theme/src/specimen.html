@@ -1,0 +1,119 @@
+<!doctype html>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ewe Theme Specimen</title>
+<style>
+__TOKENS__
+* { box-sizing: border-box; }
+body { margin:0; font-family: var(--font-sans); background: var(--surface-base); color: var(--text-primary); }
+.wrap { max-width: 1060px; margin: 0 auto; padding: 24px 22px 72px; }
+.sub { color: var(--text-muted); margin-bottom: 20px; }
+h2 { margin: 28px 0 9px; color: var(--text-muted); }
+.card { background: var(--surface-raised); border: var(--border-width-1) solid var(--border-subtle);
+        border-radius: var(--rounded); padding: var(--space-s); }
+.row { display:flex; flex-wrap:wrap; gap: var(--space-s); align-items:center; }
+.btn { display:inline-flex; align-items:center; justify-content:center; gap: var(--space-xs);
+       min-height: var(--control-md); padding-inline: var(--space-s); font: inherit;
+       cursor:pointer; border-radius: var(--primary);
+       border: var(--border-width-1) solid transparent; transition: background var(--dur-fast); }
+.btn-primary { background: var(--accent); color: var(--on-accent); }
+.btn-primary:hover { background: var(--accent-hover); }
+.btn-primary:active { background: var(--accent-pressed); }
+.btn-secondary { background: var(--surface-raised); color: var(--text-primary); border-color: var(--border-strong); }
+.btn-secondary:hover { background: var(--surface-hover); border-color: var(--text-muted); }
+.btn-secondary:active { background: var(--surface-pressed); }
+.btn-ghost { background: transparent; color: var(--text-secondary); }
+.btn-ghost:hover { background: var(--surface-hover); color: var(--text-primary); }
+.btn[disabled] { background: var(--surface-raised); color: var(--text-disabled);
+                 border-color: var(--border-subtle); pointer-events:none; }
+.btn:focus-visible { outline: var(--focus-width) solid var(--focus-ring); outline-offset: 1px; }
+input.f { width:100%; min-height: var(--control-md); padding-inline: var(--space-s); font: inherit;
+          background: var(--surface-sunken); color: var(--text-primary); border-radius: var(--primary);
+          border: var(--border-width-1) solid var(--border-strong); outline: none; }
+input.f:hover { border-color: var(--text-muted); }
+input.f:focus { border-color: var(--focus-ring); }
+input.f::placeholder { color: var(--text-muted); }
+.list .item { display:flex; align-items:center; justify-content:space-between;
+      min-height: var(--control-md); padding-inline: var(--space-s);
+      border-radius: var(--secondary); cursor:pointer; }
+.list .item:hover { background: var(--surface-hover); }
+.list .item:active { background: var(--surface-pressed); }
+.list .item.sel { background: var(--accent-subtle); color: var(--accent-text); }
+.list .item + .item { border-top: var(--border-width-1) solid var(--border-subtle); }
+.chip { display:inline-flex; align-items:center; padding: var(--space-xxs) var(--space-s);
+        border-radius: var(--fully-rounded); border: var(--border-width-1) solid currentColor; }
+.glass { padding: var(--space-md); border-radius: var(--rounded); background: linear-gradient(90deg, #fff, #000);
+         display:flex; gap: var(--space-s); }
+.glass > div { flex:1; padding: var(--space-s); border-radius: var(--rounded); background: var(--glass-raised);
+               border: var(--border-width-1) solid var(--glass-border); backdrop-filter: blur(var(--blur-glass)); }
+.glass b { color: var(--glass-accent); }
+.ramp { display:flex; border-radius: var(--rounded); overflow:hidden; border: var(--border-width-1) solid var(--border-subtle); }
+.ramp span { flex:1; height:44px; position:relative; }
+.ramp span b { position:absolute; inset:auto 0 2px 0; text-align:center; font-weight:400; color:#8888; }
+.grid { display:grid; grid-template-columns: repeat(auto-fill,minmax(150px,1fr)); gap: var(--space-s); }
+.grid > div { background:var(--surface-base); border-radius:var(--primary); padding: var(--space-xs); color:var(--text-muted); }
+.grid > div s { display:block; height:26px; border-radius:var(--slight); margin-bottom: var(--space-xs);
+                text-decoration:none; border:1px solid var(--border-subtle); }
+.type > div { margin: var(--space-s) 0; }
+.type code { color: var(--text-muted); }
+</style>
+<body><div class="wrap">
+  <h1 class="h1">Ewe</h1><div class="sub label" id="sub"></div>
+
+  <h2 class="overline">Accent ramp &mdash; derived from the accent, which is step 500</h2>
+  <div class="ramp" id="brand"></div>
+  <h2 class="overline">Neutrals &mdash; the warm scale</h2>
+  <div class="ramp" id="grey"></div>
+
+  <h2 class="overline">Controls &mdash; rest / hover / pressed / disabled</h2>
+  <div class="card"><div class="row body">
+    <button class="btn btn-primary label">Save changes</button>
+    <button class="btn btn-secondary label">Secondary</button>
+    <button class="btn btn-ghost label">Ghost</button>
+    <button class="btn btn-secondary label" disabled>Disabled</button>
+    <span class="chip caption" style="color:var(--success)">Connected</span>
+    <span class="chip caption" style="color:var(--warning)">Pending</span>
+    <span class="chip caption" style="color:var(--danger)">Failed</span>
+    <span class="chip caption" style="color:var(--info)">Note</span>
+  </div>
+  <div class="body" style="margin-top:12px"><input class="f" placeholder="Focus me &mdash; the border turns focus-ring"></div>
+  </div>
+
+  <h2 class="overline">Rows</h2>
+  <div class="card body" style="padding:0"><div class="list">
+    <div class="item"><span>Living room speaker</span><span style="color:var(--text-muted)">Default</span></div>
+    <div class="item sel"><span>Headphones</span><span>&#10003;</span></div>
+    <div class="item"><span>HDMI output</span><span style="color:var(--text-muted)">Unplugged</span></div>
+  </div></div>
+
+  <h2 class="overline">Glass &mdash; the bar and dock roles over a bright and a dark wallpaper</h2>
+  <div class="glass body"><div>text-primary &middot; <span style="color:var(--text-secondary)">text-secondary</span> &middot; <b>glass-accent</b></div>
+  <div>text-primary &middot; <span style="color:var(--text-secondary)">text-secondary</span> &middot; <b>glass-accent</b></div></div>
+
+  <h2 class="overline">Type styles</h2>
+  <div class="card type" id="type"></div>
+
+  <h2 class="overline">Every colour token</h2>
+  <div class="card caption"><div class="grid" id="all"></div></div>
+
+  <h2 class="overline">Shape &amp; size</h2>
+  <div class="card caption"><div class="grid" id="dens"></div></div>
+</div>
+<script>
+const T = __TOKENS_JSON__;
+document.getElementById("sub").textContent =
+  T.input.scheme_name + "  \u00b7  accent " + T.input.accent + "  \u00b7  corner " + T.input.corner +
+  "  \u00b7  density " + T.input.density + "  \u00b7  stroke " + T.input.stroke +
+  "  \u00b7  bar_opacity " + T.input.bar_opacity + (T.adjusted.length ? "  \u00b7  adjusted: " + T.adjusted.map(a => a.role).join(", ") : "");
+const bar = (o) => Object.entries(o).map(([k,v]) =>
+  `<span style="background:${v}"><b class="caption">${k}</b></span>`).join("");
+document.getElementById("brand").innerHTML = bar(T.brand);
+document.getElementById("grey").innerHTML  = bar(T.grey);
+document.getElementById("type").innerHTML = Object.keys(T.type.styles).map(n =>
+  `<div class="${n}">The quick brown sheep &mdash; ${n} <code class="caption">${T.type.styles[n].size}/${T.type.styles[n].lineHeight} ${T.type.styles[n].weight}</code></div>`).join("");
+const roles = Object.keys(T.color);
+document.getElementById("all").innerHTML = roles.map(k =>
+  `<div><s style="background:${T.color[k]}"></s>--${k}<br>${T.color[k]}</div>`).join("");
+document.getElementById("dens").innerHTML =
+  Object.entries(Object.assign({}, T.shape, T.size))
+    .map(([k,v]) => `<div><b>${v}px</b> --${k}</div>`).join("");
+</script>

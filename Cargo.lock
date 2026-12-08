@@ -1019,9 +1019,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "ewe-theme"
+version = "0.1.0-alpha.1"
+dependencies = [
+ "indexmap",
+]
+
+[[package]]
 name = "ewe-tokens"
 version = "0.1.0-alpha.1"
 dependencies = [
+ "ewe-theme",
  "notify",
  "serde",
  "serde_json",

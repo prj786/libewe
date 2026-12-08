@@ -139,13 +139,13 @@ fn watch_sees_an_atomic_rename() {
     use std::sync::{Arc, Mutex};
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join(FILE_NAME);
-    std::fs::write(&path, include_str!("../defaults/ewe-dark.json")).unwrap();
+    std::fs::write(&path, ewe_theme::builtin_tokens_json("ewe-dark").unwrap()).unwrap();
     let seen: Arc<Mutex<Vec<Mode>>> = Arc::default();
     let s = seen.clone();
     let _w = watch(path.clone(), move |t| s.lock().unwrap().push(t.map(|t| t.mode).unwrap_or_default())).unwrap();
     std::thread::sleep(Duration::from_millis(100));
     let tmp = dir.path().join("theme-tokens.json.tmp");
-    std::fs::write(&tmp, include_str!("../defaults/ewe-light.json")).unwrap();
+    std::fs::write(&tmp, ewe_theme::builtin_tokens_json("ewe-light").unwrap()).unwrap();
     std::fs::rename(&tmp, &path).unwrap();
     // one coalesced callback, then quiet (our own read must not trigger another)
     std::thread::sleep(SETTLE * 4);
@@ -164,7 +164,7 @@ fn accent_presets_are_read_with_fallback() {
         assert_eq!(p[8].name, "Stone");
     }
     // a file without the key keeps the built-in list; a preset without ink gets a readable one
-    let base: serde_json::Value = serde_json::from_str(include_str!("../defaults/ewe-dark.json")).unwrap();
+    let base: serde_json::Value = serde_json::from_str(&ewe_theme::builtin_tokens_json("ewe-dark").unwrap()).unwrap();
     let mut v = base.clone();
     v.as_object_mut().unwrap().remove("accent_presets");
     assert_eq!(Tokens::from_value(&v).unwrap().accent_presets.len(), 9);
@@ -187,4 +187,13 @@ fn linear_gradients_are_read_with_their_angle_and_stops() {
     // ember follows the scheme: dark in Ewe Dark, light in Ewe Light
     let light = Tokens::ewe_light();
     assert!(light.gradient.ember.stops[0].1.luminance() > d.gradient.ember.stops[0].1.luminance());
+}
+
+#[test]
+fn builtins_are_the_engines_ewe_dark_and_ewe_light() {
+    // the fallback is the same derivation a fresh ewe writes (RFC-016 §7)
+    for (slug, t) in [("ewe-dark", Tokens::ewe_dark()), ("ewe-light", Tokens::ewe_light())] {
+        let json = ewe_theme::builtin_tokens_json(slug).unwrap();
+        assert_eq!(Tokens::from_json(&json).as_ref(), Some(t), "{slug}");
+    }
 }
