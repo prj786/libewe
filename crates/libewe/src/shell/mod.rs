@@ -43,7 +43,7 @@
 //!     const NAME: &'static str = "ewe";
 //!     const VERSION: &'static str = env!("CARGO_PKG_VERSION");
 //!     fn init(_: &Core) -> (Self, Task<Msg>) { (Desk::default(), Task::none()) }
-//!     fn update(&mut self, _: &Core, msg: Msg) -> Task<Msg> { … }
+//!     fn update(&mut self, _: &Core, msg: Msg) -> Task<Msg> { todo!() }
 //!     fn surfaces(&self, core: &Core) -> Vec<Surface<Msg>> {
 //!         let mut s: Vec<_> = core.outputs.iter().map(|o| Surface::bar(o.id)).collect();
 //!         if self.quick_settings {

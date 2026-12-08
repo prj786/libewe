@@ -72,7 +72,7 @@ pub fn machine_id(env: &Env) -> String {
     String::new()
 }
 
-/// The host name stamped beside the file (for "backup saved by <name>").
+/// The host name stamped beside the file (for `"backup saved by <name>"`).
 pub fn machine() -> String {
     let h = sys::hostname();
     if h.is_empty() { "unknown".into() } else { h }
