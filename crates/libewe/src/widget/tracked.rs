@@ -1,6 +1,6 @@
 //! Tracked text: one line in a type style **with its tracking** (letter
 //! spacing) and, when asked, **tabular figures** — the two things iced's
-//! `text` cannot draw. A thin name over [`typeset`](super::typeset), the
+//! `text` cannot draw. A thin name over [`typeset`](super::typeset()), the
 //! crate's one path for shaped single lines (kerning, OpenType features,
 //! tracking, widths summed as Qt sums them, drawn unhinted): `typeset(text)
 //! .style(ty)` in the style's own line height. No card of its own: it is the

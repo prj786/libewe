@@ -131,7 +131,7 @@ impl Icon {
     }
 
     /// The icon set as text the way the shell sets its glyphs
-    /// ([`crate::widget::typeset`]): unhinted, its box the glyph's advance
+    /// ([`crate::widget::typeset()`]): unhinted, its box the glyph's advance
     /// as FreeType gives it (20px: 19 63/64) and the font's own height.
     pub fn typeset(self) -> crate::widget::Typeset<'static> {
         crate::widget::typeset(self.glyph.to_string()).font(crate::font::ICONS).size(self.size).class(self.class)

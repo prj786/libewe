@@ -100,7 +100,7 @@ fn conf_stream() -> impl iced::futures::Stream<Item = Arc<Conf>> {
 
 /// The installed apps changed (a `.desktop` file added, removed or edited in
 /// an applications folder; bursts coalesced): read
-/// [`entry::all`](crate::desktop::entry::all) again. Silent when no
+/// [`entry::all`] again. Silent when no
 /// applications folder exists.
 pub fn entry_changes() -> Subscription<()> {
     Subscription::run(entry_stream)

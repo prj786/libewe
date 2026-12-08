@@ -12,7 +12,7 @@
 //! 130 %) applies to every label without the app doing anything. Tracking
 //! (letter spacing) is in the tokens but iced 0.14's `text` cannot draw it
 //! (the difference is ±0.3px at body sizes); a line that needs it, or
-//! tabular figures, is [`crate::widget::typeset`] (`.style(Type::Overline)`).
+//! tabular figures, is [`crate::widget::typeset()`] (`.style(Type::Overline)`).
 
 use iced::Pixels;
 use iced::widget::text as iced_text;
