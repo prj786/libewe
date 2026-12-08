@@ -1,0 +1,21 @@
+[package]
+name = "ewe-theme"
+description = "The ewe theme engine: one Base24 scheme + an accent -> every v3 design token, and every toolkit's config. No UI toolkit."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lib]
+name = "ewe_theme"
+path = "src/lib.rs"
+
+[[bin]]
+name = "ewe-theme"
+path = "src/main.rs"
+
+[dependencies]
+# insertion-ordered maps: the token set is a Python dict on the wire (key order is the format)
+indexmap = "2"
+

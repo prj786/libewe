@@ -11,7 +11,8 @@ what is specific to this repo.
 
 | path | what |
 |---|---|
-| `crates/ewe-tokens/` | the v3 design tokens, typed; reads + watches `~/.config/quickshell/theme-tokens.json`; no UI toolkit |
+| `crates/ewe-theme/` | the theme engine (RFC-016 §7): scheme + accent → every v3 token, `theme-tokens.json`, `tokens.css`, and every toolkit's config (`ewe-theme toolkits`); the `ewe-theme` CLI, byte-identical to ewe's Python `bin/ewe-theme` (`tools/parity-ewe-theme.sh`); no UI toolkit |
+| `crates/ewe-tokens/` | the v3 design tokens, typed; reads + watches `~/.config/quickshell/theme-tokens.json`, falls back to Ewe Dark/Light from `ewe-theme`; no UI toolkit |
 | `crates/ewe-desktop/` | desktop integration, no UI toolkit: `ewe.conf` (read by dotted key, watched, written only through `ewe-conf set`), app state (`$XDG_STATE_HOME/<app-id>/`), XDG, desktop entries, icon theme, default apps (`mimeapps.list`, read only), open, `recently-used.xbel`, portals, notifications, Fluent i18n, panic → journal; libewe wraps it as `ewe::{desktop,dialog,notify,i18n}` |
 | `crates/libewe/` (lib `ewe`) | the toolkit: `theme` (Theme + every iced Catalog), `font`, `icon`, `typography`, `widget/*` (components; `virtual_list` for data at scale), `focus` (Tab order, ring, scroll into view), `selection` (the selection model), `shortcuts` (the shortcut map), `app` (runtime: windows, remembered sizes, shortcuts); `API.md` is the builder vocabulary every component follows |
 | `examples/gallery/` | `ewe-gallery` (every component, a real app) and `ewe-shot` (headless PNGs, golden hashes in `tests/golden/`); its `data` page is the 100 000-row list, the grid, the shortcut map and a second window |
@@ -20,7 +21,7 @@ what is specific to this repo.
 | `crates/libewe/src/test*` | `ewe::test` (feature `test-utils`): simulator helpers, pinned schemes, goldens, the shot runner |
 | `docs/GUIDE.md` | the developer guide |
 | `assets/fonts/` | Geist/Geist Mono static instances + Lucide.ttf (generated, see `tools/`) |
-| `tools/` | `gen-defaults.sh` (built-in schemes from the real `ewe-theme`), `gen-lucide.py`, `font-instance.py` |
+| `tools/` | `parity-ewe-theme.sh` (the Rust engine against ewe's Python one, byte for byte), `gen-lucide.py`, `font-instance.py` |
 
 ## The design system is the spec
 
