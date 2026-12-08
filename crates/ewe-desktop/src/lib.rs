@@ -6,7 +6,7 @@
 //!
 //! | module | what |
 //! |---|---|
-//! | [`conf`] | `ewe.conf`: typed reads by dotted key, a watcher, writes **through `ewe-conf`** |
+//! | [`conf`] | `ewe.conf`: typed reads by dotted key, a watcher, writes **through the `ewe-conf` library** (in process) |
 //! | [`state`] | an app's own state (window size, last page) — JSON under `$XDG_STATE_HOME/<app-id>/` |
 //! | [`xdg`] | base directories, user directories, `file://` URIs |
 //! | [`locale`] | the messages locale and language list (`LANGUAGE`, `LC_ALL`, `LC_MESSAGES`, `LANG`) |
@@ -28,10 +28,11 @@
 //! - **ewe.conf** holds what the *person* chose and expects on every computer:
 //!   preferences someone would set again by hand after a reinstall (the scheme,
 //!   an app's "open links in", a mail signature). Written only by `ewe-conf`
-//!   ([`conf::set`]); never a secret (keyring only — [`conf::set`] refuses keys
-//!   that name one); keys an app owns go under a table `ewe-conf` routes to a
-//!   domain that applies nothing (ask before inventing one: a new top-level
-//!   table needs a `_domain` in `ewe-conf`, or every write re-themes the desktop).
+//!   — the library, linked here ([`conf::set`]); never a secret (keyring only —
+//!   [`conf::set`] refuses keys that name one); an app's own keys go under
+//!   `apps.<app id>.*`, which `ewe-conf` stores without regenerating anything
+//!   (a new top-level table needs a domain in `ewe_conf::schema`, or every
+//!   write re-themes the desktop).
 //! - **App state** ([`state::AppState`]) holds what the *app* remembers on this
 //!   computer: window size, last page, sort order, a view mode, recent searches.
 //!   It never syncs, nobody else reads it, and losing it costs nothing.

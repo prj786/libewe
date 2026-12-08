@@ -1,6 +1,6 @@
 [package]
 name = "ewe-desktop"
-description = "ewe desktop integration: ewe.conf (read + write through ewe-conf), app state, XDG, desktop entries, icons, default apps, open, recent files, portals, notifications, i18n, crash reports. No UI toolkit."
+description = "ewe desktop integration: ewe.conf (read + write through the ewe-conf library), app state, XDG, desktop entries, icons, default apps, open, recent files, portals, notifications, i18n, crash reports. No UI toolkit."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -19,7 +19,9 @@ i18n = ["dep:fluent-bundle", "dep:fluent-syntax", "dep:unic-langid"]
 [dependencies]
 serde = { workspace = true }
 serde_json = { workspace = true }
-# ewe.conf is TOML; parse only (writing is ewe-conf's job)
+# ewe.conf: read and written through the one library (no HTTP: sync stays the tool's)
+ewe-conf = { workspace = true }
+# Conf's public tables are toml's
 toml = { version = "1", default-features = false, features = ["std", "parse", "serde"] }
 # recently-used.xbel (already in the tree through fontdb)
 roxmltree = "0.20"

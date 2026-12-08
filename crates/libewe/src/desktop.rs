@@ -98,25 +98,25 @@ fn conf_stream() -> impl iced::futures::Stream<Item = Arc<Conf>> {
     })
 }
 
-/// Write a key through `ewe-conf set` (validated, written, applied, pushed),
-/// off the UI thread. A key or value that names a secret is refused before
-/// `ewe-conf` runs.
+/// Write a key through the `ewe-conf` library — what `ewe-conf set` does
+/// (validated, written, applied, synced), in process, off the UI thread. A
+/// key or value that names a secret is refused before anything is written.
 pub fn set_conf<V: Serialize + ?Sized>(key: impl Into<String>, value: &V) -> Task<Result<(), ConfError>> {
     let key = key.into();
     match serde_json::to_value(value) {
-        // inside `async`: `ewe-conf` starts when the task runs, not when it is made
+        // inside `async`: the write starts when the task runs, not when it is made
         Ok(v) => Task::future(async move { conf::set_async(key, v).await }),
         Err(e) => Task::done(Err(ConfError::BadValue { key, message: e.to_string() })),
     }
 }
 
-/// Remove a key through `ewe-conf unset`.
+/// Remove a key (what `ewe-conf unset` does, in process).
 pub fn unset_conf(key: impl Into<String>) -> Task<Result<(), ConfError>> {
     let key = key.into();
     Task::future(async move { conf::unset_async(key).await })
 }
 
-/// Ask `ewe-conf get` (it knows the defaults of keys never written).
+/// What `ewe-conf get` answers (it knows the defaults of keys never written).
 pub fn query_conf(key: impl Into<String>) -> Task<Result<Option<serde_json::Value>, ConfError>> {
     let key = key.into();
     blocking(move || conf::query(&key))
