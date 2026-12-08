@@ -1,16 +1,18 @@
-//! `ewe.conf` — the machine as one file (RFC-001).
+//! `ewe.conf` — the machine as one file (RFC-001), through the one library
+//! that reads and writes it (`ewe-conf`, RFC-016 §6).
 //!
-//! - **Read** it directly: [`Conf::load`] parses `$XDG_CONFIG_HOME/ewe/ewe.conf`
-//!   (TOML), [`Conf::get`] reads a dotted key into any serde type.
-//!   Quoted parts keep their dots, as in TOML and `ewe-conf`:
-//!   `plugins.settings."ewe.dock".autohide`. A number steps into an array of
-//!   tables: `desktop.window_rules.0.class` (reading only).
-//! - **Write** only through `ewe-conf` — house rule 1, `ewe-conf` is the one
-//!   writer of the file. [`set`] runs `ewe-conf set <key> <json>`, which
-//!   validates, writes atomically under its lock, applies the domain and
-//!   pushes to the account. The value always goes over as JSON, so a string
-//!   `"true"` stays a string. Use [`set_async`] (or `ewe::desktop::set_conf`,
-//!   a `Task`) from a UI: `ewe-conf` may run hooks for a second.
+//! - **Read** it: [`Conf::load`] parses `$XDG_CONFIG_HOME/ewe/ewe.conf` with
+//!   `ewe-conf`'s own reader (TOML, in the file's order), [`Conf::get`] reads a
+//!   dotted key into any serde type. Quoted parts keep their dots, as in TOML
+//!   and `ewe-conf`: `plugins.settings."ewe.dock".autohide`. A number steps
+//!   into an array of tables: `desktop.window_rules.0.class` (reading only).
+//! - **Write** it in process: [`set`] (and [`Writer::system`]) call the
+//!   `ewe-conf` library — the same validation, the same atomic write under
+//!   the same lock, the same apply of the domain and the same auto-sync as
+//!   `ewe-conf set`, without starting a process. Use [`set_async`] (or
+//!   `ewe::desktop::set_conf`, a `Task`) from a UI: a write may run hooks for
+//!   a second. [`Writer::with_tool`] still runs a given `ewe-conf` program
+//!   (tests, a tool of another version).
 //! - **Never a secret** — house rule 2: the file syncs to the cloud. [`set`]
 //!   refuses a key or a value field that names one (password, token, secret…);
 //!   those belong in the keyring.
@@ -46,9 +48,9 @@ pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(30);
 #[cfg(feature = "watch")]
 pub use crate::watch::{SETTLE, Watch};
 
-/// `$XDG_CONFIG_HOME/ewe/ewe.conf`.
+/// `$XDG_CONFIG_HOME/ewe/ewe.conf` (where `ewe-conf` keeps it).
 pub fn path() -> PathBuf {
-    xdg::config_home().join("ewe").join(FILE_NAME)
+    ewe_conf::Env::from_process().conf()
 }
 
 // ---------------------------------------------------------------------------
@@ -216,9 +218,12 @@ pub struct Conf {
 }
 
 impl Conf {
-    /// Parse TOML text.
+    /// Parse TOML text, with `ewe-conf`'s reader (the file's key order).
     pub fn parse(text: &str) -> Result<Conf, ConfError> {
-        text.parse::<toml::Table>().map(|root| Conf { root }).map_err(|e| ConfError::Read(e.to_string()))
+        let doc = ewe_conf::doc::parse(text).map_err(|e| ConfError::Read(e.0))?;
+        ewe_conf::value::table_to_toml(&doc)
+            .map(|root| Conf { root })
+            .ok_or_else(|| ConfError::Read("a value TOML cannot hold".into()))
     }
 
     /// Read a file. A missing file is an empty conf (a fresh machine).
@@ -325,27 +330,32 @@ fn is_executable(p: &Path) -> bool {
     std::fs::metadata(p).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
 }
 
-/// Writes through `ewe-conf`. [`Writer::system`] finds the installed tool;
-/// tests point [`Writer::with_tool`] at a fake one and [`Writer::config_home`]
-/// at a temp dir (the child gets it as `XDG_CONFIG_HOME`, so even the real
-/// tool could only write there).
+/// Writes `ewe.conf`. [`Writer::system`] writes in process through the
+/// `ewe-conf` library (the installed `ewe-conf` program, when there is one,
+/// is still what a write's auto-sync runs and where its sibling tools are
+/// found); [`Writer::with_tool`] runs a given `ewe-conf` program instead —
+/// tests point it at a fake one and [`Writer::config_home`] at a temp dir
+/// (the child gets it as `XDG_CONFIG_HOME`, so even the real tool could only
+/// write there).
 #[derive(Debug, Clone)]
 pub struct Writer {
     tool: PathBuf,
+    in_process: bool,
     config_home: Option<PathBuf>,
     hooks: bool,
     timeout: Duration,
 }
 
 impl Writer {
-    /// The installed `ewe-conf` ([`find_tool`]).
+    /// Writes in process, through the `ewe-conf` library.
     pub fn system() -> Result<Writer, ConfError> {
-        find_tool(TOOL).map(Writer::with_tool).ok_or(ConfError::NotInstalled)
+        let tool = find_tool(TOOL);
+        Ok(Writer { in_process: true, ..Writer::with_tool(tool.unwrap_or_else(|| PathBuf::from(TOOL))) })
     }
 
-    /// A given `ewe-conf` executable.
+    /// A given `ewe-conf` executable, run for every call.
     pub fn with_tool(tool: impl Into<PathBuf>) -> Writer {
-        Writer { tool: tool.into(), config_home: None, hooks: true, timeout: DEFAULT_TIMEOUT }
+        Writer { tool: tool.into(), in_process: false, config_home: None, hooks: true, timeout: DEFAULT_TIMEOUT }
     }
 
     /// Run the tool with this `XDG_CONFIG_HOME`.
@@ -368,16 +378,31 @@ impl Writer {
         self
     }
 
-    /// The `ewe-conf` binary this writer runs.
+    /// The `ewe-conf` program: the one this writer runs, or (in process) the
+    /// installed one a write's auto-sync runs (`ewe-conf` when none is found).
     pub fn tool(&self) -> &Path {
         &self.tool
     }
 
-    /// `ewe-conf set <key> <value as JSON>`: written, applied, pushed.
+    /// Where the in-process writer works: this process's environment, the
+    /// writer's `XDG_CONFIG_HOME`, the installed tool.
+    fn env(&self) -> ewe_conf::Env {
+        let tool = self.tool.is_absolute().then(|| self.tool.clone());
+        let env = ewe_conf::Env::from_process().with_tool(tool);
+        match &self.config_home {
+            Some(dir) => env.with_config_home(dir),
+            None => env,
+        }
+    }
+
+    /// `ewe-conf set <key> <value>`: validated, written, applied, synced.
     pub fn set<V: Serialize + ?Sized>(&self, key: &str, value: &V) -> Result<(), ConfError> {
         let json = serde_json::to_value(value)
             .map_err(|e| ConfError::BadValue { key: key.to_string(), message: e.to_string() })?;
         check(key, Some(&json))?;
+        if self.in_process {
+            return ewe_conf::set(&self.env(), key, ewe_conf::Value::from(&json), self.hooks).map_err(from_lib);
+        }
         let out = self.run(&["set", key, &json.to_string()], false)?;
         if out.status.success() { Ok(()) } else { Err(refusal(key, &out)) }
     }
@@ -385,16 +410,22 @@ impl Writer {
     /// `ewe-conf unset <key>`.
     pub fn unset(&self, key: &str) -> Result<(), ConfError> {
         check(key, None)?;
+        if self.in_process {
+            return ewe_conf::unset(&self.env(), key, self.hooks).map(drop).map_err(from_lib);
+        }
         let out = self.run(&["unset", key], false)?;
         if out.status.success() { Ok(()) } else { Err(refusal(key, &out)) }
     }
 
     /// `ewe-conf get <key>`: the stored value, or the default `ewe-conf` knows
-    /// for a key never written; `None` when there is neither. (A string that
-    /// reads as JSON — `"true"` — comes back as that JSON: the tool prints
-    /// strings bare.)
+    /// for a key never written; `None` when there is neither. (Through a
+    /// program, a string that reads as JSON — `"true"` — comes back as that
+    /// JSON: the tool prints strings bare. In process it is the string.)
     pub fn query(&self, key: &str) -> Result<Option<serde_json::Value>, ConfError> {
         split_key(key)?;
+        if self.in_process {
+            return ewe_conf::get(&self.env(), key).map(|v| v.map(|v| v.to_serde())).map_err(from_lib);
+        }
         let out = self.run(&["get", key], true)?;
         if out.status.success() {
             let text = out.stdout.strip_suffix('\n').unwrap_or(&out.stdout);
@@ -452,6 +483,15 @@ impl Writer {
     }
 }
 
+/// The library's refusal, as the program's would read.
+fn from_lib(e: ewe_conf::Error) -> ConfError {
+    match e {
+        ewe_conf::Error::BadKey { key, message } => ConfError::BadKey { key, message },
+        ewe_conf::Error::BadValue { key, message } => ConfError::Refused { error: "bad-value".into(), key, message },
+        ewe_conf::Error::Failed(m) => ConfError::Failed(m),
+    }
+}
+
 /// `ewe-conf`'s reason, from the JSON line it prints on stderr.
 fn refusal(key: &str, out: &Output) -> ConfError {
     for line in out.stderr.lines().rev() {
@@ -471,18 +511,17 @@ fn refusal(key: &str, out: &Output) -> ConfError {
     ConfError::Failed(format!("exit {}: {}", out.status, tail.trim()))
 }
 
-/// Write through the installed `ewe-conf` (hooks on). Blocks: from a UI use
-/// [`set_async`].
+/// Write `ewe.conf` in process (hooks on). Blocks: from a UI use [`set_async`].
 pub fn set<V: Serialize + ?Sized>(key: &str, value: &V) -> Result<(), ConfError> {
     Writer::system()?.set(key, value)
 }
 
-/// Remove a key through the installed `ewe-conf`.
+/// Remove a key (in process).
 pub fn unset(key: &str) -> Result<(), ConfError> {
     Writer::system()?.unset(key)
 }
 
-/// `ewe-conf get` (defaults included) through the installed tool.
+/// `ewe-conf get` (defaults included), in process.
 pub fn query(key: &str) -> Result<Option<serde_json::Value>, ConfError> {
     Writer::system()?.query(key)
 }
@@ -850,6 +889,50 @@ exit 0
         assert_eq!(r, Ok(()));
         let r = crate::blocking::block_on(w.query_async("desktop.theme.accent"));
         assert_eq!(r, Ok(Some("#0a84ff".into())));
+    }
+
+    #[test]
+    fn writes_happen_in_process_through_the_library() {
+        let dir = tempfile::tempdir().unwrap();
+        let cfg = dir.path().join("config");
+        // no ewe-conf program anywhere: the in-process writer needs none
+        let w = Writer { tool: PathBuf::from(TOOL), ..Writer::system().unwrap() }.config_home(&cfg).hooks(false);
+        w.set("apps.ewe-notes.previews", &true).unwrap();
+        w.set("plugins.settings.\"ewe.dock\"", &serde_json::json!({"autohide": true, "icon_size": "small"})).unwrap();
+        let file = cfg.join("ewe").join(FILE_NAME);
+        let text = std::fs::read_to_string(&file).unwrap();
+        assert!(text.starts_with("# ewe.conf — the machine as one file (RFC-001).\n"), "{text}");
+        assert!(text.contains("[apps]\newe-notes = {previews = true}\n"), "{text}");
+        assert!(text.contains("\"ewe.dock\" = {autohide = true, icon_size = \"small\"}"), "{text}");
+        let c = Conf::read(&file).unwrap();
+        assert_eq!(c.get::<bool>("apps.ewe-notes.previews"), Some(true));
+        assert_eq!(c.get::<String>("plugins.settings.\"ewe.dock\".icon_size").as_deref(), Some("small"));
+        // the library's answers: a stored value, a default, nothing
+        assert_eq!(w.query("apps.ewe-notes.previews").unwrap(), Some(true.into()));
+        assert_eq!(w.query("desktop.theme.accent").unwrap(), Some("#eeb407".into()));
+        assert_eq!(w.query("desktop.nothing").unwrap(), None);
+        // a refusal reads the way the program's did
+        match w.set("desktop.theme.corner", "huge") {
+            Err(ConfError::Refused { error, key, message }) => {
+                assert_eq!((error.as_str(), key.as_str()), ("bad-value", "desktop.theme.corner"));
+                assert!(message.ends_with("none, small, medium, large, round"));
+            }
+            other => panic!("{other:?}"),
+        }
+        assert!(matches!(w.set("sync.password", "x"), Err(ConfError::Secret { .. })));
+        w.set("desktop.theme.corner", " Large ").unwrap();
+        assert_eq!(Conf::read(&file).unwrap().get::<String>("desktop.theme.corner").as_deref(), Some("large"));
+        w.unset("apps.ewe-notes.previews").unwrap();
+        assert_eq!(Conf::read(&file).unwrap().get::<bool>("apps.ewe-notes.previews"), None);
+        // the theme domain applied: the shell's copy was written
+        assert!(cfg.join("quickshell").join("user-theme.json").is_file());
+    }
+
+    #[test]
+    fn reads_keep_the_files_order() {
+        // a parent table given its header after a child's: tomllib's order (the one ewe-conf keeps)
+        let c = Conf::parse("[[apps.startup]]\nname = \"a\"\n[plugins.x]\ny = 1\n[apps]\npinned = []\n").unwrap();
+        assert_eq!(c.table().keys().collect::<Vec<_>>(), vec!["apps", "plugins"]);
     }
 
     #[test]
