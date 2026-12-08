@@ -1,0 +1,67 @@
+[package]
+name = "ewe-system"
+description = "What the desktop is doing, as models, and doing it: sound, privacy, network, Bluetooth, power, the login session, notifications, the tray, media players, polkit, PAM, Hyprland, ewe sharing, SSH, sync, game mode, typing in other languages, updates. No UI toolkit."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+# The MODELS are always compiled (libewe's widgets and screenshots need only
+# them); each feature adds the watcher (and its actions, or the server) that
+# fill one model from the system.
+[features]
+default = [
+    "sound", "network", "bluetooth", "power", "session", "notifications", "tray", "mpris",
+    "polkit", "pam", "hyprland", "sharing", "ssh", "sync", "game", "ime", "updates",
+]
+# zbus 5 on its async-io runtime, connected without the `blocking` thread pool
+dbus = ["dep:zbus", "dep:futures-lite", "dep:async-io"]
+# sound + privacy from PipeWire's graph: `pw-dump --monitor` (one child
+# process, event-driven, no libpipewire link, so no clang at build time) and
+# wpctl / pw-cli for the actions
+sound = []
+# the same, natively through libpipewire (pipewire-rs). Its bindgen build needs
+# libclang (`clang` in makedepends).
+pipewire = ["sound", "dep:pipewire"]
+network = ["dbus"]
+bluetooth = ["dbus"]
+power = ["dbus"]
+# systemd-logind: the lid, sleep and shutdown, the lock hint, inhibitors
+session = ["dbus"]
+# the shell's servers
+notifications = ["dbus"]
+tray = ["dbus"]
+mpris = ["dbus"]
+polkit = ["dbus", "dep:zeroize"]
+# the lock screen's password check (libpam declared by hand: no bindgen)
+pam = ["dep:zeroize"]
+hyprland = []
+# ewe's own
+sharing = ["dbus"]
+ssh = []
+sync = []
+game = []
+ime = ["dbus"]
+updates = []
+# scripted models for tests, screenshots and the gallery (`ewe_system::fake`)
+fake = []
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+libc = "0.2"
+# the same major as ewe-desktop and libewe; default runtime (async-io)
+zbus = { version = "5", optional = true }
+futures-lite = { version = "2", optional = true }
+async-io = { version = "2", optional = true }
+zeroize = { version = "1", optional = true }
+pipewire = { version = "0.10", optional = true }
+# the servers' command queues and the answers that wait on a person (the
+# pairing agent); already in the tree through zbus and blocking
+async-channel = "2"
+
+[dev-dependencies]
+tempfile = { workspace = true }
+# the private-bus tests' fake services
+zbus = "5"

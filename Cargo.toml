@@ -5,11 +5,13 @@ members = [
     "crates/ewe-theme",
     "crates/ewe-desktop",
     "crates/ewe-conf",
+    "crates/ewe-system",
     "crates/libewe",
     "crates/cargo-ewe",
     "examples/gallery",
     "examples/hello",
     "examples/notes",
+    "examples/system-watch",
     "tools/transfer-peer",
 ]
 # a patched copy of a crates.io crate, not ours to lint (third_party/iced_tiny_skia/README.ewe.md)
@@ -27,6 +29,7 @@ ewe-tokens = { path = "crates/ewe-tokens" }
 ewe-theme = { path = "crates/ewe-theme" }
 ewe-desktop = { path = "crates/ewe-desktop" }
 ewe-conf = { path = "crates/ewe-conf", default-features = false }
+ewe-system = { path = "crates/ewe-system", default-features = false }
 libewe = { path = "crates/libewe" }
 iced = { version = "0.14", default-features = false }
 serde = { version = "1", features = ["derive"] }
