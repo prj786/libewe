@@ -27,6 +27,8 @@ mod layout;
 mod lists;
 pub mod overlays;
 pub mod settings;
+mod shell;
+pub mod system;
 pub mod transfer;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -49,6 +51,10 @@ pub enum Page {
     Data,
     Cards,
     Settings,
+    /// What the desktop is doing (ewe-system): in the rail only when the
+    /// gallery runs live ([`crate::LIVE`]); screenshots draw the scripted models.
+    System,
+    Shell,
 }
 
 impl Page {
@@ -70,6 +76,8 @@ impl Page {
         Page::Data,
         Page::Cards,
         Page::Settings,
+        Page::System,
+        Page::Shell,
     ];
 
     /// The page's name in screenshots and `--page=`.
@@ -92,6 +100,8 @@ impl Page {
             Page::Data => "data",
             Page::Cards => "cards",
             Page::Settings => "settings",
+            Page::System => "system",
+            Page::Shell => "shell",
         }
     }
 
@@ -101,7 +111,7 @@ impl Page {
 }
 
 static GROUPS: LazyLock<Vec<NavGroup<Page>>> = LazyLock::new(|| {
-    vec![
+    let mut groups = vec![
         NavGroup::new(vec![NavItem::new(Page::Foundations, "Foundations", "palette")]),
         NavGroup::new(vec![
             NavItem::new(Page::Buttons, "Buttons", "mouse-pointer-click"),
@@ -125,9 +135,18 @@ static GROUPS: LazyLock<Vec<NavGroup<Page>>> = LazyLock::new(|| {
             NavItem::new(Page::Settings, "Settings blocks", "settings"),
         ])
         .heading("App cards"),
-    ]
+    ];
+    // the live system only in the running gallery: screenshots and tests keep
+    // the rail they have always had
+    if crate::LIVE.load(std::sync::atomic::Ordering::SeqCst) {
+        groups.push(NavGroup::new(vec![NavItem::new(Page::System, "System", "activity")]).heading("Desktop"));
+    }
+    groups
 });
 
+// The Shell page (`--page=shell`, `ewe-shot shell`) has no item in the side
+// nav yet: an item there shows on every page and would change every golden.
+// Adding it is one commit that adds the item and re-blesses all of them.
 pub fn groups() -> &'static [NavGroup<Page>] {
     &GROUPS
 }
@@ -151,5 +170,7 @@ pub fn view<'a>(g: &'a Gallery, core: &'a Core) -> Element<'a, Message> {
         Page::Data => data::view(g, core),
         Page::Cards => cards::view(g, core),
         Page::Settings => settings::view(g, core),
+        Page::System => system::view(g, core),
+        Page::Shell => shell::view(g, core),
     }
 }

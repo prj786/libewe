@@ -398,3 +398,71 @@ libewe-bt-display-progress = აკრეფილია { $typed } / { $total }
 libewe-bt-authorize-title = დავუშვათ { $device }-ის დაკავშირება?
 # TODO: native review
 libewe-bt-authorize-body = { $device } ითხოვს: { $service }.
+
+## Shell parts
+# TODO: native review
+libewe-status-network-busy = ქსელთან დაკავშირება
+# TODO: native review
+libewe-status-sync-busy = სინქრონიზაცია
+# TODO: native review
+libewe-status-sync-problem = სინქრონიზაციას თქვენი ყურადღება სჭირდება
+# TODO: native review
+libewe-status-sync-offline = სინქრონიზაცია ხაზგარეშეა
+# TODO: native review
+libewe-status-notifications = { $count } შეტყობინება
+# TODO: native review
+libewe-status-calendar = მოვლენა ერთი საათის განმავლობაში
+# TODO: native review
+libewe-status-wired = სადენიანი ქსელი
+# TODO: native review
+libewe-status-wifi = Wi-Fi
+# TODO: native review
+libewe-status-wifi-on = Wi-Fi, { $network }
+# TODO: native review
+libewe-status-sound = ხმა, { $level } პროცენტი
+# TODO: native review
+libewe-status-sound-muted = ხმა გამორთულია
+# TODO: native review
+libewe-status-mic = მიკროფონი გამოიყენება
+# TODO: native review
+libewe-status-mic-app = { $app } იყენებს მიკროფონს
+# TODO: native review
+libewe-status-bluetooth = Bluetooth
+# TODO: native review
+libewe-status-bluetooth-on = Bluetooth, { $device }
+# TODO: native review
+libewe-status-power-saver = ენერგიის დაზოგვა
+# TODO: native review
+libewe-status-power-balanced = დაბალანსებული რეჟიმი
+# TODO: native review
+libewe-status-power-performance = მაქსიმალური წარმადობა
+# TODO: native review
+libewe-status-battery = ბატარეა, { $percent } პროცენტი
+# TODO: native review
+libewe-status-battery-charging = ბატარეა, { $percent } პროცენტი, იტენება
+# TODO: native review
+libewe-workspace-chip = სამუშაო სივრცე { $number }, მიმოხილვის გახსნა
+# TODO: native review
+libewe-tile-details = { $feature }: დეტალები
+# TODO: native review
+libewe-notification-reply = პასუხი
+# TODO: native review
+libewe-notification-send = გაგზავნა
+# TODO: native review
+libewe-notification-more = კიდევ { $count } — { $app }
+# TODO: native review
+libewe-osd-muted = დადუმებულია
+# TODO: native review
+libewe-widget-pinned = მიმაგრებული
+# TODO: native review
+libewe-widget-lock = ჩაკეტვა
+# TODO: native review
+libewe-widget-hide = დამალვა
+# TODO: native review
+libewe-widget-move = გადატანა
+# TODO: native review
+libewe-widget-unlock = განბლოკვა
+# TODO: native review
+libewe-widget-pin = ფანჯრების ზემოთ მიმაგრება
+# TODO: native review
+libewe-widget-unpin = მოხსნა

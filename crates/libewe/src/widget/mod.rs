@@ -62,6 +62,17 @@ pub mod wallpaper_picker;
 pub mod wifi_picker;
 pub mod wizard;
 
+// Shell parts (RFC-016 §4.3): what the shell and its plugins draw on the
+// bar, the dock, Quick settings, notifications, the OSD, the desktop
+pub mod bar;
+pub mod desktop_widget;
+pub mod dock;
+pub mod notification;
+pub mod osd;
+pub mod quick_tile;
+pub mod status_glyph;
+pub mod workspace_chip;
+
 // Form controls (feat/controls)
 pub mod accent_picker;
 pub mod choice;
@@ -151,18 +162,31 @@ pub use toolbar::{Tool, ToolChoice, ToolElement, ToolItem, Toolbar, tool, tool_c
 pub use tree::{TreeNode, TreeView, tree, tree_node};
 
 pub use anchor::{MenuAt, Placement, Trigger};
+pub use bar::{
+    BarModule, BarSize, BarStrip, QuickSettingsButton, TrayItem, bar_icon_module, bar_module, bar_separator, bar_strip,
+    quick_settings_button, tray, tray_item, tray_item_with,
+};
 pub use calendar::{Calendar, Date, DateText, Time, Weekday, calendar};
 pub use datetime::{DatePicker, HourCycle, TimeField, TimeSegment, date_picker, time_field};
+pub use desktop_widget::{DesktopWidget, desktop_widget};
 pub use dialog::{Dialog, DialogSize, Sheet, SheetSide, alert_dialog, dialog, modal, sheet, with_sheet};
+pub use dock::{DockIcon, DockItem, DockSize, DockWindow, dock, dock_app, dock_item, dock_separator, dock_window};
 pub use drop_zone::{
     DropState, FileDrop, FileDropEvent, FileDropZone, FileRow, file_drop_events, file_drop_zone, file_row,
 };
 pub use menu::{
     ContextMenu, Menu, MenuButton, MenuItem, MenuLayer, context_menu, menu, menu_at, menu_button, menu_item,
 };
+pub use notification::{Notification, Urgency, notification};
+pub use osd::{Osd, OsdKind, osd};
 pub use popover::{Popover, popover, popover_button, with_popover};
+pub use quick_tile::{
+    QuickPageHead, QuickTile, QuickTileSmall, quick_page_head, quick_tile, quick_tile_small, quick_tiles,
+};
+pub use status_glyph::{Indicator, PowerProfile, SoundOutput, StatusGlyph, SyncState, status_glyph};
 pub use toast::{Toast, ToastEvent, ToastId, Toasts, toast, toaster};
 pub use tooltip::{Tip, Tooltip, TooltipPosition, tip, tooltip};
+pub use workspace_chip::{WorkspaceChip, workspace_chip};
 // `rich_text` (the function and the `rich_text!` macro) is libewe's: iced's
 // `Rich` that reports its words to operations (`ewe::test::Ui::has_text`)
 pub use crate::rich_text;

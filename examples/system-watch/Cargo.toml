@@ -1,0 +1,16 @@
+[package]
+name = "example-system-watch"
+description = "system-watch: every ewe-system model as JSON lines, as it changes"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[[bin]]
+name = "system-watch"
+path = "src/main.rs"
+
+[dependencies]
+ewe-system = { workspace = true, features = ["default", "fake"] }
+serde = { workspace = true }
+serde_json = { workspace = true }

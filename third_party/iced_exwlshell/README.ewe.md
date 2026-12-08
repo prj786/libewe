@@ -1,0 +1,42 @@
+# iced_exwlshell 0.21.4, vendored for ewe
+
+The crates.io release of iced_exwlshell (repo
+`github.com/waycrate/exwlshelleventloop`, crate `iced_exwlshell` 0.21.4, MIT):
+iced 0.14's runtime on Wayland's "extra shells" — layer-shell surfaces,
+xdg_popups on them, the session lock, input regions. It is what
+`ewe::shell` (libewe, feature `shell`) runs on.
+
+**Why vendored** (RFC-016 §4.1, §10): one main maintainer and an API that
+moved 0.18 → 0.21 in seven months. libewe pins it here and owns it; an
+upstream release is taken by diffing it against this copy, not by a version
+bump.
+
+The stack, all from the same upstream release, all in `third_party/`:
+
+| crate | what | ewe's changes |
+|---|---|---|
+| `iced_exwlshell` | the iced runtime | one action: the text around the caret for the input method |
+| `exwlshellev` | the Wayland event loop under it | a locker that exits keeps the session locked; the caret rectangle and the surrounding text reach the input method (`ewe:` in `src/lib.rs`) |
+| `iced_wayland_subscriber` | outputs, surfaces and lock state as a broadcast | none in the source |
+| `iced_exwlshell_macros` | `#[to_exwlshell_message]` | none; `ewe::shell` does not use it (its runtime has its own message type), kept so the `macros` feature resolves to this release |
+
+`waycrate_xkbkeycode` and `iced_exdevtools` (0.21.4, the same release) stay on
+crates.io: small, and nothing to change in them.
+
+What was changed in this crate:
+
+- `ExWlShellCustomAction::SetSurroundingText { text, cursor, anchor }`
+  (`src/actions.rs`, handled in `src/window.rs`): iced's `InputMethod`
+  carries only the caret's rectangle, so `ewe::shell` sends the focused
+  field's text and caret (libewe's text field reports them) through this
+  action to text-input-v3's `set_surrounding_text`. The `#[to_exwlshell_message]`
+  macro does not know it; only libewe's runtime sends it.
+- `Cargo.toml`: the three sibling crates are `path` dependencies (each with
+  `# ewe:`), so an app that depends on libewe gets this stack without patch
+  lines of its own; the macro test (`tests/`) and the dev-dependencies are
+  gone (the crate is not a workspace member and is not tested here).
+- `LICENSE`: the crate tarball ships none; its `Cargo.toml` says MIT. The
+  text is the standard MIT licence with the authors the manifest names.
+
+Search for `ewe:` to see every change. `Cargo.toml.orig` is upstream's own
+manifest (workspace-inherited), kept for diffing.

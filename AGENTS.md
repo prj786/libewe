@@ -11,16 +11,21 @@ what is specific to this repo.
 
 | path | what |
 |---|---|
-| `crates/ewe-tokens/` | the v3 design tokens, typed; reads + watches `~/.config/quickshell/theme-tokens.json`; no UI toolkit |
-| `crates/ewe-desktop/` | desktop integration, no UI toolkit: `ewe.conf` (read by dotted key, watched, written only through `ewe-conf set`), app state (`$XDG_STATE_HOME/<app-id>/`), XDG, desktop entries, icon theme, default apps (`mimeapps.list`, read only), open, `recently-used.xbel`, portals, notifications, Fluent i18n, panic → journal; libewe wraps it as `ewe::{desktop,dialog,notify,i18n}` |
+| `crates/ewe-theme/` | the theme engine (RFC-016 §7): scheme + accent → every v3 token, `theme-tokens.json`, `tokens.css`, and every toolkit's config (`ewe-theme toolkits`); the `ewe-theme` CLI, byte-identical to ewe's Python `bin/ewe-theme` (`tools/parity-ewe-theme.sh`); no UI toolkit |
+| `crates/ewe-tokens/` | the v3 design tokens, typed; reads + watches `~/.config/quickshell/theme-tokens.json`, falls back to Ewe Dark/Light from `ewe-theme`; no UI toolkit |
+| `crates/ewe-conf/` | `ewe.conf`'s one reader and writer (lib `ewe_conf` + the `ewe-conf` CLI, ported from ewe's Python tool and byte-identical to it): the schema as data (`ewe-conf schema` → JSON Schema), read, write, the key-by-key merge, sync (feature `sync`), the generated files; held to ewe's suites by `tools/parity-ewe-conf.sh` and to the Python tool by `tools/diff-ewe-conf.sh` |
+| `crates/ewe-desktop/` | desktop integration, no UI toolkit: `ewe.conf` (read by dotted key, watched, written in process through the `ewe-conf` library), app state (`$XDG_STATE_HOME/<app-id>/`), XDG, desktop entries, icon theme, default apps (`mimeapps.list`, read only), open, `recently-used.xbel`, portals, notifications, Fluent i18n, panic → journal; libewe wraps it as `ewe::{desktop,dialog,notify,i18n}` |
 | `crates/libewe/` (lib `ewe`) | the toolkit: `theme` (Theme + every iced Catalog), `font`, `icon`, `typography`, `widget/*` (components; `virtual_list` for data at scale), `focus` (Tab order, ring, scroll into view), `selection` (the selection model), `shortcuts` (the shortcut map), `app` (runtime: windows, remembered sizes, shortcuts); `API.md` is the builder vocabulary every component follows |
 | `examples/gallery/` | `ewe-gallery` (every component, a real app) and `ewe-shot` (headless PNGs, golden hashes in `tests/golden/`); its `data` page is the 100 000-row list, the grid, the shortcut map and a second window |
 | `examples/hello/`, `examples/notes/` | the smallest app, and a small real one (rail, list, editor, dialog, toast, search, settings, i18n) |
 | `crates/cargo-ewe/` | `cargo ewe new / check / shot / lint`; the app templates are in `templates/` |
 | `crates/libewe/src/test*` | `ewe::test` (feature `test-utils`): simulator helpers, pinned schemes, goldens, the shot runner |
+| `crates/libewe/src/shell/` | `ewe::shell` (feature `shell`): layer-shell surfaces declared by the shell and reconciled by the runtime (`plan.rs`, pure and tested), measured before they open (`measure.rs`), input masks and popup anchors (`widgets.rs`), the focus grab (`grab.rs`, `protocols/`), the session lock; `examples/shell-demo` runs it |
+| `third_party/` | vendored and patched crates, each with a `README.ewe.md`: `iced_tiny_skia` (damage, clip-mask cache, shadows inside the damage), `softbuffer` (ARGB8888), and iced_exwlshell 0.21.4's stack (`iced_exwlshell`, `exwlshellev`, `iced_wayland_subscriber`, `iced_exwlshell_macros`) |
+| `tools/transfer-peer`, `tools/im-peer` | test peers for a nested compositor: drops, drags, a virtual pointer and keyboard; a stand-in input method |
 | `docs/GUIDE.md` | the developer guide |
 | `assets/fonts/` | Geist/Geist Mono static instances + Lucide.ttf (generated, see `tools/`) |
-| `tools/` | `gen-defaults.sh` (built-in schemes from the real `ewe-theme`), `gen-lucide.py`, `font-instance.py` |
+| `tools/` | `parity-ewe-theme.sh` (the Rust engine against ewe's Python one, byte for byte), `gen-lucide.py`, `font-instance.py` |
 
 ## The design system is the spec
 
@@ -73,7 +78,7 @@ so in your report and pick the closest documented pattern.
 ```sh
 cargo build --workspace
 cargo test --workspace
-cargo clippy --workspace
+cargo clippy --workspace --all-features
 # portals + notifications against a fake server on a PRIVATE bus (never your session):
 EWE_DESKTOP_PRIVATE_BUS=1 dbus-run-session -- cargo test -p ewe-desktop --test bus -- --ignored
 ICED_TEST_BACKEND=tiny-skia cargo run -q -p libewe-gallery --bin ewe-shot -- --out target/shots <page-slug>…

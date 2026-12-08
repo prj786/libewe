@@ -26,6 +26,8 @@ use ewe::widget::{
 mod controls_tests;
 pub mod pages;
 #[cfg(test)]
+mod shell_tests;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod tests_data;
@@ -33,6 +35,10 @@ mod tests_data;
 mod tests_display;
 
 pub use pages::Page;
+
+/// The gallery runs as an app (`ewe-gallery`), not in a screenshot or a test:
+/// the System page joins the rail and its models come from the system.
+pub static LIVE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// The gallery's "today": the design system's views are dated 17 September 2026.
 pub const TODAY: Date = ewe::widget::calendar::date(2026, 9, 17);
@@ -79,6 +85,8 @@ pub enum Message {
     Settings(pages::settings::Msg),
     /// The Transfer page (drops in, drags out, the files clipboard).
     Transfer(pages::transfer::Msg),
+    /// The System page: a model from a watcher.
+    System(pages::system::Msg),
 }
 
 #[derive(Default)]
@@ -108,6 +116,7 @@ pub struct Gallery {
     pub cards: pages::cards::State,
     pub settings: pages::settings::State,
     pub transfer: pages::transfer::State,
+    pub system: pages::system::State,
 }
 
 impl Gallery {
@@ -133,8 +142,9 @@ impl Gallery {
     /// A gallery with the demo state the screenshots show (switches on, a value
     /// typed, a slider part-way).
     pub fn demo(page: Page) -> Gallery {
-        let mut g = Gallery { page, ..Gallery::default() };
+        let mut g = Gallery { page, system: pages::system::State::demo(), ..Gallery::default() };
         g.toggles.insert("night-light", true);
+        g.toggles.insert("qs-wifi", true);
         g.toggles.insert("check-a", true);
         g.toggles.insert("switch-a", true);
         g.texts.insert("name", "ewe-laptop".into());
@@ -213,6 +223,7 @@ impl Gallery {
             Message::Transfer(m) => {
                 let _ = pages::transfer::update(&mut self.transfer, m);
             }
+            Message::System(m) => self.system.update(m),
         }
     }
 
@@ -271,7 +282,11 @@ impl App for Gallery {
 
     fn init(core: &Core) -> (Self, Task<Message>) {
         let page = core.args.value("--page").and_then(Page::from_slug).unwrap_or_default();
-        (Gallery::demo(page), Task::none())
+        let mut g = Gallery::demo(page);
+        if LIVE.load(std::sync::atomic::Ordering::SeqCst) {
+            g.system = pages::system::State::live();
+        }
+        (g, Task::none())
     }
 
     fn update(&mut self, core: &Core, message: Message) -> Task<Message> {
@@ -317,6 +332,12 @@ impl App for Gallery {
             file_drop_events().map(Message::Drop),
             self.settings.subscription().map(Message::Settings),
             pages::transfer::subscription().map(Message::Transfer),
+            // the system's watchers run only while their page is on screen
+            if self.page == Page::System {
+                self.system.subscription().map(Message::System)
+            } else {
+                Subscription::none()
+            },
         ])
     }
 

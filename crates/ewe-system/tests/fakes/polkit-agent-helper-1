@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# A stand-in for polkit's polkit-agent-helper-1, for tests only. It never
+# touches PAM or polkit: it speaks the helper's line protocol (see
+# ewe-system/src/polkit.rs) and checks the answer against the lock screen's
+# fake password. Copy it into a test folder (the agent runs
+# Helper::Exec(<folder>/polkit-agent-helper-1)); its state lives next to it:
+#
+#   password           the right answer (trimmed; no file: every answer is wrong)
+#   polkit-wrong       wrong answers in a row (like pam_faillock's tally)
+#   polkit-ask         optional: what to ask; "code" asks a visible question first
+#   calls              "polkit-helper ok|wrong|locked <user>" (never the answer)
+#
+# Like pam_faillock with deny=3: after three wrong answers the next attempt
+# fails before asking, with faillock's message. A wrong answer takes 0.8 s
+# (PAM's fail delay), so the "Checking" state can be seen.
+set -u
+dir="$(cd "$(dirname "$0")" && pwd)"
+user="${1:-}"
+[ -n "$user" ] || { echo FAILURE; exit 1; }
+IFS= read -r _cookie || { echo FAILURE; exit 1; }
+wrong=$(cat "$dir/polkit-wrong" 2>/dev/null || echo 0)
+if [ "$wrong" -ge 3 ]; then
+  echo "PAM_ERROR_MSG The account is locked due to 3 failed logins."
+  echo "PAM_ERROR_MSG (10 minutes left to unlock)"
+  echo "polkit-helper locked $user" >> "$dir/calls"
+  echo FAILURE; exit 1
+fi
+if [ "$(cat "$dir/polkit-ask" 2>/dev/null)" = code ]; then
+  echo "PAM_TEXT_INFO A code was sent to your phone."
+  echo "PAM_PROMPT_ECHO_ON Verification code:"
+  IFS= read -r _code || { echo FAILURE; exit 1; }
+fi
+echo "PAM_PROMPT_ECHO_OFF Password: "
+IFS= read -r answer || { echo FAILURE; exit 1; }
+expected="$(tr -d '\n' < "$dir/password" 2>/dev/null || true)"
+if [ -n "$expected" ] && [ "$answer" = "$expected" ]; then
+  echo 0 > "$dir/polkit-wrong"
+  echo "polkit-helper ok $user" >> "$dir/calls"
+  echo SUCCESS
+else
+  sleep 0.8
+  echo $((wrong + 1)) > "$dir/polkit-wrong"
+  echo "polkit-helper wrong $user" >> "$dir/calls"
+  echo FAILURE
+fi

@@ -93,10 +93,15 @@ pub mod focus;
 pub mod font;
 pub mod i18n;
 pub mod icon;
+mod ime;
 pub mod motion;
 pub mod notify;
 pub mod selection;
+#[cfg(feature = "shell")]
+pub mod shell;
 pub mod shortcuts;
+#[cfg(feature = "system")]
+pub mod system;
 pub mod theme;
 pub mod transfer;
 pub mod typography;

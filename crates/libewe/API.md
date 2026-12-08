@@ -50,7 +50,10 @@ password's show/hide eye: `bool`), `on_enable` (Wi-Fi's "Turn on Wi-Fi"),
 `on_accept` / `on_reject` (a Bluetooth pairing request's Pair or Allow / Cancel
 or Deny, and Enter / Esc), `on_duplicate` / `on_export` (a Scheme card's menu;
 its Remove is `on_remove`), `on_add` (a picker's "add" tile: Wallpaper
-picker's Add picture).
+picker's Add picture), `on_details` (a Quick settings tile's chevron, and a
+right click on the tile: open its page), `on_menu` also names a tray icon's
+right click (its menu), `on_pin` / `on_lock` (a desktop widget's pin and lock,
+each with the state asked for) and `on_hide` (its "Hide" chip).
 
 ### How the app-side cards map their "What a build provides"
 
@@ -177,6 +180,12 @@ so with a `bool`, as `compact(..)` does for the rail:
   | Switch, Slider, Accent picker, Progress bar | md, lg |
   | Tabs | md, sm |
   | Tag, Kbd | sm, md (Tag) / sm, lg (Kbd) |
+
+  The shell's parts have scales of their own, from their cards' "Sizes"
+  tables: `BarSize` (`Small` 36 · `Normal` 40 · `Large` 48: bar modules,
+  the workspace chip, the Quick settings button; `From<ControlSize>` maps
+  md / lg / xl onto them) and `DockSize` (`Small` 40 · `Normal` 48 ·
+  `Large` 64: launchers, window tiles).
 
 - **`IconSize`** (`xs` 12 … `4xl` 64): icon-sized things — Icon, Vector icon
   (`vector_icon(name)`, the file kinds as paths: `.size(..)` or `.px(..)`,
@@ -328,3 +337,26 @@ tab chip's `ellipsis` label truncates, its close button keeps its room —
    (Content widgets added: `Button::GridItem`, `Container::{AppIcon,
    Placeholder, DropTarget, Lifted, SplitDivider, Quote}`.)
 6. A Simulator test for its keyboard path, and shots in both schemes.
+
+## The shell (`ewe::shell`, feature `shell`)
+
+The same rules, for surfaces instead of windows:
+
+- **A surface is data.** `Shell::surfaces(&self, &Core) -> Vec<Surface<M>>`
+  returns every surface wanted now; the runtime opens, changes and closes to
+  match (as `view` returns the widgets and iced diffs them). Hidden is left
+  out. Constructors take what a surface *is* (`Surface::bar(output)`,
+  `Surface::panel(name)`, `Surface::popup(name, parent, anchor)`); setters
+  change its defaults (`layer`, `anchor`, `size`, `max_size`,
+  `exclusive_zone`, `margin`, `keyboard`, `namespace`, `click_through`,
+  `placement`).
+- **Closing is the overlay vocabulary:** `on_close(msg)` is what every way of
+  closing sends (Esc, the compositor dismissing a popup, an outside click),
+  `close_on_outside_click(bool)` turns the outside click on for a panel.
+- **The lock is a state, not a call:** `Shell::locked(&self) -> bool`,
+  answered by `Shell::view_lock`, reported by `Core::lock` and
+  `Shell::lock_changed`.
+- **Wrappers are functions**, as layers are: `input_mask(content)`,
+  `floating(content)` (padded by `shadow_room()`, masked to the content),
+  `anchor(content, key)` (what a popup opens against).
+- `SurfaceId { name, output }` is how `view` is told which surface it draws.

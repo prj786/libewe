@@ -2,27 +2,44 @@
 resolver = "3"
 members = [
     "crates/ewe-tokens",
+    "crates/ewe-theme",
     "crates/ewe-desktop",
+    "crates/ewe-conf",
+    "crates/ewe-system",
     "crates/libewe",
     "crates/cargo-ewe",
     "examples/gallery",
     "examples/hello",
     "examples/notes",
+    "examples/system-watch",
+    "examples/shell-demo",
     "tools/transfer-peer",
+    "tools/im-peer",
 ]
-# a patched copy of a crates.io crate, not ours to lint (third_party/iced_tiny_skia/README.ewe.md)
-exclude = ["third_party/iced_tiny_skia"]
+# patched or vendored copies of crates.io crates, not ours to lint (each has a
+# README.ewe.md: origin, version, licence, our changes)
+exclude = [
+    "third_party/iced_tiny_skia",
+    "third_party/softbuffer",
+    "third_party/iced_exwlshell",
+    "third_party/exwlshellev",
+    "third_party/iced_exwlshell_macros",
+    "third_party/iced_wayland_subscriber",
+]
 
 [workspace.package]
 version = "0.1.0-alpha.1"
 edition = "2024"
 license = "GPL-3.0-or-later"
 repository = "https://github.com/prj786/libewe"
-rust-version = "1.88"
+rust-version = "1.89"
 
 [workspace.dependencies]
 ewe-tokens = { path = "crates/ewe-tokens" }
+ewe-theme = { path = "crates/ewe-theme" }
 ewe-desktop = { path = "crates/ewe-desktop" }
+ewe-conf = { path = "crates/ewe-conf", default-features = false }
+ewe-system = { path = "crates/ewe-system", default-features = false }
 libewe = { path = "crates/libewe" }
 iced = { version = "0.14", default-features = false }
 serde = { version = "1", features = ["derive"] }
@@ -39,3 +56,7 @@ strip = true
 # Apps built on libewe add the same line until iced ships the fix.
 [patch.crates-io]
 iced_tiny_skia = { path = "third_party/iced_tiny_skia" }
+# softbuffer 0.4.8 with its Wayland buffers in ARGB8888, so tiny-skia layer
+# surfaces (`ewe::shell`) can be see-through (third_party/softbuffer/README.ewe.md).
+# Apps built on libewe add the same line until softbuffer releases AlphaMode.
+softbuffer = { path = "third_party/softbuffer" }

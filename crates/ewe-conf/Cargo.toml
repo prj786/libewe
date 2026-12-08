@@ -1,0 +1,44 @@
+[package]
+name = "ewe-conf"
+description = "ewe.conf, the machine as one file: its schema, read, write, the key-by-key merge, sync with the account and the generated files. The library every ewe program links, and the `ewe-conf` CLI."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lib]
+name = "ewe_conf"
+path = "src/lib.rs"
+
+[[bin]]
+name = "ewe-conf"
+path = "src/bin/ewe-conf.rs"
+required-features = ["sync"]
+
+[features]
+default = ["sync"]
+# push / pull / sync / sync-status against the account (Nextcloud WebDAV or
+# Google Drive): an HTTP(S) client. Without it the library reads, writes,
+# merges and generates, and the sync verbs answer "no-sync".
+sync = ["dep:ureq", "dep:rustls", "dep:rustls-native-certs", "dep:base64", "dep:roxmltree"]
+
+[dependencies]
+serde_json = { workspace = true }
+# ewe.conf is TOML; parsed in document order (the file's key order is the
+# order every write keeps)
+toml = { version = "1", default-features = false, features = ["std", "parse", "serde", "preserve_order"] }
+indexmap = "2"
+# the parser's events: tomllib's key order (toml_order.rs)
+toml_parser = "1"
+regex = { version = "1", default-features = false, features = ["std", "unicode"] }
+sha2 = "0.10"
+libc = "0.2"
+tempfile = { workspace = true }
+# rustls with ring (a plain cc build; ureq 3.6's own default is aws-lc, a cmake one)
+ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"], optional = true }
+rustls = { version = "0.23.48", default-features = false, features = ["ring", "std", "tls12", "logging"], optional = true }
+# the system CA store, as Python's urllib used it (a self-hosted Nextcloud with its own CA)
+rustls-native-certs = { version = "0.8", optional = true }
+base64 = { version = "0.22", optional = true }
+roxmltree = { version = "0.20", optional = true }

@@ -14,6 +14,8 @@ name = "ewe"
 ewe-tokens = { workspace = true }
 # ewe.conf, XDG, entries, icons, default apps, portals, notifications, i18n, crash log
 ewe-desktop = { workspace = true }
+# what the desktop is doing: sound, network, Bluetooth, power … (`ewe::system`)
+ewe-system = { workspace = true, optional = true }
 iced = { workspace = true, features = ["wgpu", "tiny-skia", "wayland", "x11", "crisp", "thread-pool", "tokio", "advanced", "svg", "image", "canvas", "lazy", "markdown", "qr_code"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
@@ -39,11 +41,38 @@ rustix = { version = "1", features = ["fs"] }
 iced_test = { version = "0.14", optional = true }
 png = { version = "0.18", optional = true }
 sha2 = { version = "0.10", optional = true }
+# `ewe::shell` (feature `shell`): layer-shell surfaces, popups and the session
+# lock on iced_exwlshell's runtime, vendored in third_party/ (README.ewe.md
+# there); iced's own pieces it needs to measure a surface before it opens
+iced_exwlshell = { path = "../../third_party/iced_exwlshell", version = "0.21.4", default-features = false, optional = true }
+iced_wayland_subscriber = { path = "../../third_party/iced_wayland_subscriber", version = "0.21.4", optional = true }
+iced_graphics = { version = "0.14", optional = true }
+iced_renderer = { version = "0.14", optional = true }
+iced_tiny_skia = { version = "0.14", optional = true }
+# hyprland-focus-grab-v1 (a panel that closes on a click outside): generated
+# from the protocol in protocols/, on the shell's own connection
+wayland-client = { version = "0.31", optional = true }
+wayland-scanner = { version = "0.31", optional = true }
 
 [features]
+# `ewe::system`: what the desktop is doing (ewe-system's models, watched as
+# iced subscriptions). For the shell, ewe Settings, and the gallery's System
+# page; an app that needs none of it leaves it off.
+system = ["dep:ewe-system", "ewe-system/default"]
 # `ewe::test`: Simulator helpers, pinned schemes, screenshots and goldens.
 # For [dev-dependencies] and screenshot tools, never an app's normal build.
 test-utils = ["dep:iced_test", "dep:png", "dep:sha2"]
+# `ewe::shell`: draw a desktop shell — layer-shell surfaces per output, input
+# masks, popups, the session lock. Apps that don't enable it never compile it.
+shell = [
+    "dep:iced_exwlshell",
+    "dep:iced_wayland_subscriber",
+    "dep:iced_graphics",
+    "dep:iced_renderer",
+    "dep:iced_tiny_skia",
+    "dep:wayland-client",
+    "dep:wayland-scanner",
+]
 
 [dev-dependencies]
 iced_test = "0.14"

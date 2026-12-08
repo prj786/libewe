@@ -9,6 +9,8 @@ use crate::text;
 #[derive(Debug)]
 pub struct Engine {
     text_pipeline: text::Pipeline,
+    /// ewe (measuring): shadow pixels computed since the last frame trace.
+    pub(crate) shadow_px: usize,
 
     #[cfg(feature = "image")]
     pub(crate) raster_pipeline: crate::raster::Pipeline,
@@ -20,6 +22,7 @@ impl Engine {
     pub fn new() -> Self {
         Self {
             text_pipeline: text::Pipeline::new(),
+            shadow_px: 0,
             #[cfg(feature = "image")]
             raster_pipeline: crate::raster::Pipeline::new(),
             #[cfg(feature = "svg")]
@@ -92,6 +95,22 @@ impl Engine {
                 shadow_bounds.width as u32,
                 shadow_bounds.height as u32,
             );
+            // ewe: only the shadow's pixels inside this damage region. Each
+            // pixel's value depends on its own position alone, so the part
+            // computed here is exactly the part the clip mask let through
+            // before — upstream computed the whole shadow (a panel's is
+            // ~1.4 MP at 2×) for every region of every frame, then masked
+            // all but the region away: 12.8 ms to raster a Quick settings
+            // panel where 2.1 ms drew it without its shadow.
+            let (x, y, width, height) = {
+                let (x1, y1) = (x + width, y + height);
+                let cx0 = (clip_bounds.x.max(0.0).floor() as u32).max(x);
+                let cy0 = (clip_bounds.y.max(0.0).floor() as u32).max(y);
+                let cx1 = ((clip_bounds.x + clip_bounds.width).max(0.0).ceil() as u32).min(x1);
+                let cy1 = ((clip_bounds.y + clip_bounds.height).max(0.0).ceil() as u32).min(y1);
+                (cx0, cy0, cx1.saturating_sub(cx0), cy1.saturating_sub(cy0))
+            };
+            self.shadow_px += (width as usize) * (height as usize);
             let half_width = physical_bounds.width / 2.0;
             let half_height = physical_bounds.height / 2.0;
 

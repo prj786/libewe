@@ -227,7 +227,8 @@ impl<'a, Message: Clone + 'a> From<TextField<'a, Message>> for Element<'a, Messa
                 if let Some(on_paste) = f.on_paste {
                     input = input.on_paste(on_paste);
                 }
-                input.into()
+                // the text around the caret, for an input method (never a password's)
+                if f.secure { input.into() } else { crate::ime::report_surrounding(input.into(), f.value.clone()) }
             };
             content = content.push(input);
         }
