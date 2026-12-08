@@ -20,6 +20,7 @@ purpose; the API reference is `cargo doc --open` (start at the `ewe` crate).
 10. [Testing](#10-testing)
 11. [Packaging for Arch and ewe-repo](#11-packaging-for-arch-and-ewe-repo)
 12. [Porting a Tauri ewe app](#12-porting-a-tauri-ewe-app)
+13. [Shell surfaces](#13-shell-surfaces)
 
 ---
 
@@ -628,3 +629,137 @@ Things that do not port one to one: arbitrary CSS (a look that is not in a
 card is a question for the design system first), HTML content (use `text`,
 `rich_text`, `markdown`), and web views (an app that must show web pages keeps
 a web view and is not a libewe app yet).
+
+## 13. Shell surfaces
+
+The desktop shell — the bar, the dock, Quick settings, notifications, the OSD,
+the desktop widgets, the lock screen — is a libewe program too, on Wayland's
+layer shell instead of windows: `ewe::shell`, behind the cargo feature
+`shell` (an app that does not enable it never compiles any of it).
+
+```toml
+libewe = { git = "https://github.com/prj786/libewe", features = ["shell"] }
+
+[patch.crates-io]
+iced_tiny_skia = { git = "https://github.com/prj786/libewe" }
+softbuffer = { git = "https://github.com/prj786/libewe" }
+```
+
+The layer-shell runtime is iced_exwlshell 0.21.4 and its event loop,
+vendored in `third_party/` (each with a `README.ewe.md`: origin, licence, our
+changes); softbuffer is patched to ARGB8888 so software-rendered surfaces can
+be see-through. The shell renders with tiny-skia unless `ICED_BACKEND` says
+otherwise (CPU buffers, no GPU context per surface).
+
+### The Shell trait
+
+A shell answers what an app answers — `init`, `update`, `subscription` —
+and two more questions, after every update: **which surfaces it wants now**
+and **what each one shows**.
+
+```rust
+use ewe::prelude::*;
+use ewe::shell::{self, Core, Shell, Surface, SurfaceId};
+
+impl Shell for Desk {
+    type Message = Msg;
+    const ID: &'static str = "ewe-shell";
+    const NAME: &'static str = "ewe";
+    const VERSION: &'static str = env!("CARGO_PKG_VERSION");
+
+    fn init(_: &Core) -> (Self, Task<Msg>) { (Desk::default(), Task::none()) }
+    fn update(&mut self, _: &Core, msg: Msg) -> Task<Msg> { /* … */ Task::none() }
+
+    fn surfaces(&self, core: &Core) -> Vec<Surface<Msg>> {
+        let mut s: Vec<_> = core.outputs.iter().map(|o| Surface::bar(o.id)).collect();
+        if let Some(out) = self.quick_settings {
+            s.push(Surface::panel("quick-settings").on(out).on_close(Msg::CloseQs).close_on_outside_click(true));
+        }
+        s
+    }
+
+    fn view<'a>(&'a self, _: &'a Core, surface: &'a SurfaceId) -> Element<'a, Msg> {
+        match surface.name.as_str() {
+            "bar" => self.bar(surface.output.unwrap()),
+            _ => shell::floating(self.quick_settings_panel()),
+        }
+    }
+}
+
+fn main() -> shell::Result { shell::run::<Desk>() }
+```
+
+The runtime reconciles: a surface that appears in the list opens, one that
+changes moves, resizes or changes layer, one that disappears closes. Hidden
+means **left out** — destroyed, not kept with an empty buffer. Per-output
+surfaces follow hotplug by themselves: `core.outputs` gains and loses
+outputs, `surfaces()` is asked again.
+
+| constructor | defaults (each has a setter) |
+|---|---|
+| `Surface::bar(output)` | layer Top, top edge, full width, its content's height, reserves it, no keyboard |
+| `Surface::dock(output)` | layer Top, bottom centre, content-sized, `window-gap` above the edge, reserves its height |
+| `Surface::panel(name)` | layer Top, top right, content-sized, kept clear of the bar, keyboard on demand |
+| `Surface::overlay(name)` | layer Overlay, bottom centre, content-sized, no keyboard |
+| `Surface::desktop(name, output)` | layer Bottom, the whole output, ignores what others reserve |
+| `Surface::popup(name, parent, anchor)` | an xdg_popup on `parent`, at the widget wrapped in `anchor(.., key)` |
+
+Setters: `.on(output)`, `.layer(..)`, `.anchor(Edges::TOP | Edges::RIGHT)`,
+`.size(Extent, Extent)` (`Content` · `Fill` · `Px`), `.max_size(..)`,
+`.exclusive_zone(Zone::Auto | Respect | Ignore | Px)`, `.margin(Padding)`,
+`.keyboard(Keyboard::None | OnDemand | Exclusive)`, `.namespace(..)`
+(Hyprland's layer rules match it; `ewe:<name>` by default),
+`.click_through(true)`, `.on_close(msg)`, `.close_on_outside_click(true)`,
+`.placement(..)` for popups.
+
+- **Sized to the content.** A `Content` axis is measured from the view
+  before the surface opens (so its first frame is right) and again after
+  every update — the text size or the theme changing resizes it. The view's
+  root must be `Shrink` on that axis. Popups are measured, opened at their
+  anchor `space-xs` off it, and moved when the anchor or the size changes.
+- **Input.** `input_mask(box)` makes the box the surface's input region;
+  everything else on the surface lets clicks through (QML's `mask: Region`).
+  `floating(box)` pads the box by its shadow's reach (`shadow_room()`) and
+  masks to it: a panel's shadow is never cut and never catches a click.
+- **Closing.** `on_close` is sent by Esc (a key no control used), by the
+  compositor dismissing a popup (a click outside), and — with
+  `close_on_outside_click` — by a click anywhere else: the runtime holds a
+  `hyprland-focus-grab-v1` grab on the panel and the bars (a click on a bar
+  is not outside: the bar toggles its panels itself). On a compositor without
+  it, losing the keyboard closes the panel. Then leave it out of `surfaces()`.
+- **The lock.** `fn locked(&self) -> bool` says whether the session should be
+  locked; the runtime locks (`ext-session-lock-v1`) and unlocks to match and
+  draws `view_lock(core, output)` on every output, one plugged in while
+  locked too. `core.lock` says where it stands; `lock_changed` hears the
+  compositor (locked, denied, ended). A shell that exits or crashes while
+  locked leaves the session locked — only an unlock opens it.
+- **Comforts.** The ewe fonts with Geist as the default, the live theme, a
+  focus scope per surface (Tab, Shift+Tab, Escape), motion, the catalogue,
+  `--version`, input methods (the caret rectangle and the text around it are
+  sent to the IM; a password field sends no text).
+
+`EWE_SHELL_TRACE=1` prints one JSON line per surface opened, mapped, changed
+and closed, with milliseconds since start. `examples/shell-demo` is the
+whole thing in 400 lines: a bar per output, Quick settings, a tray menu, a
+dock, the merged taskbar and the lock.
+
+### The shell's parts
+
+The cards the shell and its plugins draw are libewe components like any
+other (`ewe::widget`), with goldens on the gallery's Shell page
+(`ewe-gallery --page=shell`): `bar_strip`, `bar_module`, `bar_separator`,
+`tray_item`, `quick_settings_button` with `status_glyph(Indicator::…)`,
+`workspace_chip`, `quick_tile` / `quick_tile_small` / `quick_tiles` /
+`quick_page_head`, `notification`, `osd`, `dock` / `dock_item` / `dock_app` /
+`dock_window`, `desktop_widget`; a toast is `widget::toast` on an Overlay
+surface.
+
+### Trying it in a nested compositor
+
+`ewe/.claude/skills/run-ewe/driver.sh` (with your own `HS_WORK` and
+`HS_HEADLESS=1`) starts a nested Hyprland; stop the QML shell it starts (its
+pid is in `$HS_WORK/state`) and run the shell with the nest's
+`WAYLAND_DISPLAY` and `HYPRLAND_INSTANCE_SIGNATURE`. `tools/transfer-peer
+pointer --extent W H click X Y` clicks in it (a virtual pointer), `wtype`
+types into the surface that has the keyboard, and `tools/im-peer` is a
+stand-in input method. Never point any of them at your own session.

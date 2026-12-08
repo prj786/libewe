@@ -20,7 +20,7 @@
 //! ```
 
 use ewe::iced::Size;
-use ewe::test::shot::Shots;
+use ewe::test::shot::{Shots, State};
 use libewe_gallery::{Gallery, Page};
 
 fn main() {
@@ -28,7 +28,13 @@ fn main() {
         .size(Size::new(1100.0, 760.0))
         .golden_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/golden"));
     for page in Page::ALL.iter().copied() {
-        shots = shots.state(page.slug(), move || Gallery::demo(page));
+        shots = match page {
+            // the shell parts are one tall page: the bar, then two columns
+            Page::Shell => {
+                shots.push(State::new(page.slug(), move || Gallery::demo(page)).size(Size::new(1100.0, 1560.0)))
+            }
+            _ => shots.state(page.slug(), move || Gallery::demo(page)),
+        };
     }
     shots.run()
 }

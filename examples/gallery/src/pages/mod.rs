@@ -27,6 +27,7 @@ mod layout;
 mod lists;
 pub mod overlays;
 pub mod settings;
+mod shell;
 pub mod transfer;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -49,6 +50,7 @@ pub enum Page {
     Data,
     Cards,
     Settings,
+    Shell,
 }
 
 impl Page {
@@ -70,6 +72,7 @@ impl Page {
         Page::Data,
         Page::Cards,
         Page::Settings,
+        Page::Shell,
     ];
 
     /// The page's name in screenshots and `--page=`.
@@ -92,6 +95,7 @@ impl Page {
             Page::Data => "data",
             Page::Cards => "cards",
             Page::Settings => "settings",
+            Page::Shell => "shell",
         }
     }
 
@@ -128,6 +132,9 @@ static GROUPS: LazyLock<Vec<NavGroup<Page>>> = LazyLock::new(|| {
     ]
 });
 
+// The Shell page (`--page=shell`, `ewe-shot shell`) has no item in the side
+// nav yet: an item there shows on every page and would change every golden.
+// Adding it is one commit that adds the item and re-blesses all of them.
 pub fn groups() -> &'static [NavGroup<Page>] {
     &GROUPS
 }
@@ -151,5 +158,6 @@ pub fn view<'a>(g: &'a Gallery, core: &'a Core) -> Element<'a, Message> {
         Page::Data => data::view(g, core),
         Page::Cards => cards::view(g, core),
         Page::Settings => settings::view(g, core),
+        Page::Shell => shell::view(g, core),
     }
 }

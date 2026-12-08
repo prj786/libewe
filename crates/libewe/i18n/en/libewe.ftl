@@ -242,3 +242,41 @@ libewe-bt-display-title = Type this code on { $device }
 libewe-bt-display-progress = { $typed } of { $total } typed. Type the code on the keyboard, then press Enter.
 libewe-bt-authorize-title = Allow { $device } to connect?
 libewe-bt-authorize-body = { $device } wants to use { $service }.
+
+## Shell parts: the bar's status glyphs (what each says), tiles, notifications, OSD, widgets
+libewe-status-network-busy = Connecting to the network
+libewe-status-sync-busy = Syncing
+libewe-status-sync-problem = Sync needs you
+libewe-status-sync-offline = Sync is offline
+libewe-status-notifications = { $count ->
+    [one] 1 notification
+   *[other] { $count } notifications
+}
+libewe-status-calendar = An event within the hour
+libewe-status-wired = Wired network
+libewe-status-wifi = Wi-Fi
+libewe-status-wifi-on = Wi-Fi, { $network }
+libewe-status-sound = Sound, { $level } percent
+libewe-status-sound-muted = Sound, muted
+libewe-status-mic = The microphone is in use
+libewe-status-mic-app = { $app } is using the microphone
+libewe-status-bluetooth = Bluetooth
+libewe-status-bluetooth-on = Bluetooth, { $device }
+libewe-status-power-saver = Power saver
+libewe-status-power-balanced = Balanced power
+libewe-status-power-performance = Performance power
+libewe-status-battery = Battery, { $percent } percent
+libewe-status-battery-charging = Battery, { $percent } percent, charging
+libewe-workspace-chip = Workspace { $number }, open overview
+libewe-tile-details = { $feature } details
+libewe-notification-reply = Reply
+libewe-notification-send = Send
+libewe-notification-more = { $count } more from { $app }
+libewe-osd-muted = Muted
+libewe-widget-pinned = Pinned
+libewe-widget-lock = Lock
+libewe-widget-hide = Hide
+libewe-widget-move = Move
+libewe-widget-unlock = Unlock
+libewe-widget-pin = Pin above windows
+libewe-widget-unpin = Unpin

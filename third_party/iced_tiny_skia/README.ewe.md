@@ -18,6 +18,18 @@ The crates.io release of iced's software renderer with three changes:
   `EWE_TS_TRACE=1` prints one line per frame (`ts-frame regions= area= layers=
   quads= text= prims= images=`) to see what a frame redraws.
 
+- **A quad's shadow is computed only inside the damage region** (`engine.rs`,
+  `draw_quad`). Upstream computed the whole shadow (an SDF and a smoothstep per
+  pixel) for every damage region of every frame and then masked all but the
+  region away: a panel's ~1.4 MP shadow at 2× cost 12.8 ms a frame against
+  2.1 ms without it (RFC-016 Phase 0). Each pixel depends on its own position
+  alone, so the pixels drawn are the same; a slider moving in Quick settings
+  now computes its ~900 shadow pixels, not 95 040. Measured with
+  `ewe-shell-demo` (Quick settings open, its slider moving 10× a second, 10 s,
+  release build, nested Hyprland): 2.5–3.0 % CPU → 0.8–1.1 % at scale 1,
+  9.5–11.9 % → 1.4 % at scale 2. `EWE_TS_TRACE=1` prints `shadow_px=` (shadow
+  pixels computed in the frame).
+
 Search for `ewe:` to see the changes. libewe's workspace and the apps built on
 it patch crates.io with this copy (`[patch.crates-io]`) until iced ships the
 fix. Licence: MIT, iced's (`LICENSE`).

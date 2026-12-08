@@ -26,6 +26,8 @@ use ewe::widget::{
 mod controls_tests;
 pub mod pages;
 #[cfg(test)]
+mod shell_tests;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod tests_data;
@@ -135,6 +137,7 @@ impl Gallery {
     pub fn demo(page: Page) -> Gallery {
         let mut g = Gallery { page, ..Gallery::default() };
         g.toggles.insert("night-light", true);
+        g.toggles.insert("qs-wifi", true);
         g.toggles.insert("check-a", true);
         g.toggles.insert("switch-a", true);
         g.texts.insert("name", "ewe-laptop".into());
