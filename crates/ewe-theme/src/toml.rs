@@ -58,12 +58,10 @@ impl Src {
         self.s.get(pos).copied()
     }
     fn starts(&self, pos: usize, lit: &str) -> bool {
-        let mut i = pos;
-        for c in lit.chars() {
+        for (i, c) in (pos..).zip(lit.chars()) {
             if self.at(i) != Some(c) {
                 return false;
             }
-            i += 1;
         }
         true
     }

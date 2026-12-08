@@ -899,13 +899,12 @@ fn guard(rec: &Map, remote: Option<&Map>, cfg: &Cfg, force: bool) -> Option<&'st
     }
     let mut known = py_eq(&pget_or(rec, "provider", "google".into()), &Value::str(cfg.provider.clone()))
         && pget(rec, "id").truthy();
-    let same;
-    if cfg.provider == "google" {
+    let same = if cfg.provider == "google" {
         known = known && py_eq(pget(rec, "id"), pget(remote, "id")) && pget(rec, "remote_modified").truthy();
-        same = known && py_eq(pget(rec, "remote_modified"), pget(remote, "modifiedTime"));
+        known && py_eq(pget(rec, "remote_modified"), pget(remote, "modifiedTime"))
     } else {
-        same = known && py_eq(pget(rec, "id"), pget(remote, "id"));
-    }
+        known && py_eq(pget(rec, "id"), pget(remote, "id"))
+    };
     if !known {
         Some("remote-exists")
     } else if !same {
