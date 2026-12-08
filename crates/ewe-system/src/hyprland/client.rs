@@ -467,19 +467,29 @@ mod tests {
         let (tx, rx) = mpsc::channel::<Option<String>>();
         std::thread::spawn(move || {
             let mut conn: Option<UnixStream> = None;
+            // lines sent before the watcher has connected wait for it: a
+            // test that sent one too early used to lose it (flaky under load)
+            let mut pending: Vec<String> = Vec::new();
             ev.set_nonblocking(true).unwrap();
             loop {
-                if let Ok((c, _)) = ev.accept() {
+                if let Ok((mut c, _)) = ev.accept() {
+                    for line in pending.drain(..) {
+                        let _ = c.write_all(line.as_bytes());
+                    }
                     conn = Some(c);
                 }
                 match rx.recv_timeout(Duration::from_millis(20)) {
                     // None: drop the connection (Hyprland restarting)
-                    Ok(None) => conn = None,
-                    Ok(Some(line)) => {
-                        if let Some(c) = conn.as_mut() {
+                    Ok(None) => {
+                        conn = None;
+                        pending.clear();
+                    }
+                    Ok(Some(line)) => match conn.as_mut() {
+                        Some(c) => {
                             let _ = c.write_all(line.as_bytes());
                         }
-                    }
+                        None => pending.push(line),
+                    },
                     Err(mpsc::RecvTimeoutError::Timeout) => {}
                     Err(_) => return,
                 }
