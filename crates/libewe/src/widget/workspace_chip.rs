@@ -1,21 +1,23 @@
 //! The workspace chip at the start of the bar (`Workspace indicator` card).
 //!
 //! A `control-lg` chip (`control-xl` in the large bar), `space-s` side
-//! padding, `primary` radius: the focused workspace's number in 13px weight
-//! 600 `text-primary` with tabular numbers, and a 16 × 2px `accent`
+//! padding (`space-s` + `space-xs` in the large bar), `primary` radius: the
+//! focused workspace's number in 13px (15px) weight 600 `text-primary` with
+//! tabular numbers, centred in the chip, and a 16 × 2px `accent`
 //! underline `space-xs` above the chip's bottom edge — always there, it marks
 //! the chip as "where you are". Hovered `surface-hover`, `surface-pressed`
 //! while the Overview is open, the focus ring on its edge. A click opens or
 //! closes the Overview (`on_press`). Its accessible name is "Workspace 1,
 //! open overview".
 
-use iced::widget::{button as iced_button, column, container, text};
-use iced::{Alignment, Length};
+use iced::Size;
+use iced::widget::button as iced_button;
 
 use crate::focus::{Ring, focusable};
-use crate::theme::{self, Button as BtnClass, Container, Text as TextClass};
-use crate::widget::bar::BarSize;
+use crate::theme::{self, Button as BtnClass, Text as TextClass};
+use crate::widget::bar::{BarSize, Cell, Mark};
 use crate::widget::tooltip::tooltip;
+use crate::widget::typeset::typeset;
 use crate::{Element, font, tr};
 
 /// The chip. Build with [`workspace_chip`].
@@ -57,29 +59,29 @@ impl<'a, Message: Clone + 'a> From<WorkspaceChip<Message>> for Element<'a, Messa
         let t = theme::tokens();
         let s = &t.size;
         let h = w.size.module();
-        let (font_size, line) = if w.size == BarSize::Large { (s.font_lg, s.line_lg) } else { (s.font_md, s.line_md) };
-        let number = text(w.number.to_string())
-            .size(font_size)
-            .line_height(iced::widget::text::LineHeight::Absolute(line.into()))
+        let number = typeset(w.number.to_string())
+            .size(w.size.text())
             .font(font::sans(font::weight(600)))
+            .tabular()
             .class(TextClass::Primary);
-        let underline = container(crate::widget::space().width(s.space_md).height(t.shape.border_2))
-            .class(Container::fill_rounded(t.color.accent, t.shape.border_2));
-        // the number centred in the chip, the underline `space-xs` above its
-        // bottom edge
-        let body = column![
-            container(number).center_y(Length::Fill),
-            container(underline).padding(iced::Padding { bottom: s.space_xs, ..iced::Padding::ZERO }),
-        ]
-        .align_x(Alignment::Center)
-        .height(h);
-        let btn = iced_button(container(body).center_x(Length::Shrink))
-            .padding([0.0, s.space_s])
-            .height(h)
-            .width(Length::Shrink)
+        // a bar module: the number centred in the whole chip, the underline
+        // `space-xs` above its bottom edge, centred under it
+        let cell = Cell {
+            content: number.into(),
+            min: Size::new(h, h),
+            pad: Size::new(w.size.padding(), s.space_xxs),
+            mark: Some(Mark {
+                size: Size::new(s.space_md, t.shape.border_2),
+                bottom: s.space_xs,
+                radius: t.shape.border_2,
+                color: t.color.accent,
+            }),
+            row: false,
+        };
+        let chip = iced_button(Element::from(cell))
+            .padding(0)
             .on_press_maybe(w.on_press.clone())
             .class(BtnClass::BarModule { open: w.overview_open });
-        let chip = crate::widget::bounded(btn).min_width(h);
         let chip = focusable(chip).on_activate_maybe(w.on_press).ring(Ring::Inside).radius(t.shape.primary);
         tooltip(chip, tr!("libewe-workspace-chip", number = w.number)).into()
     }

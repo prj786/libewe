@@ -88,9 +88,10 @@ fn bar_parts_are_tab_stops_in_order() {
 
 #[test]
 fn the_clock_is_inside_the_quick_settings_button() {
+    // the date and the time, two fields (`Bar.qml`: `space-s` apart)
     let mut s = sim(quick_settings_button([], "Thu 17 Sep  16:18").on_press(Msg::Press("quick-settings")));
-    assert!(s.find("Thu 17 Sep  16:18").is_ok());
-    let _ = s.click("Thu 17 Sep  16:18");
+    assert!(s.find("Thu 17 Sep").is_ok() && s.find("16:18").is_ok());
+    let _ = s.click("16:18");
     assert_eq!(messages(s), [Msg::Press("quick-settings")]);
 }
 

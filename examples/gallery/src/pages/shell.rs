@@ -1,18 +1,19 @@
 //! Shell: what the desktop shell and its plugins draw (RFC-016 §4.3) — the
 //! bar (strip, modules, divider, tray, workspace chip, the Quick settings
 //! button with its status glyphs and the clock), Quick settings tiles and a
-//! page head, notifications, a toast, the OSD, the dock and a desktop
-//! widget's frame. On a real desktop they sit on layer-shell surfaces
+//! page head, notifications, a toast, the OSD, the dock, a desktop widget's
+//! frame and the launcher. On a real desktop they sit on layer-shell surfaces
 //! (`ewe::shell`); here they are drawn in a window, as the cards show them.
 
 use ewe::app::Core;
 use ewe::prelude::*;
 use ewe::theme::{Container, Text as TextClass};
 use ewe::widget::{
-    BarSize, DockSize, Indicator, OsdKind, PowerProfile, SoundOutput, SyncState, Urgency, bar_icon_module, bar_module,
-    bar_separator, bar_strip, column, container, desktop_widget, dock, dock_app, dock_item, dock_separator,
-    dock_window, notification, osd, page, quick_page_head, quick_settings_button, quick_tile, quick_tile_small,
-    quick_tiles, row, section_header, status_glyph, toast, tray, tray_item, workspace_chip,
+    BarSize, ControlSize, DockSize, Indicator, OsdKind, PowerProfile, SoundOutput, SyncState, Urgency, app_icon,
+    bar_icon_module, bar_module, bar_separator, bar_strip, column, container, desktop_widget, dock, dock_app,
+    dock_item, dock_separator, dock_window, launcher, launcher_footer, launcher_result, launcher_search, notification,
+    osd, page, quick_page_head, quick_settings_button, quick_tile, quick_tile_small, quick_tiles, row, search_field,
+    section_header, status_glyph, toast, tray, tray_item, workspace_chip,
 };
 
 use crate::{Gallery, Message};
@@ -62,12 +63,13 @@ fn one_bar<'a>(g: &'a Gallery, size: BarSize, bottom: bool, open: bool) -> Eleme
     let end = row![
         tray([
             tray_item("message-circle", "Slack")
+                .size(size)
                 .on_press(Message::Press("tray-slack"))
                 .on_menu(Message::Press("tray-menu"))
                 .into(),
-            tray_item("key-round", "1Password").on_press(Message::Press("tray-1p")).into(),
+            tray_item("key-round", "1Password").size(size).on_press(Message::Press("tray-1p")).into(),
         ]),
-        bar_separator(),
+        bar_separator().size(size),
         bar_icon_module("download", "Updates, 12 available").size(size).on_press(Message::Press("updates")),
         bar_module(label("US")).size(size).label("Keyboard layout, English (US)").on_press(Message::Press("layout")),
         quick_settings_button(indicators(g).into_iter().map(status_glyph), CLOCK)
@@ -77,7 +79,7 @@ fn one_bar<'a>(g: &'a Gallery, size: BarSize, bottom: bool, open: bool) -> Eleme
     ]
     .spacing(s.space_xs)
     .align_y(Alignment::Center);
-    bar_strip(start, end).bottom(bottom).into()
+    bar_strip(start, end).size(size).bottom(bottom).into()
 }
 
 fn bars<'a>(g: &'a Gallery) -> Element<'a, Message> {
@@ -219,12 +221,39 @@ fn osds<'a>(g: &'a Gallery) -> Element<'a, Message> {
     column![
         osd(OsdKind::Volume, g.slide("osd-volume", 64.0)).on_change(|v| Message::Slide("osd-volume", v)),
         osd(OsdKind::Volume, 64.0).muted(true),
+        osd(OsdKind::Volume, 40.0),
         osd(OsdKind::Brightness, 30.0).on_change(|v| Message::Slide("osd-bright", v)),
         osd(OsdKind::Layout, 0.0).label("Georgian").code("KA"),
         osd(OsdKind::CapsLock, 0.0).label("Caps Lock on"),
     ]
     .spacing(s.space_s)
     .into()
+}
+
+/// The launcher's panel (`Launcher` card, the shell's): the xl bare search
+/// field, results — the selected one with its Enter key —, the key hints.
+fn launchers<'a>(g: &'a Gallery) -> Element<'a, Message> {
+    let t = ewe::theme::tokens();
+    let field = search_field("Search apps, settings and files", g.text("launcher"))
+        .size(ControlSize::Xl)
+        .bare(true)
+        .shortcut_always(["Esc"])
+        .on_input(|v| Message::Text("launcher", v));
+    let line = container(ewe::widget::space().width(Length::Fill).height(t.shape.border_1))
+        .class(Container::fill(t.color.border_subtle));
+    let results = column![
+        launcher_result(app_icon("org.example.Terminal"), "kitty", "Terminal emulator")
+            .selected(true)
+            .on_press(Message::Press("kitty")),
+        launcher_result(app_icon("org.example.Folder"), "reports", "~/Documents").on_press(Message::Press("folder")),
+    ]
+    .padding(Padding::from([t.size.space_xs, 0.0]));
+    launcher(column![
+        launcher_search(field),
+        line,
+        results,
+        launcher_footer([(vec!["↑", "↓"], "Move"), (vec!["Enter"], "Open"), (vec!["Esc"], "Close")]),
+    ])
 }
 
 fn docks<'a>(g: &'a Gallery) -> Element<'a, Message> {
@@ -315,6 +344,8 @@ pub fn view<'a>(g: &'a Gallery, _core: &'a Core) -> Element<'a, Message> {
         .push(section_header("Bar").overline())
         .push(bars(g))
         .push(row![left, right].spacing(s.space_lg))
+        .push(section_header("Launcher").overline())
+        .push(launchers(g))
         .max_width(1040.0)
         .into()
 }

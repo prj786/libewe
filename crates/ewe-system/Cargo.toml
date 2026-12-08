@@ -13,7 +13,7 @@ rust-version.workspace = true
 [features]
 default = [
     "sound", "network", "bluetooth", "power", "session", "notifications", "tray", "mpris",
-    "polkit", "pam", "hyprland", "sharing", "ssh", "sync", "game", "ime", "updates",
+    "polkit", "pam", "hyprland", "sharing", "ssh", "sync", "game", "ime", "updates", "kdeconnect",
 ]
 # zbus 5 on its async-io runtime, connected without the `blocking` thread pool
 dbus = ["dep:zbus", "dep:futures-lite", "dep:async-io"]
@@ -44,6 +44,8 @@ sync = []
 game = []
 ime = ["dbus"]
 updates = []
+# KDE Connect's phones (read only; never starts kdeconnectd)
+kdeconnect = ["dbus"]
 # scripted models for tests, screenshots and the gallery (`ewe_system::fake`)
 fake = []
 

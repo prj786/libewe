@@ -61,6 +61,7 @@
 
 #![warn(missing_docs)]
 
+mod clock;
 mod grab;
 mod measure;
 mod output;
@@ -71,6 +72,7 @@ mod widgets;
 
 use iced::{Size, Subscription, Task, window};
 
+pub use clock::minutes;
 pub use output::{Output, OutputId};
 pub use runtime::run;
 pub use surface::{Edges, Extent, Keyboard, Kind, Layer, Placement, Surface, SurfaceId, Zone};

@@ -16,13 +16,14 @@
 //!   window.
 
 use iced::widget::{button as iced_button, container, row};
-use iced::{Alignment, Length};
+use iced::{Alignment, Length, Size};
 
 use crate::Element;
 use crate::focus::{Ring, focusable};
 use crate::icon::{IconSize, icon};
 use crate::theme::{self, Button as BtnClass, Container};
 use crate::widget::app_icon::app_icon;
+use crate::widget::bar::Cell;
 use crate::widget::tooltip::tooltip;
 
 /// The dock's size (`Dock` card, "Sizes").
@@ -49,7 +50,8 @@ impl DockSize {
         }
     }
 
-    fn glyph(self) -> IconSize {
+    /// A launcher's glyph: `icon-lg` / `icon-xl` / `icon-2xl` (20 / 24 / 32px).
+    pub fn glyph(self) -> IconSize {
         match self {
             DockSize::Small => IconSize::Lg,
             DockSize::Normal => IconSize::Xl,
@@ -132,17 +134,18 @@ impl<'a, Message: Clone + 'a> From<DockItem<'a, Message>> for Element<'a, Messag
     fn from(d: DockItem<'a, Message>) -> Self {
         let cell = d.size.cell();
         let picture: Element<'a, Message> = match d.icon {
-            DockIcon::Glyph(g) => icon(g).size(d.size.glyph()).into(),
+            // set as the shell sets its glyphs (its box is its advance),
+            // centred in the cell on whole pixels
+            DockIcon::Glyph(g) => icon(g).size(d.size.glyph()).typeset().into(),
             // the card has launchers (glyphs) only; a pinned app's picture is
             // the glyph's box grown by `space-s` (32px in the 48px cell)
             DockIcon::App(name) => {
                 app_icon(name).px(d.size.glyph().px() + theme::tokens().size.space_s).fallback("app-window").into()
             }
         };
-        let btn = iced_button(container(picture).center(Length::Fill))
+        let cell = Cell { content: picture, min: Size::new(cell, cell), pad: Size::ZERO, mark: None, row: false };
+        let btn = iced_button(Element::from(cell))
             .padding(0)
-            .width(cell)
-            .height(cell)
             .on_press_maybe(d.on_press.clone())
             .class(BtnClass::DockItem { open: d.open });
         let btn = focusable(btn).on_activate_maybe(d.on_press).ring(Ring::Inside).radius(theme::tokens().shape.primary);
@@ -153,9 +156,11 @@ impl<'a, Message: Clone + 'a> From<DockItem<'a, Message>> for Element<'a, Messag
 /// The divider between the launchers and the workspaces.
 pub fn dock_separator<'a, Message: 'a>(size: DockSize) -> Element<'a, Message> {
     let t = theme::tokens();
-    container(crate::widget::space().width(t.shape.border_1).height(size.cell() - t.size.space_s))
-        .class(Container::fill(t.color.border_subtle))
-        .into()
+    // on whole pixels, in the dock's outline (Glass: `glass-border`)
+    crate::widget::bar::rule(
+        Size::new(t.shape.border_1, size.cell() - t.size.space_s),
+        crate::widget::bar::bar_ground().1,
+    )
 }
 
 /// A window tile. Build with [`dock_window`].
@@ -204,5 +209,85 @@ impl<'a, Message: Clone + 'a> From<DockWindow<Message>> for Element<'a, Message>
         let btn =
             focusable(btn).on_activate_maybe(w.on_press).ring(Ring::Inside).radius(theme::tokens().shape.secondary);
         tooltip(btn, w.label).into()
+    }
+}
+
+/// A workspace's box in the dock. Build with [`dock_box`].
+pub struct DockBox<'a, Message> {
+    number: u32,
+    focused: bool,
+    size: DockSize,
+    windows: Vec<Element<'a, Message>>,
+    on_press: Option<Message>,
+}
+
+/// Workspace `number`'s box (`Dock` card): "3:" in the label style,
+/// semibold with tabular numbers (`accent-text` for the workspace the dock
+/// stands for, else `text-muted`), then its windows' tiles — or "empty" —
+/// `space-xs` apart; a cell tall, at least a cell wide, `space-s` each side,
+/// all centred on whole pixels. A click on the box (not a tile) switches to
+/// the workspace.
+pub fn dock_box<'a, Message>(number: u32) -> DockBox<'a, Message> {
+    DockBox { number, focused: false, size: DockSize::Normal, windows: Vec::new(), on_press: None }
+}
+
+impl<'a, Message: Clone + 'a> DockBox<'a, Message> {
+    /// The workspace the dock stands for (`accent-subtle`, an `accent` line).
+    pub fn focused(mut self, focused: bool) -> Self {
+        self.focused = focused;
+        self
+    }
+
+    /// The dock's size.
+    pub fn size(mut self, size: DockSize) -> Self {
+        self.size = size;
+        self
+    }
+
+    /// Its windows' tiles ([`dock_window`]); none: "empty".
+    pub fn windows(mut self, windows: impl IntoIterator<Item = Element<'a, Message>>) -> Self {
+        self.windows.extend(windows);
+        self
+    }
+
+    /// What a click on the box sends (switch to the workspace).
+    pub fn on_press(mut self, message: Message) -> Self {
+        self.on_press = Some(message);
+        self
+    }
+}
+
+impl<'a, Message: Clone + 'a> From<DockBox<'a, Message>> for Element<'a, Message> {
+    fn from(b: DockBox<'a, Message>) -> Self {
+        use crate::theme::Text as TextClass;
+        use crate::widget::typeset::typeset;
+        let t = theme::tokens();
+        let s = &t.size;
+        let label = t.typography.styles.label;
+        let mut items: Vec<Element<'a, Message>> = vec![
+            typeset(format!("{}:", b.number))
+                .size(label.size)
+                .font(crate::font::sans(crate::font::weight(600)))
+                .tabular()
+                .class(if b.focused { TextClass::Accent } else { TextClass::Muted })
+                .into(),
+        ];
+        if b.windows.is_empty() {
+            items.push(typeset(crate::tr!("libewe-dock-empty")).size(label.size).class(TextClass::Secondary).into());
+        }
+        items.extend(b.windows);
+        let cell = b.size.cell();
+        let body = Cell {
+            content: crate::widget::bar::center_row(items, s.space_xs),
+            min: Size::new(cell, cell),
+            pad: Size::new(s.space_s, 0.0),
+            mark: None,
+            row: false,
+        };
+        iced_button(Element::from(body))
+            .padding(0)
+            .on_press_maybe(b.on_press)
+            .class(BtnClass::DockBox { focused: b.focused })
+            .into()
     }
 }

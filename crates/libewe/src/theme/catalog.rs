@@ -204,6 +204,13 @@ pub enum Button<'a> {
         /// The focused window.
         focused: bool,
     },
+    /// A dock workspace box (`Dock` card): a 1px `border-subtle` outline,
+    /// `surface-hover` hovered; the current workspace's `accent-subtle` with
+    /// an `accent` outline; `primary` radius. Glass: `glass-hover`.
+    DockBox {
+        /// The workspace the dock stands for.
+        focused: bool,
+    },
     /// A part of a Quick settings tile (`Quick settings tile` card): the part
     /// under the pointer fills with `surface-hover` (on: `accent-subtle`
     /// toward `accent`); the tile's own fill and edge are its container's
@@ -222,6 +229,16 @@ pub enum Button<'a> {
         on: bool,
         /// The widget's name chip (not a control).
         name: bool,
+    },
+    /// A notification in a list (`Notification center` card: "flat cards"):
+    /// `surface-overlay`, no shadow, `surface-hover` under the pointer; the
+    /// edge `danger` when critical, `accent` from your phone, else
+    /// `border-subtle`; `rounded`.
+    NotificationFlat {
+        /// Critical.
+        critical: bool,
+        /// From your phone.
+        phone: bool,
     },
     /// A style function, for apps and paint that changes per frame.
     Custom(StyleFn<'a, button::Style, button::Status>),
@@ -508,6 +525,19 @@ impl button::Catalog for Theme {
                 (false, Pressed) => base(Some(c.surface_pressed), None, c.text_primary, s.primary),
                 (false, Active) => base(None, None, c.text_secondary, s.primary),
             },
+            Button::DockBox { focused } => {
+                let glass = t.surface.glass;
+                let (hover, selected, line) = if glass {
+                    (c.glass_hover, c.glass_hover, c.glass_border)
+                } else {
+                    (c.surface_hover, c.accent_subtle, c.border_subtle)
+                };
+                match (focused, status) {
+                    (true, _) => base(Some(selected), Some(c.accent), c.text_primary, s.primary),
+                    (false, Hovered | Pressed) => base(Some(hover), Some(line), c.text_primary, s.primary),
+                    (false, Active | Disabled) => base(None, Some(line), c.text_secondary, s.primary),
+                }
+            }
             Button::DockWindow { focused } => match (focused, status) {
                 (true, _) => base(Some(c.accent), None, c.on_accent, s.secondary),
                 (false, Hovered) => base(Some(c.surface_hover), None, c.text_primary, s.secondary),
@@ -523,18 +553,18 @@ impl button::Catalog for Theme {
                         border::Radius { top_left: 0.0, top_right: r, bottom_right: r, bottom_left: 0.0 }
                     }
                 };
-                let text = match (on, zone, status) {
-                    (_, _, Disabled) => c.text_disabled,
-                    (true, TileZone::Details, _) => c.accent_text,
-                    (false, TileZone::Details, _) => c.text_secondary,
+                // the part under the pointer fills with `surface-hover`, on or
+                // off; the chevron is `text-secondary` (QML Tile.qml)
+                let text = match (zone, status) {
+                    (_, Disabled) => c.text_disabled,
+                    (TileZone::Details, _) => c.text_secondary,
                     _ => c.text_primary,
                 };
-                let fill = match (on, status) {
-                    (_, Disabled | Active) => None,
-                    (false, Hovered) => Some(c.surface_hover),
-                    (false, Pressed) => Some(c.surface_pressed),
-                    (true, Hovered) => Some(mix_toward(c.accent_subtle, c.accent, 0.2)),
-                    (true, Pressed) => Some(mix_toward(c.accent_subtle, c.accent, 0.35)),
+                let _ = on;
+                let fill = match status {
+                    Disabled | Active => None,
+                    Hovered => Some(c.surface_hover),
+                    Pressed => Some(c.surface_pressed),
                 };
                 button::Style {
                     background: fill.map(bg),
@@ -555,6 +585,20 @@ impl button::Catalog for Theme {
                     (false, Hovered | Pressed) => base(Some(c.surface_hover), Some(c.border_subtle), c.text_primary, f),
                     (false, Active) => base(Some(c.surface_overlay), Some(c.border_subtle), c.text_primary, f),
                 }
+            }
+            Button::NotificationFlat { critical, phone } => {
+                let line = if *critical {
+                    c.danger
+                } else if *phone {
+                    c.accent
+                } else {
+                    c.border_subtle
+                };
+                let fill = match status {
+                    Hovered | Pressed => c.surface_hover,
+                    Active | Disabled => c.surface_overlay,
+                };
+                base(Some(fill), Some(line), c.text_primary, s.rounded)
             }
             Button::Custom(f) => f(self, status),
         }
@@ -780,6 +824,14 @@ pub enum Container<'a> {
         /// From the paired phone.
         phone: bool,
     },
+    /// The launcher's panel (`Launcher` card #1): `surface-raised`, 1px
+    /// `border-subtle`, `rounded` + `space-xs` (so the rows inside stay
+    /// concentric; square when `rounded` is 0), `shadow-float`.
+    Launcher,
+    /// The launcher's footer of key hints: `surface-base` with a 1px
+    /// `border-subtle` edge all round (its top edge is the divider above
+    /// it), the panel's bottom corners.
+    LauncherFoot,
     /// A pill (`OSD` card; the desktop widget's hover toolbar):
     /// `surface-overlay`, 1px `border-subtle`, fully rounded, with
     /// `shadow-float` when `float`.
@@ -841,6 +893,12 @@ impl<'a> Container<'a> {
     pub fn fill_rounded(color: Rgba, radius: impl Into<border::Radius>) -> Self {
         Container::Fill { color, radius: radius.into() }
     }
+}
+
+/// The launcher panel's corner: `rounded` + `space-xs`, square when the
+/// corner preset makes `rounded` 0 (`Theme.r` in the QML shell).
+pub fn launcher_radius(t: &ewe_tokens::Tokens) -> f32 {
+    if t.shape.rounded <= 0.0 { 0.0 } else { t.shape.rounded + t.size.space_xs }
 }
 
 impl container::Catalog for Theme {
@@ -998,10 +1056,32 @@ impl container::Catalog for Theme {
                 };
                 surf(c.surface_raised, Some(line), s.rounded, shadow(t.shadow.float))
             }
+            Container::Launcher => {
+                surf(c.surface_raised, Some(c.border_subtle), launcher_radius(t), shadow(t.shadow.float))
+            }
+            Container::LauncherFoot => {
+                let r = launcher_radius(t);
+                container::Style {
+                    text_color: Some(color(c.text_primary)),
+                    background: Some(bg(c.surface_base)),
+                    border: Border { color: color(c.border_subtle), width: bw, radius: corners(0.0, r) },
+                    shadow: none,
+                    snap: true,
+                }
+            }
             Container::Pill { float } => {
                 let sh = if *float { shadow(t.shadow.float) } else { none };
                 surf(c.surface_overlay, Some(c.border_subtle), s.full, sh)
             }
+            // Glass (bar opacity below 100): `surface-raised` at the bar
+            // opacity, `glass-border`, and no shadow (under a see-through
+            // pill it showed through: `Theme.dockGround`, the dock plugin)
+            Container::Dock if t.surface.glass => surf(
+                c.surface_raised.with_alpha(t.surface.bar_alpha),
+                Some(c.glass_border),
+                s.primary + t.size.space_s,
+                none,
+            ),
             Container::Dock => {
                 surf(c.surface_raised, Some(c.border_subtle), s.primary + t.size.space_s, shadow(t.shadow.float))
             }

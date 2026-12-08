@@ -48,6 +48,9 @@ pub struct Output {
     pub id: String,
     /// What people call it: `node.description`, else the nick, else the name.
     pub name: String,
+    /// `node.nick`, the short name ("Speaker", "HP Z27"); empty when the
+    /// node has none. See [`Output::label`].
+    pub nick: String,
     /// What kind of thing it is.
     pub kind: OutputKind,
     /// 0.0 is silent, 1.0 is 100 %, above 1.0 is over-amplified — the number
@@ -75,6 +78,24 @@ pub enum OutputKind {
     Virtual,
 }
 
+impl Output {
+    /// The name a device list shows (Quick settings' `audioLabel`): the
+    /// nick, else [`Output::name`]. A card publishes one node per port and
+    /// every description starts with the card's name ("Core Ultra 200V
+    /// Series Processors HD Audio …"), so in a narrow row they all elide to
+    /// the same words; the nick tells them apart.
+    pub fn label(&self) -> &str {
+        if self.nick.is_empty() { &self.name } else { &self.nick }
+    }
+}
+
+impl Input {
+    /// As [`Output::label`].
+    pub fn label(&self) -> &str {
+        if self.nick.is_empty() { &self.name } else { &self.nick }
+    }
+}
+
 impl OutputKind {
     /// A device you put on or plug in: the kinds output FOLLOWS.
     pub fn wearable(self) -> bool {
@@ -91,6 +112,8 @@ pub struct Input {
     pub id: String,
     /// `node.description`, else the nick, else the name.
     pub name: String,
+    /// `node.nick`; empty when none. See [`Input::label`].
+    pub nick: String,
     /// What kind of microphone.
     pub kind: InputKind,
     /// As [`Output::volume`].
@@ -116,6 +139,13 @@ pub enum InputKind {
 }
 
 /// An app's stream.
+///
+/// What it plays (`media.name`) is not here: browsers name their stream
+/// after the page's title and rename it as the title changes (a clock in a
+/// player's title renames it every second), and nothing in the shell draws
+/// it — in the model, each rename was a new model, an update and a redraw
+/// of every surface. A part that shows it should get its own feed, watched
+/// only while it is on screen.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Stream {
     /// PipeWire's object id (what [`move_stream`] and the volume actions take).
@@ -124,8 +154,6 @@ pub struct Stream {
     pub app: String,
     /// `application.icon-name`, when the app says.
     pub icon: Option<String>,
-    /// What it plays or records (`media.name`), when the app says.
-    pub title: Option<String>,
     /// Playing or recording.
     pub direction: Direction,
     /// The `node.name` of the device it is linked to now.

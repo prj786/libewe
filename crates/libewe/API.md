@@ -249,6 +249,9 @@ The box's looks are adjectives taking a `bool`, not field props:
 Search field: `surface-sunken` with no outline until focused or in error —
 not in the card, it is ewe Files' filter and path field, `files.css`
 `.fm-filter`).
+A card that holds a Text field with other side padding than its size's says
+so in pixels: `padding_x(px)` (the Notification card's reply field,
+`space-s + space-xs`).
 
 ## Overlays: how they close
 

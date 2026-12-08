@@ -210,7 +210,7 @@ impl Renderer {
         self.engine.trim();
         if trace {
             eprintln!(
-                "ts-frame regions={} area={:.0} layers={} quads={} text={} prims={} images={} shadow_px={}",
+                "ts-frame regions={} area={:.0} layers={} quads={} text={} prims={} images={} shadow_px={} damage={:?}",
                 damage.len(),
                 t_area,
                 t_layers,
@@ -218,7 +218,11 @@ impl Renderer {
                 t_text,
                 t_prims,
                 t_images,
-                self.engine.shadow_px
+                self.engine.shadow_px,
+                damage
+                    .iter()
+                    .map(|r| (r.x.round(), r.y.round(), r.width.round(), r.height.round()))
+                    .collect::<Vec<_>>()
             );
         }
         self.engine.shadow_px = 0;

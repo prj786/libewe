@@ -86,6 +86,9 @@ pub(crate) struct Look {
     /// sunken well among others (Files' filter and path field). Not in the
     /// Text field card; `files.css` `.fm-filter`.
     pub borderless: bool,
+    /// No fill and no outline in any state (`TextField::bare`: the
+    /// launcher's search row).
+    pub bare: bool,
 }
 
 /// The fill and outline of the box, in the order the CSS cascade applies them
@@ -125,6 +128,9 @@ pub(crate) fn paint(
     // `.fm-filter`: a transparent 1px border, `focus-ring` while focused
     if look.borderless && !(focused || look.active || look.error || look.inline) {
         line = ewe_tokens::Rgba::TRANSPARENT;
+    }
+    if look.bare {
+        return (None, ewe_tokens::Rgba::TRANSPARENT);
     }
     (fill, line)
 }
@@ -586,6 +592,15 @@ impl<'a, A: 'a, B: 'a> Widget<B, Theme, Renderer> for FilterMap<'a, A, B> {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn a_bare_box_draws_nothing_in_any_state() {
+        let c = crate::theme::tokens().color;
+        let look = Look { bare: true, ..Look::default() };
+        for (hovered, focused) in [(false, false), (true, false), (false, true), (true, true)] {
+            assert_eq!(paint(&c, look, hovered, focused), (None, ewe_tokens::Rgba::TRANSPARENT));
+        }
+    }
     use super::*;
 
     fn colors() -> ewe_tokens::Colors {

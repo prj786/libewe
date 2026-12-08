@@ -442,6 +442,7 @@ libewe-status-battery = ბატარეა, { $percent } პროცენ�
 libewe-status-battery-charging = ბატარეა, { $percent } პროცენტი, იტენება
 # TODO: native review
 libewe-workspace-chip = სამუშაო სივრცე { $number }, მიმოხილვის გახსნა
+libewe-dock-empty = ცარიელი
 # TODO: native review
 libewe-tile-details = { $feature }: დეტალები
 # TODO: native review
@@ -466,3 +467,16 @@ libewe-widget-unlock = განბლოკვა
 libewe-widget-pin = ფანჯრების ზემოთ მიმაგრება
 # TODO: native review
 libewe-widget-unpin = მოხსნა
+
+## Authentication prompt (the polkit agent)
+# TODO: native review
+libewe-auth-title = საჭიროა ავთენტიფიკაცია
+# TODO: native review
+libewe-auth-reason = ამ ცვლილებისთვის აპს ადმინისტრატორის უფლებები სჭირდება.
+# TODO: native review
+libewe-auth-password-for = { $user }-ის პაროლი
+libewe-auth-password = პაროლი
+libewe-auth-checking = მოწმდება…
+libewe-auth-wrong = პაროლი არასწორია. სცადეთ ხელახლა.
+# TODO: native review
+libewe-auth-authenticate = დადასტურება

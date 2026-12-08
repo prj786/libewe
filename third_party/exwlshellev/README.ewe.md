@@ -29,5 +29,11 @@ Changes (search for `ewe:`):
   upstream) is sent the same way, at most 4000 bytes around the caret.
   Checked in a nested Hyprland with `tools/im-peer`: the candidate box lands
   under the caret, the IM reads `"abc" cursor 3`, then `"abcქართული" cursor 24`.
+- **A redraw after a frame that was not presented waits a frame**
+  (`src/lib.rs`, `ExWlGlobalShellState::pace_refresh`). libewe's software
+  renderer does not present a frame that is the one on screen, so no commit
+  and no frame callback follow it; a "next frame" refresh a widget asked for
+  during that draw becomes a refresh 16 ms later (`iced_exwlshell` calls
+  this) instead of drawing again at once in a loop.
 - `Cargo.toml`: the `simpleshell` example and its dev-dependency are gone.
 - `LICENSE`: MIT, as the manifest says (the tarball ships no licence file).

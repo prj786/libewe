@@ -34,6 +34,12 @@
 //!   thumbnail cache (`~/.cache/thumbnails/{normal,large}/<md5 of the URI>.png`,
 //!   checked against the file's `Thumb::MTime`), **read only** — libewe never
 //!   writes thumbnails; then falls back to decoding the file small.
+//! - **Backdrops and round pictures:** [`ImageSource::cover`] decodes a
+//!   picture cut to cover a box (centred, as the QML shell's
+//!   `PreserveAspectCrop` + `Wallpaper.clipFor`), optionally blurred the way
+//!   the lock screen and the Overview blur the wallpaper (Qt's `MultiEffect`,
+//!   [`blur_backdrop`]) and rounded in its own pixels — so a photo is round
+//!   on every renderer (tiny-skia ignores an image's `border_radius`).
 
 use std::collections::HashMap;
 use std::io::Read;
@@ -98,6 +104,22 @@ pub enum ImageSource {
     File(PathBuf),
     /// A small picture: the cached thumbnail, else the file decoded small.
     Thumbnail(PathBuf, ThumbSize),
+    /// The picture scaled to cover `width` × `height` pixels and cut to its
+    /// centre, then blurred by `blur` pixels (0: sharp; [`blur_backdrop`])
+    /// and its corners cut to `radius` pixels (0: square). A lock screen's or
+    /// the Overview's backdrop (the screen's logical size), an avatar's photo.
+    Cover {
+        /// The file.
+        path: PathBuf,
+        /// The box's width in pixels.
+        width: u32,
+        /// Its height.
+        height: u32,
+        /// The blur radius (`MultiEffect`'s `blur × blurMax`), 0 for none.
+        blur: u32,
+        /// The corner radius, 0 for square.
+        radius: u32,
+    },
 }
 
 impl ImageSource {
@@ -107,10 +129,33 @@ impl ImageSource {
     pub fn thumbnail(path: impl Into<PathBuf>, size: ThumbSize) -> ImageSource {
         ImageSource::Thumbnail(path.into(), size)
     }
+    /// The picture covering `width` × `height`, sharp and square (add
+    /// [`ImageSource::blurred`], [`ImageSource::rounded`]).
+    pub fn cover(path: impl Into<PathBuf>, width: u32, height: u32) -> ImageSource {
+        ImageSource::Cover { path: path.into(), width, height, blur: 0, radius: 0 }
+    }
+    /// A [`ImageSource::Cover`] blurred by `px` (the other sources are left as they are).
+    pub fn blurred(self, px: u32) -> ImageSource {
+        match self {
+            ImageSource::Cover { path, width, height, radius, .. } => {
+                ImageSource::Cover { path, width, height, blur: px, radius }
+            }
+            other => other,
+        }
+    }
+    /// A [`ImageSource::Cover`] with its corners cut to `px`.
+    pub fn rounded(self, px: u32) -> ImageSource {
+        match self {
+            ImageSource::Cover { path, width, height, blur, .. } => {
+                ImageSource::Cover { path, width, height, blur, radius: px }
+            }
+            other => other,
+        }
+    }
     /// The picture's file.
     pub fn path(&self) -> &Path {
         match self {
-            ImageSource::File(p) | ImageSource::Thumbnail(p, _) => p,
+            ImageSource::File(p) | ImageSource::Thumbnail(p, _) | ImageSource::Cover { path: p, .. } => p,
         }
     }
 }
@@ -442,10 +487,214 @@ pub fn decode(source: &ImageSource) -> Result<Decoded, ImageError> {
             }
             decode_file(p, Some(size.pixels()))
         }
+        ImageSource::Cover { path, width, height, blur, radius } => decode_cover(path, *width, *height, *blur, *radius),
     }
 }
 
-fn decode_file(path: &Path, max: Option<u32>) -> Result<Decoded, ImageError> {
+/// The picture cut to cover `width` × `height` (centred), blurred and rounded.
+fn decode_cover(path: &Path, width: u32, height: u32, blur: u32, radius: u32) -> Result<Decoded, ImageError> {
+    let rgba = cover_rgba(path, width, height, blur, radius)?;
+    let (width, height) = rgba.dimensions();
+    Ok(Decoded { handle: Handle::from_rgba(width, height, rgba.into_raw()), width, height })
+}
+
+fn cover_rgba(path: &Path, width: u32, height: u32, blur: u32, radius: u32) -> Result<::image::RgbaImage, ImageError> {
+    use ::image::imageops::FilterType;
+    let (w, h) = (width.max(1), height.max(1));
+    let picture = open_oriented(path)?;
+    // scaled to cover the box, the centred window kept: Qt's
+    // PreserveAspectCrop with Wallpaper.clipFor's screen-sized clip
+    let mut rgba = picture.resize_to_fill(w, h, FilterType::Triangle).into_rgba8();
+    if blur > 0 {
+        blur_backdrop(&mut rgba, blur as f32);
+    }
+    if radius > 0 {
+        round_corners(&mut rgba, radius as f32);
+    }
+    Ok(rgba)
+}
+
+/// Blurs `img` in place the way the QML shell's `MultiEffect { blurMax:
+/// 2 × blur-glass; blur: 0.75 }` blurs the wallpaper behind the lock card
+/// and the Overview — `radius` is `blur × blurMax` (36px there). Qt mixes
+/// progressively downscaled blur levels: measured against it in the nest
+/// (an edge's profile), the result is a sharp core and a long tail, 0.6 of a
+/// Gaussian of σ = radius / 7.2 plus 0.4 of one of σ = radius / 2. Outside
+/// the picture is transparent (`autoPaddingEnabled`), so the edges fade into
+/// whatever is drawn under the backdrop, as they do in Qt.
+pub fn blur_backdrop(img: &mut ::image::RgbaImage, radius: f32) {
+    let (w, h) = (img.width() as usize, img.height() as usize);
+    if w == 0 || h == 0 || radius <= 0.0 {
+        return;
+    }
+    // each Gaussian on a downscaled copy, as Qt blurs downscaled levels: the
+    // core at half the size, the tail at a quarter — a 1920 × 1200 backdrop
+    // needs ~20 MB of floats at the peak, not ~200
+    let core = Level::blurred(img, 2, radius / 7.2);
+    let tail = Level::blurred(img, 4, radius / 2.0);
+    for (x, y, p) in img.enumerate_pixels_mut() {
+        let (c, t) = (core.sample(x as usize, y as usize), tail.sample(x as usize, y as usize));
+        let mix = |i: usize| 0.6 * c[i] + 0.4 * t[i];
+        let a = mix(3);
+        if a <= 0.0 {
+            *p = ::image::Rgba([0, 0, 0, 0]);
+            continue;
+        }
+        let un = |i: usize| (mix(i) * 255.0 / a).round().clamp(0.0, 255.0) as u8;
+        *p = ::image::Rgba([un(0), un(1), un(2), a.round().clamp(0.0, 255.0) as u8]);
+    }
+}
+
+/// A picture `f` times smaller, premultiplied RGBA floats, blurred.
+struct Level {
+    w: usize,
+    h: usize,
+    f: usize,
+    px: Vec<f32>,
+}
+
+impl Level {
+    /// `img` averaged over `f` × `f` blocks, then a Gaussian of σ (in the
+    /// picture's pixels), transparent outside.
+    fn blurred(img: &::image::RgbaImage, f: usize, sigma: f32) -> Level {
+        let (w, h) = (img.width() as usize, img.height() as usize);
+        let (lw, lh) = (w.div_ceil(f), h.div_ceil(f));
+        let mut px = vec![0f32; lw * lh * 4];
+        let mut n = vec![0f32; lw * lh];
+        for (x, y, p) in img.enumerate_pixels() {
+            let i = (y as usize / f) * lw + x as usize / f;
+            let a = f32::from(p[3]) / 255.0;
+            px[i * 4] += f32::from(p[0]) * a;
+            px[i * 4 + 1] += f32::from(p[1]) * a;
+            px[i * 4 + 2] += f32::from(p[2]) * a;
+            px[i * 4 + 3] += a * 255.0;
+            n[i] += 1.0;
+        }
+        for (i, k) in n.iter().enumerate() {
+            for c in 0..4 {
+                px[i * 4 + c] /= k.max(1.0);
+            }
+        }
+        Level { w: lw, h: lh, f, px: gaussian(px, lw, lh, sigma / f as f32) }
+    }
+
+    /// The level at the full picture's pixel (`x`, `y`), bilinear.
+    fn sample(&self, x: usize, y: usize) -> [f32; 4] {
+        let f = self.f as f32;
+        let fx = ((x as f32 + 0.5) / f - 0.5).clamp(0.0, (self.w - 1) as f32);
+        let fy = ((y as f32 + 0.5) / f - 0.5).clamp(0.0, (self.h - 1) as f32);
+        let (x0, y0) = (fx.floor() as usize, fy.floor() as usize);
+        let (x1, y1) = ((x0 + 1).min(self.w - 1), (y0 + 1).min(self.h - 1));
+        let (tx, ty) = (fx - x0 as f32, fy - y0 as f32);
+        let at = |x: usize, y: usize, c: usize| self.px[(y * self.w + x) * 4 + c];
+        let mut out = [0f32; 4];
+        for (c, o) in out.iter_mut().enumerate() {
+            let top = at(x0, y0, c) * (1.0 - tx) + at(x1, y0, c) * tx;
+            let bottom = at(x0, y1, c) * (1.0 - tx) + at(x1, y1, c) * tx;
+            *o = top * (1.0 - ty) + bottom * ty;
+        }
+        out
+    }
+}
+
+/// A Gaussian blur of σ `sigma` over RGBA floats, transparent outside: three
+/// box blurs each way (running sums, so its cost does not grow with σ).
+fn gaussian(mut a: Vec<f32>, w: usize, h: usize, sigma: f32) -> Vec<f32> {
+    let mut b = vec![0f32; a.len()];
+    for r in box_radii(sigma) {
+        box_pass(&a, &mut b, w, h, r, true);
+        box_pass(&b, &mut a, w, h, r, false);
+    }
+    a
+}
+
+/// The three box radii whose blurs together approximate a Gaussian of σ
+/// (Kovesi's "fast almost-Gaussian filtering").
+fn box_radii(sigma: f32) -> [usize; 3] {
+    let n = 3.0f32;
+    let ideal = (12.0 * sigma * sigma / n + 1.0).sqrt();
+    let mut wl = ideal.floor() as i64;
+    if wl % 2 == 0 {
+        wl -= 1;
+    }
+    let wl = wl.max(1);
+    let wu = wl + 2;
+    let wl_f = wl as f32;
+    let m = ((12.0 * sigma * sigma - n * wl_f * wl_f - 4.0 * n * wl_f - 3.0 * n) / (-4.0 * wl_f - 4.0)).round();
+    let mut out = [0usize; 3];
+    for (i, r) in out.iter_mut().enumerate() {
+        let size = if (i as f32) < m { wl } else { wu };
+        *r = ((size - 1) / 2) as usize;
+    }
+    out
+}
+
+/// One box blur of radius `r` along rows (`horizontal`) or columns, zero
+/// outside the picture.
+fn box_pass(src: &[f32], dst: &mut [f32], w: usize, h: usize, r: usize, horizontal: bool) {
+    let (lines, len) = if horizontal { (h, w) } else { (w, h) };
+    let at = |line: usize, k: usize| if horizontal { (line * w + k) * 4 } else { (k * w + line) * 4 };
+    let norm = 1.0 / (2 * r + 1) as f32;
+    for line in 0..lines {
+        let mut acc = [0f32; 4];
+        // the window [k - r, k + r] for k = 0: indices 0..=r
+        for k in 0..=r.min(len - 1) {
+            let i = at(line, k);
+            for c in 0..4 {
+                acc[c] += src[i + c];
+            }
+        }
+        for k in 0..len {
+            let o = at(line, k);
+            for c in 0..4 {
+                dst[o + c] = acc[c] * norm;
+            }
+            // slide: add k + r + 1, drop k - r
+            let add = k + r + 1;
+            if add < len {
+                let i = at(line, add);
+                for c in 0..4 {
+                    acc[c] += src[i + c];
+                }
+            }
+            if k >= r {
+                let i = at(line, k - r);
+                for c in 0..4 {
+                    acc[c] -= src[i + c];
+                }
+            }
+        }
+    }
+}
+
+/// Cuts `img`'s corners to `radius`, antialiased (alpha only).
+fn round_corners(img: &mut ::image::RgbaImage, radius: f32) {
+    let (w, h) = (img.width() as f32, img.height() as f32);
+    let r = radius.min(w / 2.0).min(h / 2.0);
+    for (x, y, p) in img.enumerate_pixels_mut() {
+        let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
+        let cx = if px < r {
+            r
+        } else if px > w - r {
+            w - r
+        } else {
+            continue;
+        };
+        let cy = if py < r {
+            r
+        } else if py > h - r {
+            h - r
+        } else {
+            continue;
+        };
+        let d = ((px - cx).powi(2) + (py - cy).powi(2)).sqrt();
+        let cover = (r - d + 0.5).clamp(0.0, 1.0);
+        p[3] = (f32::from(p[3]) * cover).round() as u8;
+    }
+}
+
+/// A picture file, decoded and turned upright (EXIF).
+fn open_oriented(path: &Path) -> Result<::image::DynamicImage, ImageError> {
     use ::image::{DynamicImage, ImageDecoder, ImageReader};
     let reader = ImageReader::open(path).map_err(|_| ImageError::NotFound)?;
     let reader = reader.with_guessed_format().map_err(|_| ImageError::NotFound)?;
@@ -456,6 +705,11 @@ fn decode_file(path: &Path, max: Option<u32>) -> Result<Decoded, ImageError> {
     let orientation = decoder.orientation().unwrap_or(::image::metadata::Orientation::NoTransforms);
     let mut picture = DynamicImage::from_decoder(decoder).map_err(decode_error)?;
     picture.apply_orientation(orientation);
+    Ok(picture)
+}
+
+fn decode_file(path: &Path, max: Option<u32>) -> Result<Decoded, ImageError> {
+    let mut picture = open_oriented(path)?;
     if let Some(max) = max
         && (picture.width() > max || picture.height() > max)
     {
@@ -846,5 +1100,86 @@ mod tests {
         std::fs::write(&thumb, &bytes).unwrap();
         assert_eq!(png_text(&thumb, "Thumb::MTime").as_deref(), Some("1"));
         assert_eq!(cached_thumbnail_in(&root, &file, ThumbSize::Normal), None, "stale");
+    }
+
+    #[test]
+    fn a_cover_fills_its_box_from_the_centre() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("wide.png");
+        // 400 × 100: left half red, right half blue, a green stripe in the middle
+        let img = ::image::RgbaImage::from_fn(400, 100, |x, _| {
+            if (190..210).contains(&x) {
+                ::image::Rgba([0, 255, 0, 255])
+            } else if x < 200 {
+                ::image::Rgba([255, 0, 0, 255])
+            } else {
+                ::image::Rgba([0, 0, 255, 255])
+            }
+        });
+        img.save(&path).unwrap();
+        let d = decode(&ImageSource::cover(&path, 100, 100)).unwrap();
+        assert_eq!((d.width, d.height), (100, 100));
+        // scaled to cover 100 high (400 × 100 already), the centred 100 kept:
+        // x 150..250 of the original — red, the stripe at 40..60, blue
+        let rgba = cover_rgba(&path, 100, 100, 0, 0).unwrap();
+        assert_eq!(rgba.get_pixel(10, 50).0, [255, 0, 0, 255]);
+        assert_eq!(rgba.get_pixel(50, 50).0, [0, 255, 0, 255]);
+        assert_eq!(rgba.get_pixel(90, 50).0, [0, 0, 255, 255]);
+        // a box taller than the picture: scaled up to its height first
+        let tall = cover_rgba(&path, 50, 200, 0, 0).unwrap();
+        assert_eq!(tall.dimensions(), (50, 200));
+        assert_eq!(tall.get_pixel(25, 100).0, [0, 255, 0, 255], "the centre stays the centre");
+        assert_eq!(ImageSource::cover(&path, 100, 100).blurred(36).rounded(8).path(), path.as_path());
+        assert_eq!(
+            ImageSource::cover(&path, 10, 20).blurred(36).rounded(8),
+            ImageSource::Cover { path: path.clone(), width: 10, height: 20, blur: 36, radius: 8 }
+        );
+        assert_eq!(ImageSource::file(&path).blurred(36), ImageSource::file(&path), "only a cover blurs");
+    }
+
+    #[test]
+    fn the_backdrop_blur_keeps_flat_colour_and_fades_at_the_edges() {
+        // a flat picture stays flat inside, and fades to transparent at the
+        // edges (outside is transparent, as Qt's autoPadding)
+        let mut img = ::image::RgbaImage::from_pixel(300, 200, ::image::Rgba([200, 100, 50, 255]));
+        blur_backdrop(&mut img, 36.0);
+        let mid = img.get_pixel(150, 100);
+        assert_eq!(mid[3], 255, "opaque in the middle: {mid:?}");
+        assert!((i32::from(mid[0]) - 200).abs() <= 1 && (i32::from(mid[1]) - 100).abs() <= 1, "{mid:?}");
+        let edge = img.get_pixel(0, 100);
+        assert!(edge[3] > 90 && edge[3] < 170, "about half at the edge: {edge:?}");
+        assert!((i32::from(edge[0]) - 200).abs() <= 2, "the colour itself stays (straight alpha): {edge:?}");
+        // an edge between two colours spreads both ways, symmetric
+        let mut img = ::image::RgbaImage::from_fn(400, 50, |x, _| {
+            if x < 200 { ::image::Rgba([255, 255, 255, 255]) } else { ::image::Rgba([0, 0, 0, 255]) }
+        });
+        blur_backdrop(&mut img, 36.0);
+        let at = |x: u32| i32::from(img.get_pixel(x, 25)[0]);
+        assert!((at(199) + at(200) - 255).abs() <= 4, "{} {}", at(199), at(200));
+        assert!(at(190) > at(199) && at(210) < at(200));
+        assert!(at(150) > 240 && at(250) < 15, "the core is sharp: {} {}", at(150), at(250));
+        // and the long tail (the 0.4 at σ = 18): still moving 25px out
+        assert!(at(175) < 250 && at(225) > 5, "{} {}", at(175), at(225));
+    }
+
+    #[test]
+    fn three_boxes_approximate_the_gaussian() {
+        // Σ of the boxes' variances ≈ σ² (Kovesi)
+        for sigma in [2.0f32, 5.0, 18.0] {
+            let v: f32 = box_radii(sigma).iter().map(|&r| ((2 * r + 1) as f32).powi(2) - 1.0).sum::<f32>() / 12.0;
+            assert!((v.sqrt() - sigma).abs() < 0.6, "σ {sigma}: {}", v.sqrt());
+        }
+    }
+
+    #[test]
+    fn rounded_corners_are_cut_in_the_pixels() {
+        let mut img = ::image::RgbaImage::from_pixel(64, 64, ::image::Rgba([9, 9, 9, 255]));
+        round_corners(&mut img, 16.0);
+        assert_eq!(img.get_pixel(0, 0)[3], 0);
+        assert_eq!(img.get_pixel(63, 63)[3], 0);
+        assert_eq!(img.get_pixel(32, 32)[3], 255);
+        assert_eq!(img.get_pixel(0, 32)[3], 255, "a straight edge is whole");
+        let mid = img.get_pixel(4, 4)[3];
+        assert!(mid > 0 && mid < 255, "antialiased on the arc: {mid}");
     }
 }

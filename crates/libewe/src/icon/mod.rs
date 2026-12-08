@@ -130,6 +130,13 @@ impl Icon {
         self
     }
 
+    /// The icon set as text the way the shell sets its glyphs
+    /// ([`crate::widget::typeset`]): unhinted, its box the glyph's advance
+    /// as FreeType gives it (20px: 19 63/64) and the font's own height.
+    pub fn typeset(self) -> crate::widget::Typeset<'static> {
+        crate::widget::typeset(self.glyph.to_string()).font(crate::font::ICONS).size(self.size).class(self.class)
+    }
+
     /// The glyph as a `char` (for drawing on a canvas).
     pub fn glyph(&self) -> char {
         self.glyph
@@ -185,6 +192,9 @@ mod tests {
         assert_eq!(codepoint("chevron-down"), Some('\u{e06d}'));
         assert!(exists(MISSING));
         assert!(!exists("not-an-icon"));
+        // the Dock card's Overview glyph: the font calls it `layers-3`
+        assert_eq!(codepoint("layers"), codepoint("layers-3"));
+        assert_eq!(codepoint("layers"), Some('\u{e529}'));
     }
 
     #[test]

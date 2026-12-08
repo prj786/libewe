@@ -25,11 +25,12 @@ use crate::{Element, font};
 pub struct Kbd {
     keys: Vec<String>,
     size: ControlSize,
+    flat: bool,
 }
 
 /// Key caps for `keys`, joined by a muted "+".
 pub fn kbd(keys: impl IntoIterator<Item = impl Into<String>>) -> Kbd {
-    Kbd { keys: keys.into_iter().map(Into::into).collect(), size: ControlSize::Sm }
+    Kbd { keys: keys.into_iter().map(Into::into).collect(), size: ControlSize::Sm, flat: false }
 }
 
 impl Kbd {
@@ -37,6 +38,12 @@ impl Kbd {
     /// or lg (12px on 18px — the shortcuts page, onboarding).
     pub fn size(mut self, size: ControlSize) -> Self {
         self.size = size;
+        self
+    }
+    /// One 1px edge all round, no deeper bottom: the launcher's key hints
+    /// (`Launcher.qml` draws its caps flat).
+    pub fn flat(mut self, flat: bool) -> Self {
+        self.flat = flat;
         self
     }
 }
@@ -68,7 +75,7 @@ pub fn keycap_label(key: &str) -> String {
     crate::tr!(id)
 }
 
-fn cap<'a, Message: 'a>(key: String, size: ControlSize) -> Element<'a, Message> {
+fn cap<'a, Message: 'a>(key: String, size: ControlSize, flat: bool) -> Element<'a, Message> {
     let key = keycap_label(&key);
     let t = theme::tokens();
     let s = &t.size;
@@ -79,27 +86,39 @@ fn cap<'a, Message: 'a>(key: String, size: ControlSize) -> Element<'a, Message> 
     };
     // min-width: line-height-s + 3 × border-width-1
     let min_inner = (s.line_s + 3.0 * sh.border_1 - 2.0 * pad).max(0.0);
-    let label = text(key)
-        .size(font_size)
-        .line_height(Pixels(line))
-        .font(font::mono(iced::font::Weight::Medium))
-        .wrapping(text::Wrapping::None);
+    let label = text(key).size(font_size).font(font::mono(iced::font::Weight::Medium)).wrapping(text::Wrapping::None);
+    if flat {
+        // `Launcher.qml`'s caps: the text's own line (the font's spacing, as
+        // Qt lays a Text out) with `border-width-2` above and below
+        let face = container(column![space().width(min_inner), label].align_x(Alignment::Center)).padding(Padding {
+            top: sh.border_2,
+            bottom: sh.border_2,
+            left: pad,
+            right: pad,
+        });
+        return face.class(Container::Kbd).into();
+    }
+    let label = label.line_height(Pixels(line));
     // `Container::Kbd` paints the face, the text and the 1px `border-strong`
     // edge; iced borders are one width all round, so the deeper bottom edge is
     // a hard shadow of the remaining width in the same colour.
-    container(column![space().width(min_inner), label].align_x(Alignment::Center))
-        .padding(Padding { top: sh.border_1, bottom: sh.border_1, left: pad, right: pad })
-        .class(Container::custom(|th: &Theme| {
-            let mut st = <Theme as container::Catalog>::style(th, &Container::Kbd);
-            let tk = th.tokens();
-            st.shadow = Shadow {
-                color: theme::color(tk.color.border_strong),
-                offset: Vector::new(0.0, tk.shape.border_2 - tk.shape.border_1),
-                blur_radius: 0.0,
-            };
-            st
-        }))
-        .into()
+    let face = container(column![space().width(min_inner), label].align_x(Alignment::Center)).padding(Padding {
+        top: sh.border_1,
+        bottom: sh.border_1,
+        left: pad,
+        right: pad,
+    });
+    face.class(Container::custom(|th: &Theme| {
+        let mut st = <Theme as container::Catalog>::style(th, &Container::Kbd);
+        let tk = th.tokens();
+        st.shadow = Shadow {
+            color: theme::color(tk.color.border_strong),
+            offset: Vector::new(0.0, tk.shape.border_2 - tk.shape.border_1),
+            blur_radius: 0.0,
+        };
+        st
+    }))
+    .into()
 }
 
 impl<'a, Message: 'a> From<Kbd> for Element<'a, Message> {
@@ -113,7 +132,7 @@ impl<'a, Message: 'a> From<Kbd> for Element<'a, Message> {
                     text("+").size(s.font_xs).line_height(Pixels(s.line_xs)).font(font::SANS).class(TextClass::Muted),
                 );
             }
-            r = r.push(cap(key, k.size));
+            r = r.push(cap(key, k.size, k.flat));
         }
         r.into()
     }
@@ -128,6 +147,7 @@ mod tests {
         let k = kbd(["Super", "Shift", "S"]);
         assert_eq!(k.keys, vec!["Super", "Shift", "S"]);
         assert_eq!(k.size, ControlSize::Sm);
+        assert!(!k.flat && kbd(["Esc"]).flat(true).flat);
         assert_eq!(kbd(vec![String::from("Esc")]).size(ControlSize::Lg).size, ControlSize::Lg);
     }
 

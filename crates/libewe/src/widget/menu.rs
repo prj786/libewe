@@ -76,6 +76,7 @@ pub struct Menu<'a, Message> {
 enum Entry<'a, Message> {
     Item(MenuItem<'a, Message>),
     Group(String),
+    Label(String),
     Divider,
 }
 
@@ -98,6 +99,14 @@ impl<'a, Message> Menu<'a, Message> {
     /// A group heading (overline, `text-muted`): "Sort by".
     pub fn group(mut self, heading: impl Into<String>) -> Self {
         self.entries.push(Entry::Group(heading.into()));
+        self
+    }
+    /// What a context menu is about — its item's name on top ("Firefox"):
+    /// the overline style in `text-muted` with the words as written, on a
+    /// `control-sm` row (the shell's `ContextMenu.qml` header). A name keeps
+    /// its case; Georgian is never uppercased.
+    pub fn label(mut self, name: impl Into<String>) -> Self {
+        self.entries.push(Entry::Label(name.into()));
         self
     }
     /// A divider between groups. Destructive items go last, after one.
@@ -260,6 +269,16 @@ impl<'a, Message: Clone + 'a> Menu<'a, Message> {
                         .padding(Padding { top: s.space_xs, right: s.space_s, bottom: s.space_xxs, left: s.space_s })
                         .width(Length::Fill)
                         .into(),
+                ),
+                Entry::Label(h) => children.push(
+                    container(
+                        crate::widget::ellipsis(h).style(crate::typography::Type::Overline).class(TextClass::Muted),
+                    )
+                    .padding(Padding::from([0.0, s.space_s]))
+                    .height(s.control_sm)
+                    .center_y(s.control_sm)
+                    .width(Length::Fill)
+                    .into(),
                 ),
                 Entry::Divider => children.push(
                     container(rule::horizontal(t.shape.border_1))

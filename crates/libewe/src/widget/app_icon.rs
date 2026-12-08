@@ -38,7 +38,10 @@ use crate::theme::{Container, Text as TextClass};
 const TILE_RADIUS: f32 = 0.22;
 /// The fallback glyph, as a share of the tile (`.ewe-appicon .ewe-icon`: 55 %).
 const TILE_GLYPH: f32 = 0.55;
-/// Icon files are asked for at this scale (a 32px icon looks for 64px art).
+/// Icon files are asked for this many times the size (a 32px icon looks for
+/// 64px art), as a plain size at scale 1 — what the QML shell asks
+/// (`sourceSize: 2 × icon`), so a theme with both a 64 and a 32@2x folder
+/// gives the same art in both shells.
 const LOOKUP_SCALE: u32 = 2;
 
 /// How an icon file is drawn.
@@ -92,7 +95,7 @@ pub fn icon_name(name: &str) -> Option<String> {
 /// The icon file for `name` (see [`icon_name`]) at `px` logical pixels.
 pub fn icon_file(name: &str, px: f32) -> Option<PathBuf> {
     let icon = icon_name(name)?;
-    ewe_desktop::icon::lookup(&icon, px.round().max(1.0) as u32, LOOKUP_SCALE)
+    ewe_desktop::icon::lookup(&icon, px.round().max(1.0) as u32 * LOOKUP_SCALE, 1)
 }
 
 /// Forget cached entries and icon files (the icon theme or an app changed).

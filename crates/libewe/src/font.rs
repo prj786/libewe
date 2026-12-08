@@ -73,3 +73,30 @@ pub const fn sans(weight: Weight) -> Font {
 pub const fn mono(weight: Weight) -> Font {
     Font { family: Family::Name("Geist Mono"), weight, ..Font::DEFAULT }
 }
+
+/// Geist's ascent per em (`hhea`: 1005 of 1000 units).
+pub const ASCENT: f32 = 1.005;
+/// Geist's descent per em (`hhea`: 295 of 1000 units).
+pub const DESCENT: f32 = 0.295;
+
+/// The line Geist takes at `size` px when no line height is set: its ascent
+/// and its descent, each in whole pixels (13px → 17, 11px → 14). This is how
+/// Qt lays a `Text` out with the face's own metrics, so the surfaces that
+/// match ewe's QML shell pixel for pixel (the notification banner) use it
+/// instead of the type scale's line heights.
+pub fn natural_line(size: f32) -> f32 {
+    (size * ASCENT).round() + (size * DESCENT).round()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn natural_lines_are_whole_pixels_as_qt_rounds_them() {
+        assert_eq!(natural_line(13.0), 17.0);
+        assert_eq!(natural_line(11.0), 14.0);
+        assert_eq!(natural_line(12.0), 16.0);
+        assert_eq!(natural_line(14.0), 18.0);
+    }
+}

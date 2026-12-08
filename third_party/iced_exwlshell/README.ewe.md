@@ -16,7 +16,7 @@ The stack, all from the same upstream release, all in `third_party/`:
 | crate | what | ewe's changes |
 |---|---|---|
 | `iced_exwlshell` | the iced runtime | one action: the text around the caret for the input method |
-| `exwlshellev` | the Wayland event loop under it | a locker that exits keeps the session locked; the caret rectangle and the surrounding text reach the input method (`ewe:` in `src/lib.rs`) |
+| `exwlshellev` | the Wayland event loop under it | a locker that exits keeps the session locked; the caret rectangle and the surrounding text reach the input method; `pace_refresh` (a redraw after a frame that was not presented waits a frame) (`ewe:` in `src/lib.rs`) |
 | `iced_wayland_subscriber` | outputs, surfaces and lock state as a broadcast | none in the source |
 | `iced_exwlshell_macros` | `#[to_exwlshell_message]` | none; `ewe::shell` does not use it (its runtime has its own message type), kept so the `macros` feature resolves to this release |
 
@@ -31,6 +31,13 @@ What was changed in this crate:
   field's text and caret (libewe's text field reports them) through this
   action to text-input-v3's `set_surrounding_text`. The `#[to_exwlshell_message]`
   macro does not know it; only libewe's runtime sends it.
+- A frame the renderer did not present (`src/window.rs`, `draw`: libewe's
+  `iced_tiny_skia` skips a frame that is the one on screen and does not call
+  `on_pre_present`): no frame callback is requested, the present slot is
+  handed back as usual, and a "next frame" redraw a widget asked for during
+  that draw is paced to 16 ms (`exwlshellev`'s `pace_refresh`) — without a
+  commit no frame callback would pace it, and a widget asking for frames
+  that do not change would otherwise draw in a loop.
 - `Cargo.toml`: the three sibling crates are `path` dependencies (each with
   `# ewe:`), so an app that depends on libewe gets this stack without patch
   lines of its own; the macro test (`tests/`) and the dev-dependencies are

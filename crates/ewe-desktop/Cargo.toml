@@ -9,8 +9,8 @@ rust-version.workspace = true
 
 [features]
 default = ["watch", "dbus", "i18n"]
-# follow ewe.conf while an app runs (inotify through notify)
-watch = ["dep:notify"]
+# follow ewe.conf and the applications folders while an app runs (inotify, change events only)
+watch = ["dep:inotify"]
 # the XDG portals (file chooser, open URI), notifications, FileManager1 — zbus
 dbus = ["dep:zbus", "dep:futures-lite"]
 # Fluent catalogues and plural rules
@@ -27,7 +27,7 @@ toml = { version = "1", default-features = false, features = ["std", "parse", "s
 roxmltree = "0.20"
 # file:// URIs (already in the tree through iced/zbus)
 percent-encoding = "2"
-notify = { workspace = true, optional = true }
+inotify = { version = "0.11", default-features = false, optional = true }
 # the same major libewe uses for single instance; default runtime (async-io), so
 # its futures run on any executor
 zbus = { version = "5", optional = true }

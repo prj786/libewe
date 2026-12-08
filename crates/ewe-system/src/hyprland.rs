@@ -14,6 +14,16 @@
 //! When the socket goes (Hyprland restarting) it says `available: false`
 //! and tries again after 0.5 s, then 1, 2 … 10 s — the one retry timer in
 //! this crate: a plain socket has no bus name to wait on.
+//!
+//! The window list ([`Model::clients`]) is read once when the watcher
+//! connects and then kept from the events themselves: a window closing,
+//! moving, changing its title, floating, pinning, asking for attention or
+//! taking the focus is applied as it comes, without asking — and so is the
+//! window in front, from the list. The list is read again only when an
+//! event cannot be applied from what it carries — a window opening (its
+//! process, floating state and monitor are not in the event), fullscreen
+//! (no address), a group changing, a monitor coming or going, the config
+//! reloading — and on every reconnect.
 
 use serde::Serialize;
 
@@ -32,6 +42,75 @@ pub struct Model {
     pub active_window: Option<Window>,
     /// The main keyboard's layouts.
     pub keyboard: Option<Keyboard>,
+    /// Every window, in the order they appeared (Hyprland's own order is its
+    /// stacking order): read once, then kept from the events (see the
+    /// [module docs](self)).
+    pub clients: Vec<Client>,
+}
+
+/// A window in the list ([`Model::clients`]).
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct Client {
+    /// `0x…`: what dispatchers take (`address:0x…`).
+    pub address: String,
+    /// The app's class.
+    pub class: String,
+    /// Its title.
+    pub title: String,
+    /// The class it opened with.
+    pub initial_class: String,
+    /// Its workspace's id (negative for special ones).
+    pub workspace: i64,
+    /// Its workspace's name (`special:minimized`).
+    pub workspace_name: String,
+    /// Its monitor's id (`-1`: none).
+    pub monitor: i64,
+    /// The process.
+    pub pid: i64,
+    /// Floating.
+    pub floating: bool,
+    /// Fullscreen (any mode, maximized included).
+    pub fullscreen: bool,
+    /// Pinned: shown on every workspace of its monitor.
+    pub pinned: bool,
+    /// The windows of its group, in the group's order (empty: not grouped).
+    pub grouped: Vec<String>,
+    /// Hidden: a group member that is not the group's shown tab.
+    pub hidden: bool,
+    /// It asked for attention (`urgent`) and has not had the focus since.
+    pub urgent: bool,
+    /// An X11 app.
+    pub xwayland: bool,
+    /// 0 = the window with the focus, 1 = the one before … (`-1`: never focused).
+    pub focus_history: i64,
+}
+
+impl Client {
+    /// Put away with Super+Z (ewe's `special:minimized`, or the retired Pen).
+    pub fn minimized(&self) -> bool {
+        matches!(self.workspace_name.as_str(), "special:minimized" | "special:pen")
+    }
+
+    /// The same window as [`Model::active_window`] describes one.
+    pub fn window(&self) -> Window {
+        Window {
+            address: self.address.clone(),
+            class: self.class.clone(),
+            title: self.title.clone(),
+            workspace: self.workspace,
+            pid: self.pid,
+            floating: self.floating,
+            fullscreen: self.fullscreen,
+            xwayland: self.xwayland,
+        }
+    }
+}
+
+impl Model {
+    /// The window at `address`, when it is in the list.
+    pub fn client(&self, address: &str) -> Option<&Client> {
+        self.clients.iter().find(|c| c.address == address)
+    }
 }
 
 /// An output.

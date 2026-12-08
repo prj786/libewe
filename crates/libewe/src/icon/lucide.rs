@@ -1805,7 +1805,7 @@ pub(crate) static TABLE: [(&str, char); 1798] = [
 
 /// Current Lucide names whose glyph the font still carries under the old name:
 /// (new, old), sorted by new.
-pub(crate) static ALIASES: [(&str, &str); 83] = [
+pub(crate) static ALIASES: [(&str, &str); 84] = [
     ("chart-bar", "bar-chart"),
     ("circle-alert", "alert-circle"),
     ("circle-arrow-down", "arrow-down-circle"),
@@ -1826,6 +1826,7 @@ pub(crate) static ALIASES: [(&str, &str); 83] = [
     ("clock", "clock-4"),
     ("funnel", "filter"),
     ("house", "home"),
+    ("layers", "layers-3"),
     ("line-chart", "chart-line"),
     ("loader-circle", "loader-2"),
     ("logout", "log-out"),

@@ -206,7 +206,9 @@ pub struct Surface<Message> {
     pub(crate) namespace: String,
     pub(crate) click_through: bool,
     pub(crate) on_close: Option<Message>,
+    pub(crate) on_escape: Option<Message>,
     pub(crate) close_on_outside_click: bool,
+    pub(crate) focus: Option<iced::widget::Id>,
     // popups
     pub(crate) parent: Option<SurfaceId>,
     pub(crate) anchor: Option<String>,
@@ -262,7 +264,9 @@ impl<Message> Surface<Message> {
             namespace,
             click_through: false,
             on_close: None,
+            on_escape: None,
             close_on_outside_click: false,
+            focus: None,
             parent: None,
             anchor: None,
             placement: Placement::Below,
@@ -401,6 +405,14 @@ impl<Message> Surface<Message> {
         self
     }
 
+    /// What Esc sends instead of `on_close` (a key no control used): a
+    /// panel with pages goes back one page on Esc and closes only from its
+    /// first, while a click outside still closes it at once (`on_close`).
+    pub fn on_escape(mut self, message: Message) -> Self {
+        self.on_escape = Some(message);
+        self
+    }
+
     /// Closes on a click anywhere else — on a window, the desktop, another
     /// output — through `hyprland-focus-grab-v1` (a click on a bar is not
     /// "outside": the bar toggles its panels itself). Where the compositor
@@ -408,6 +420,15 @@ impl<Message> Surface<Message> {
     /// `on_close`. Popups always close on an outside click.
     pub fn close_on_outside_click(mut self, close: bool) -> Self {
         self.close_on_outside_click = close;
+        self
+    }
+
+    /// The widget (a field's `id`) that takes the keyboard focus when the
+    /// surface opens: the launcher's search, a prompt's password. The surface
+    /// needs [`Keyboard::OnDemand`] or [`Keyboard::Exclusive`] for the keys
+    /// to arrive.
+    pub fn focus(mut self, id: impl Into<iced::widget::Id>) -> Self {
+        self.focus = Some(id.into());
         self
     }
 

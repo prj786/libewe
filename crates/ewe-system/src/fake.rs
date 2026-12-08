@@ -1,7 +1,21 @@
 //! Scripted models: every state a status glyph draws, for tests, screenshots
 //! and the gallery (feature `fake`). Nothing here touches the system.
 
-use crate::{bluetooth, game, network, power, privacy, session, sharing, sound, ssh, sync, updates};
+use crate::{bluetooth, game, kdeconnect, network, power, privacy, session, sharing, sound, ssh, sync, updates};
+
+/// KDE Connect with one phone, paired or only seen.
+pub fn phone(paired: bool) -> kdeconnect::Model {
+    kdeconnect::Model {
+        available: true,
+        devices: vec![kdeconnect::Device {
+            id: "8f2c1a".into(),
+            name: "Pixel 8".into(),
+            kind: "phone".into(),
+            paired,
+            reachable: true,
+        }],
+    }
+}
 
 /// Sound out of the built-in speakers at `volume`.
 pub fn speakers(volume: f32) -> sound::Model {
@@ -9,6 +23,7 @@ pub fn speakers(volume: f32) -> sound::Model {
         node: 61,
         id: "alsa_output.pci-0000_00_1f.3.analog-stereo".into(),
         name: "Speakers".into(),
+        nick: "Speakers".into(),
         kind: sound::OutputKind::Internal,
         volume,
         muted: false,
@@ -18,6 +33,7 @@ pub fn speakers(volume: f32) -> sound::Model {
         node: 48,
         id: "alsa_output.pci-0000_01_00.1.hdmi-stereo".into(),
         name: "HP Z27".into(),
+        nick: "HP Z27".into(),
         kind: sound::OutputKind::External,
         volume: 1.0,
         muted: false,
@@ -27,6 +43,7 @@ pub fn speakers(volume: f32) -> sound::Model {
         node: 59,
         id: "alsa_input.pci-0000_00_1f.3.analog-stereo".into(),
         name: "Microphone".into(),
+        nick: "Microphone".into(),
         kind: sound::InputKind::Internal,
         volume: 0.8,
         muted: false,
@@ -42,7 +59,6 @@ pub fn speakers(volume: f32) -> sound::Model {
             node: 80,
             app: "Firefox".into(),
             icon: Some("firefox".into()),
-            title: Some("A video".into()),
             direction: sound::Direction::Playback,
             device: Some("alsa_output.pci-0000_00_1f.3.analog-stereo".into()),
             volume: 1.0,
@@ -58,6 +74,7 @@ pub fn headphones() -> sound::Model {
         node: 90,
         id: "bluez_output.AA_BB_CC_DD_EE_FF.1".into(),
         name: "WH-1000XM5".into(),
+        nick: "WH-1000XM5".into(),
         kind: sound::OutputKind::Headphones,
         volume: 0.45,
         muted: false,
@@ -406,7 +423,7 @@ pub fn polkit_prompt(app: &str, command_line: &str) -> crate::polkit::Model {
 // ---- hyprland (main) --------------------------------------------------------
 
 /// Two displays, ewe's workspace numbering (ten ids per display), a window
-/// in front and two keyboard layouts.
+/// in front and two keyboard layouts (no window list: see [`windows`]).
 pub fn hyprland() -> crate::hyprland::Model {
     use crate::hyprland::{Keyboard, Model, Monitor, Window, Workspace};
     let monitor = |id: i64, name: &str, x: i32, focused: bool, ws: i64| Monitor {
@@ -451,5 +468,32 @@ pub fn hyprland() -> crate::hyprland::Model {
             layouts: vec!["us".into(), "ge".into()],
             index: 0,
         }),
+        // no window list: the shots that use this draw no window tiles
+        clients: Vec::new(),
     }
+}
+
+/// [`hyprland`] with its window list: the window in front, a second one on
+/// the same workspace and a minimized one.
+pub fn windows() -> crate::hyprland::Model {
+    use crate::hyprland::Client;
+    let mut m = hyprland();
+    let w = |address: &str, class: &str, title: &str, workspace: i64, name: &str, history: i64| Client {
+        address: address.into(),
+        class: class.into(),
+        title: title.into(),
+        initial_class: class.into(),
+        workspace,
+        workspace_name: name.into(),
+        monitor: 0,
+        pid: 4242,
+        focus_history: history,
+        ..Client::default()
+    };
+    m.clients = vec![
+        w("0x5a1d3c0", "ewe-web", "ewe — RFC-016", 2, "2", 0),
+        w("0x5a1d3d0", "kitty", "~", 2, "2", 1),
+        w("0x5a1d3e0", "ewe-player", "A song", -98, "special:minimized", 2),
+    ];
+    m
 }

@@ -98,6 +98,32 @@ fn conf_stream() -> impl iced::futures::Stream<Item = Arc<Conf>> {
     })
 }
 
+/// The installed apps changed (a `.desktop` file added, removed or edited in
+/// an applications folder; bursts coalesced): read
+/// [`entry::all`](crate::desktop::entry::all) again. Silent when no
+/// applications folder exists.
+pub fn entry_changes() -> Subscription<()> {
+    Subscription::run(entry_stream)
+}
+
+fn entry_stream() -> impl iced::futures::Stream<Item = ()> {
+    iced::stream::channel(4, async |mut out: iced::futures::channel::mpsc::Sender<()>| {
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let watch = ewe_desktop::entry::watch(move || {
+            let _ = tx.send(());
+        });
+        if watch.is_none() {
+            return std::future::pending().await;
+        }
+        while rx.recv().await.is_some() {
+            if out.send(()).await.is_err() {
+                break;
+            }
+        }
+        drop(watch);
+    })
+}
+
 /// Write a key through the `ewe-conf` library — what `ewe-conf set` does
 /// (validated, written, applied, synced), in process, off the UI thread. A
 /// key or value that names a secret is refused before anything is written.

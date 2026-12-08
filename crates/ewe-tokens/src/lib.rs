@@ -392,6 +392,41 @@ pub struct Typography {
     pub scale: f32,
     /// Every type style, by name.
     pub styles: TypeStyles,
+    /// The letter-spacing scale (`tracking-*`), in em.
+    pub tracking: Tracking,
+}
+
+/// The letter-spacing scale (`tracking-*` tokens), in em.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Tracking {
+    /// `tracking-tightest` (-0.03)
+    pub tightest: f32,
+    /// `tracking-tighter` (-0.02)
+    pub tighter: f32,
+    /// `tracking-tight` (-0.015)
+    pub tight: f32,
+    /// `tracking-snug` (-0.01)
+    pub snug: f32,
+    /// `tracking-normal` (0)
+    pub normal: f32,
+    /// `tracking-wide` (0.06): the overline, the bar's keyboard letters
+    pub wide: f32,
+}
+
+impl Tracking {
+    const ZERO: Tracking = Tracking { tightest: 0.0, tighter: 0.0, tight: 0.0, snug: 0.0, normal: 0.0, wide: 0.0 };
+
+    fn read(v: Option<&Value>, fb: &Tracking) -> Tracking {
+        let f = |k: &str, d: f32| v.and_then(|v| v.get(k)).and_then(Value::as_f64).map_or(d, |x| x as f32);
+        Tracking {
+            tightest: f("tracking-tightest", fb.tightest),
+            tighter: f("tracking-tighter", fb.tighter),
+            tight: f("tracking-tight", fb.tight),
+            snug: f("tracking-snug", fb.snug),
+            normal: f("tracking-normal", fb.normal),
+            wide: f("tracking-wide", fb.wide),
+        }
+    }
 }
 
 /// An easing curve, by the names the generator writes.
@@ -526,6 +561,9 @@ impl Motion {
 pub struct Surface {
     /// The bar is see-through (bar opacity below 100).
     pub glass: bool,
+    /// The bar's (and the dock's) fill opacity, 0–1: `[desktop.theme]
+    /// bar_opacity` as the generator resolved it (1 unless `glass`).
+    pub bar_alpha: f32,
     /// The bar blurs what is behind it.
     pub blur: bool,
     /// Every window is at `opacity-app`, blurred behind.
@@ -698,6 +736,7 @@ impl Tokens {
                 mono: vec!["Geist Mono".into()],
                 scale: 100.0,
                 styles: TypeStyles::ZERO,
+                tracking: Tracking::ZERO,
             },
             motion: Motion::ZERO,
             opacity: Opacity::ZERO,
@@ -709,6 +748,7 @@ impl Tokens {
             },
             surface: Surface {
                 glass: false,
+                bar_alpha: 1.0,
                 blur: false,
                 app_blur: false,
                 app_alpha: 1.0,
@@ -769,6 +809,7 @@ impl Tokens {
                 mono: stack("mono", &fb.typography.mono),
                 scale: f(typ, "scale", fb.typography.scale),
                 styles: TypeStyles::read(typ.and_then(|t| t.get("styles")), &fb.typography.styles),
+                tracking: Tracking::read(typ.and_then(|t| t.get("tracking")), &fb.typography.tracking),
             },
             motion: Motion {
                 dur_fast: f(motion, "durFast", fm.dur_fast),
@@ -791,6 +832,7 @@ impl Tokens {
             gradient: Gradients::read(v.get("gradient"), &fb.gradient),
             surface: Surface {
                 glass: b(surface, "glass", fs.glass),
+                bar_alpha: f(surface, "bar_alpha", fs.bar_alpha),
                 blur: b(surface, "blur", fs.blur),
                 app_blur: b(surface, "app_blur", fs.app_blur),
                 app_alpha: f(surface, "app_alpha", fs.app_alpha),

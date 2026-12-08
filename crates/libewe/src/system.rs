@@ -80,6 +80,8 @@ pub mod subscribe {
         tray: ewe_system::tray::Model = ewe_system::tray::watch;
         /// Every media player and the active one.
         mpris: ewe_system::mpris::Model = ewe_system::mpris::watch;
+        /// KDE Connect's phones (never starts kdeconnectd).
+        kdeconnect: ewe_system::kdeconnect::Model = ewe_system::kdeconnect::watch;
         /// The notifications passing by, observed (never the server).
         notifications: ewe_system::notifications::Model = ewe_system::notifications::observe;
         /// Hyprland's monitors, workspaces and the active window.
