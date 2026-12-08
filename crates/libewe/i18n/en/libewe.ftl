@@ -268,6 +268,7 @@ libewe-status-power-performance = Performance power
 libewe-status-battery = Battery, { $percent } percent
 libewe-status-battery-charging = Battery, { $percent } percent, charging
 libewe-workspace-chip = Workspace { $number }, open overview
+libewe-dock-empty = empty
 libewe-tile-details = { $feature } details
 libewe-notification-reply = Reply
 libewe-notification-send = Send
@@ -280,3 +281,12 @@ libewe-widget-move = Move
 libewe-widget-unlock = Unlock
 libewe-widget-pin = Pin above windows
 libewe-widget-unpin = Unpin
+
+## Authentication prompt (the polkit agent)
+libewe-auth-title = Authentication required
+libewe-auth-reason = An app needs administrator rights to make this change.
+libewe-auth-password-for = Password for { $user }
+libewe-auth-password = Password
+libewe-auth-checking = Checking…
+libewe-auth-wrong = Wrong password. Try again.
+libewe-auth-authenticate = Authenticate

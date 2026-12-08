@@ -86,6 +86,7 @@ pub mod bluetooth;
 pub mod game;
 pub mod hyprland;
 pub mod ime;
+pub mod kdeconnect;
 pub mod mpris;
 pub mod network;
 pub mod notifications;

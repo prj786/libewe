@@ -167,6 +167,7 @@ pub fn run<S: Shell>() -> super::Result {
         text_color: theme::color(t.colors().text_primary),
     })
     .subscription(subscription::<S>)
+    .executor::<Executor>()
     .on_new_shell(|info: ShellInfo| Some(Msg::NewShell(info)))
     .default_font(font::SANS)
     .wl_settings(ExWlSettings {
@@ -176,6 +177,39 @@ pub fn run<S: Shell>() -> super::Result {
         ..Default::default()
     })
     .run()
+}
+
+/// The shell's async runtime: tokio with two workers, not one per core.
+///
+/// A shell's futures only pass models and events along (its watchers, its
+/// servers and its blocking work run on threads of their own), and every
+/// model a watcher sends wakes the runtime: with iced's default — a worker
+/// per core, 24 here — each wake could also wake idle workers to look for
+/// work (and each worker is a thread with its own stack).
+pub(crate) struct Executor(tokio::runtime::Runtime);
+
+impl iced::Executor for Executor {
+    fn new() -> Result<Self, iced::futures::io::Error> {
+        tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .thread_name("ewe-shell-rt")
+            .enable_all()
+            .build()
+            .map(Executor)
+    }
+
+    fn spawn(&self, future: impl Future<Output = ()> + Send + 'static) {
+        drop(self.0.spawn(future));
+    }
+
+    fn block_on<T>(&self, future: impl Future<Output = T>) -> T {
+        self.0.block_on(future)
+    }
+
+    fn enter<R>(&self, f: impl FnOnce() -> R) -> R {
+        let _entered = self.0.enter();
+        f()
+    }
 }
 
 fn boot<S: Shell>(args: Args, events: ShellReceiver) -> (Runtime<S>, Task<Msg<S::Message>>) {
@@ -257,14 +291,19 @@ fn handle<S: Shell>(r: &mut Runtime<S>, message: Msg<S::Message>) -> Task<Msg<S:
                 r.sync_mapped();
             }
             // its raw surface, for focus grabs (its own, or a bar's in one)
-            window::run(id, move |w| {
+            let handle = window::run(id, move |w| {
                 use raw_window_handle::RawWindowHandle;
                 match w.window_handle().map(|h| h.as_raw()) {
                     Ok(RawWindowHandle::Wayland(h)) => Some(h.surface.as_ptr() as usize),
                     _ => None,
                 }
             })
-            .map(move |ptr| Msg::Handle(id, ptr))
+            .map(move |ptr| Msg::Handle(id, ptr));
+            // the field it asked to have focused (`Surface::focus`)
+            match r.spec_of(id).and_then(|s| s.focus.clone()) {
+                Some(field) => Task::batch([handle, crate::focus::to(field)]),
+                None => handle,
+            }
         }
         Msg::Handle(id, ptr) => {
             if let Some(p) = ptr {
@@ -319,7 +358,7 @@ fn handle<S: Shell>(r: &mut Runtime<S>, message: Msg<S::Message>) -> Task<Msg<S:
             }
             if !captured
                 && key == Key::Named(Named::Escape)
-                && let Some(m) = r.spec_of(id).and_then(|s| s.on_close.clone())
+                && let Some(m) = r.spec_of(id).and_then(|s| s.on_escape.clone().or_else(|| s.on_close.clone()))
             {
                 return app(r, m);
             }

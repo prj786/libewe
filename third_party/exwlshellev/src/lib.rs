@@ -3388,6 +3388,17 @@ impl<T: 'static> ExWlGlobalShellState<T> {
     pub fn reset_present_slot(&mut self, id: id::Id) {
         self.shell_state_mut(id).map(ExWlShellState::reset_present_slot);
     }
+
+    /// ewe: the unit drew a frame and did not present it (nothing changed on
+    /// screen), so no frame callback will come to pace it: a pending
+    /// "next frame" refresh waits until `at` instead of running at once.
+    pub fn pace_refresh(&mut self, id: id::Id, at: Instant) {
+        if let Some(unit) = self.shell_state_mut(id)
+            && unit.request_flag.refresh == RefreshRequest::NextFrame
+        {
+            unit.request_flag.refresh = RefreshRequest::At(at);
+        }
+    }
 }
 
 /// `surface` must belong to an xdg toplevel to avoid an invalid_surface protocol error.

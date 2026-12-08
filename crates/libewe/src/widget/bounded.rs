@@ -18,7 +18,10 @@
 //! How it lays out, per axis it bounds:
 //!
 //! 1. The content is measured as it would shrink: `Fill` parts at their own
-//!    size (iced's compression), within `max` and the parent's room.
+//!    size (iced's compression), within `max` and the parent's room — on a
+//!    widget tree of its own, so the content's own state (its texts' laid-out
+//!    paragraphs) sees only the final layout and stays the same while
+//!    nothing changes (the renderer then has nothing to draw again).
 //! 2. The size is that, at least `min`, at most `max` — `min` wins over `max`
 //!    and over the parent, as in CSS (a clipping parent then cuts the
 //!    content, a scrolling one scrolls).
@@ -151,9 +154,14 @@ impl<'a, Message> Widget<Message, Theme, Renderer> for Bounded<'a, Message> {
         let parent_w = Axis { min: limits_in.min().width, max: limits_in.max().width, compress: compression.width };
         let parent_h = Axis { min: limits_in.min().height, max: limits_in.max().height, compress: compression.height };
 
-        // 1. measure
+        // 1. measure — on a tree of its own: laid out twice on the same tree,
+        // every text inside was resized to the measuring room and back on
+        // each layout, and a resized paragraph is a new one to the renderer's
+        // damage: the content was drawn again (a shell's bar committed again)
+        // on every update though nothing in it had changed
         let measure = limits(Axis::measure(bw, parent_w, self.max.width), Axis::measure(bh, parent_h, self.max.height));
-        let natural = self.content.as_widget_mut().layout(tree, renderer, &measure).size();
+        let mut scratch = Tree::new(self.content.as_widget());
+        let natural = self.content.as_widget_mut().layout(&mut scratch, renderer, &measure).size();
 
         // 2. settle each axis, 3. lay out at that size
         let (w, final_w) = Axis::settle(bw, parent_w, self.min.width, self.max.width, natural.width);

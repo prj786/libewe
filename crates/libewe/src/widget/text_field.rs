@@ -35,6 +35,7 @@ use crate::theme::{self, Text as TextClass, TextField as InputClass};
 use crate::{Element, font};
 
 type InputFn<'a, Message> = Box<dyn Fn(String) -> Message + 'a>;
+type KeyFn<'a, Message> = Box<dyn Fn(&keyboard::Key, keyboard::Modifiers) -> Option<Message> + 'a>;
 
 /// A single-line text field. Build with [`text_field`].
 pub struct TextField<'a, Message> {
@@ -44,6 +45,7 @@ pub struct TextField<'a, Message> {
     on_submit: Option<Message>,
     on_paste: Option<InputFn<'a, Message>>,
     on_escape: Option<Message>,
+    on_key: Option<KeyFn<'a, Message>>,
     size: ControlSize,
     icon: Option<&'a str>,
     suffix: Option<String>,
@@ -55,6 +57,8 @@ pub struct TextField<'a, Message> {
     disabled: bool,
     mono: bool,
     borderless: bool,
+    padding_x: Option<f32>,
+    bare: bool,
     id: Option<iced::widget::Id>,
     width: Length,
     props: FieldProps,
@@ -70,6 +74,7 @@ pub fn text_field<'a, Message>(placeholder: impl Into<String>, value: impl Into<
         on_submit: None,
         on_paste: None,
         on_escape: None,
+        on_key: None,
         size: ControlSize::Md,
         icon: None,
         suffix: None,
@@ -81,6 +86,8 @@ pub fn text_field<'a, Message>(placeholder: impl Into<String>, value: impl Into<
         disabled: false,
         mono: false,
         borderless: false,
+        padding_x: None,
+        bare: false,
         id: None,
         width: Length::Fill,
         props: FieldProps::default(),
@@ -88,6 +95,14 @@ pub fn text_field<'a, Message>(placeholder: impl Into<String>, value: impl Into<
 }
 
 impl<'a, Message: Clone + 'a> TextField<'a, Message> {
+    /// The box's side padding when the card that holds the field gives
+    /// another than its size's (the Notification card's reply field:
+    /// `space-s + space-xs`).
+    pub fn padding_x(mut self, padding: f32) -> Self {
+        self.padding_x = Some(padding);
+        self
+    }
+
     field_props!(props, invalid);
     pub fn on_input(mut self, f: impl Fn(String) -> Message + 'a) -> Self {
         self.on_input = Some(Box::new(f));
@@ -109,6 +124,14 @@ impl<'a, Message: Clone + 'a> TextField<'a, Message> {
     /// Esc while the field is focused. The field keeps focus.
     pub fn on_escape(mut self, message: Message) -> Self {
         self.on_escape = Some(message);
+        self
+    }
+    /// A key pressed while the field is focused, before the field sees it:
+    /// `Some(message)` takes the key (the launcher's Up, Down, Enter and Esc
+    /// move its list while the caret stays in the field). Asked before
+    /// [`TextField::on_escape`].
+    pub fn on_key(mut self, f: impl Fn(&keyboard::Key, keyboard::Modifiers) -> Option<Message> + 'a) -> Self {
+        self.on_key = Some(Box::new(f));
         self
     }
     /// sm 24 · md 28 (default) · lg 32 · xl 40 (the launcher) · 2xl 48 (the installer).
@@ -172,6 +195,13 @@ impl<'a, Message: Clone + 'a> TextField<'a, Message> {
     /// ewe Files' filter and path field (see the [module](self) docs).
     pub fn borderless(mut self, borderless: bool) -> Self {
         self.borderless = borderless;
+        self
+    }
+    /// No box at all — no fill, no outline, in any state: the field is the
+    /// row it sits in (Launcher card #2: the search "borderless inside the
+    /// panel", which draws no well; `Launcher.qml`'s search row).
+    pub fn bare(mut self, bare: bool) -> Self {
+        self.bare = bare;
         self
     }
     pub fn id(mut self, id: impl Into<iced::widget::Id>) -> Self {
@@ -261,26 +291,32 @@ impl<'a, Message: Clone + 'a> From<TextField<'a, Message>> for Element<'a, Messa
             read_only: f.read_only,
             disabled,
             borderless: f.borderless,
+            bare: f.bare,
             ..Look::default()
         });
-        if button_at_end {
+        let side = f.padding_x.unwrap_or(m.padding_x);
+        if button_at_end || f.padding_x.is_some() {
             // `.ewe-input .ewe-iconbtn { margin-right: -space-xs }`
-            boxed = boxed.padding(Padding {
-                top: 0.0,
-                bottom: 0.0,
-                left: m.padding_x,
-                right: (m.padding_x - s.space_xs).max(0.0),
-            });
+            let end = if button_at_end { (side - s.space_xs).max(0.0) } else { side };
+            boxed = boxed.padding(Padding { top: 0.0, bottom: 0.0, left: side, right: end });
         }
         if let (Some((keys, always)), false) = (f.shortcut, disabled)
             && (always || f.value.is_empty())
         {
-            boxed = boxed.hint(keycaps(&keys), always);
+            // a bare field's hint is a flat cap (the launcher's Esc)
+            let hint: Element<'a, Message> =
+                if f.bare { super::kbd::kbd(keys.iter().cloned()).flat(true).into() } else { keycaps(&keys) };
+            boxed = boxed.hint(hint, always);
         }
-        if let Some(esc) = f.on_escape {
+        let (esc, keys) = (f.on_escape, f.on_key);
+        if esc.is_some() || keys.is_some() {
             boxed = boxed.on_key(move |key, mods| {
-                (matches!(key, keyboard::Key::Named(keyboard::key::Named::Escape)) && mods.is_empty())
-                    .then(|| esc.clone())
+                if let Some(m) = keys.as_ref().and_then(|k| k(key, mods)) {
+                    return Some(m);
+                }
+                esc.as_ref()
+                    .filter(|_| matches!(key, keyboard::Key::Named(keyboard::key::Named::Escape)) && mods.is_empty())
+                    .cloned()
             });
         }
 
@@ -374,6 +410,16 @@ impl<'a, Message: Clone + 'a> SearchField<'a, Message> {
     /// [`TextField::borderless`].
     pub fn borderless(mut self, borderless: bool) -> Self {
         self.inner = self.inner.borderless(borderless);
+        self
+    }
+    /// No box at all: see [`TextField::bare`] (the launcher).
+    pub fn bare(mut self, bare: bool) -> Self {
+        self.inner = self.inner.bare(bare);
+        self
+    }
+    /// A key before the field sees it: see [`TextField::on_key`].
+    pub fn on_key(mut self, f: impl Fn(&keyboard::Key, keyboard::Modifiers) -> Option<Message> + 'a) -> Self {
+        self.inner = self.inner.on_key(f);
         self
     }
     pub fn id(mut self, id: impl Into<iced::widget::Id>) -> Self {

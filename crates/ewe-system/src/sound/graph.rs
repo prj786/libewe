@@ -184,6 +184,7 @@ fn output(n: &Node) -> Output {
         node: n.id,
         id: n.name().to_owned(),
         name: n.label(),
+        nick: n.prop("node.nick").to_owned(),
         kind: output_kind(n),
         volume: n.volume.unwrap_or(0.0),
         muted: n.muted.unwrap_or(false),
@@ -196,6 +197,7 @@ fn input(n: &Node) -> Input {
         node: n.id,
         id: n.name().to_owned(),
         name: n.label(),
+        nick: n.prop("node.nick").to_owned(),
         kind: input_kind(n),
         volume: n.volume.unwrap_or(0.0),
         muted: n.muted.unwrap_or(false),
@@ -286,7 +288,6 @@ impl Graph {
                     node: n.id,
                     app: self.app_name(n),
                     icon: self.app_prop(n, &["application.icon-name", "application.icon_name"]).map(str::to_owned),
-                    title: n.props.get("media.name").filter(|s| !s.is_empty()).cloned(),
                     direction,
                     device,
                     volume: n.volume.unwrap_or(0.0),
@@ -819,9 +820,13 @@ pub(crate) mod tests {
         assert_eq!(m.inputs.iter().map(|i| i.node).collect::<Vec<_>>(), [59], "never a monitor");
         let ff = m.streams.iter().find(|s| s.node == 80).unwrap();
         assert_eq!(
-            (ff.app.as_str(), ff.direction, ff.device.as_deref(), ff.title.as_deref()),
-            ("Firefox", Direction::Playback, Some("alsa_output.pci-0000_00_1f.3.analog-stereo"), Some("A video"))
+            (ff.app.as_str(), ff.direction, ff.device.as_deref()),
+            ("Firefox", Direction::Playback, Some("alsa_output.pci-0000_00_1f.3.analog-stereo"))
         );
+        // a browser renaming its stream (the page's title) is not a new model
+        let mut g = desk();
+        g.nodes.get_mut(&80).unwrap().props.insert("media.name".into(), "A video – 0:01".into());
+        assert_eq!(g.sound(), m);
         let z = m.streams.iter().find(|s| s.node == 82).unwrap();
         assert_eq!(z.app, "Zoom", "the client's name when the node has none");
         // no default: no output, but the list is there

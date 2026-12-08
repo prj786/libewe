@@ -46,8 +46,8 @@ fn main() {
             g
         };
         shots = match page {
-            // the shell parts are one tall page: the bar, then two columns
-            Page::Shell => shots.push(State::new(page.slug(), make).size(Size::new(1100.0, 1560.0))),
+            // the shell parts are one tall page: the bar, two columns, the launcher
+            Page::Shell => shots.push(State::new(page.slug(), make).size(Size::new(1100.0, 1880.0))),
             _ => shots.state(page.slug(), make),
         };
     }

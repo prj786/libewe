@@ -28,11 +28,21 @@ pub struct EmptyState<'a, Message> {
     description: Option<String>,
     actions: Vec<Element<'a, Message>>,
     compact: bool,
+    padding_y: Option<(f32, f32)>,
+    measure: Option<f32>,
 }
 
 /// An empty state with a Lucide icon in a round `surface-hover` disc and a title.
 pub fn empty_state<'a, Message>(icon: &'a str, title: impl Into<String>) -> EmptyState<'a, Message> {
-    EmptyState { icon, title: title.into(), description: None, actions: Vec::new(), compact: false }
+    EmptyState {
+        icon,
+        title: title.into(),
+        description: None,
+        actions: Vec::new(),
+        compact: false,
+        padding_y: None,
+        measure: None,
+    }
 }
 
 impl<'a, Message: 'a> EmptyState<'a, Message> {
@@ -51,17 +61,35 @@ impl<'a, Message: 'a> EmptyState<'a, Message> {
         self.compact = true;
         self
     }
+
+    /// The room above and below (the compact form's `space-md` by default;
+    /// Quick settings' pages keep `space-s` above, some below too).
+    pub fn padding_y(mut self, top: f32, bottom: f32) -> Self {
+        self.padding_y = Some((top, bottom));
+        self
+    }
+
+    /// How wide the description may be (`9 × control-md` by default;
+    /// Quick settings: its panel less `space-xl + space-md`).
+    pub fn measure(mut self, width: f32) -> Self {
+        self.measure = Some(width);
+        self
+    }
 }
 
 impl<'a, Message: 'a> From<EmptyState<'a, Message>> for Element<'a, Message> {
     fn from(e: EmptyState<'a, Message>) -> Self {
         let t = theme::tokens();
         let s = &t.size;
-        let (disc, glyph, pad, gap) = if e.compact {
+        let (disc, glyph, mut pad, gap) = if e.compact {
             (s.control_lg, s.icon_md, Padding::from([s.space_md, s.space_s]), s.space_xs)
         } else {
             (s.control_2xl, s.icon_xl, Padding::from([s.space_lg, s.space_md]), s.space_s)
         };
+        if let Some((top, bottom)) = e.padding_y {
+            pad.top = top;
+            pad.bottom = bottom;
+        }
         let mut col = Column::new().spacing(gap).align_x(Alignment::Center).width(Length::Fill);
         let disc = container(icon(e.icon).px(glyph)).center(disc).class(Container::Disc(Tone::Neutral));
         // the page form keeps 4px more under the disc
@@ -83,7 +111,7 @@ impl<'a, Message: 'a> From<EmptyState<'a, Message>> for Element<'a, Message> {
                         .align_x(Alignment::Center)
                         .width(Length::Fill),
                 )
-                .max_width(9.0 * s.control_md),
+                .max_width(e.measure.unwrap_or(9.0 * s.control_md)),
             );
         }
         if !e.actions.is_empty() {

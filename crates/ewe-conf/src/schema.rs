@@ -174,6 +174,7 @@ pub const KEYS: &[Key] = &[
     key("desktop.layout.border_size", Ty::Int, "Window border (px)").d("1"),
     key("desktop.layout.rounding", Ty::Int, "Window corner radius (px)").d("12"),
     key("desktop.layout.mode", Ty::Choice(&["dwindle", "master", "scrolling", "monocle"]), "The tiling style; dwindle is hyprland.lua's own").d("\"dwindle\""),
+    key("desktop.place", Ty::Table, "ewe-shell's module placement: { slot, order } per module id (quoted), written by `ewe-shell modules place|reset`; absent = the module's default place"),
     key("desktop.layout.column_width", Ty::Number, "The scrolling layout's column width, 0.2-1").d("0.5"),
     key("desktop.keybinds", Ty::Records(&["combo", "exec"]), "Your own launch bindings, e.g. {combo = \"SUPER + T\", exec = \"kitty\"} → generated/keybinds.lua"),
     key("desktop.wallpapers.mode", Ty::Choice(&["fill", "fit", "center", "tile"]), "How a picture fills the screen").d("\"fill\""),
@@ -411,6 +412,10 @@ pub const DESKTOP_DOMAINS: &[(&str, &str)] = &[
     ("game", "theme"),
     // spelling: read by the apps themselves — nothing to generate
     ("language", "language"),
+    // RFC-016: ewe-shell's module placement (the shell watches the file) —
+    // store only; without it a `modules place` rebuilt the theme and
+    // reloaded Hyprland (an unknown desktop table applies everything)
+    ("place", "place"),
 ];
 
 /// Top-level tables with a domain of their own. Each is stored and applies
@@ -685,6 +690,8 @@ mod tests {
         ];
         want.sort();
         assert_eq!(enums, want);
+        // RFC-016: ewe-shell's placement is store-only
+        assert_eq!(domain(&["desktop", "place", "ewe.bar.keyboard"]), Some("place"));
         // THEME_MAP: 37 keys, in order, with their defaults
         let tm = theme_map();
         assert_eq!(tm.len(), 37);

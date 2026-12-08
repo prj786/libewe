@@ -24,7 +24,7 @@ use crate::Element;
 use crate::icon::{IconSize, icon};
 use crate::theme::{Text as TextClass, Tone};
 use crate::tr;
-use crate::widget::badge::{badge_count, badge_dot, with_badge};
+use crate::widget::badge::{badge_count, badge_dot};
 
 /// Where the sound goes ([`Indicator::Sound`]): it picks the glyph.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -264,19 +264,24 @@ impl<'a, Message: 'a> From<StatusGlyph> for Element<'a, Message> {
             (TextClass::Secondary, Some(over)) => over,
             (own, _) => own,
         };
-        let mut body: Element<'a, Message> = icon(g.indicator.glyph()).size(g.size).class(ink).into();
+        // set as the shell sets its glyphs: its box is its advance
+        let mut body: Element<'a, Message> = icon(g.indicator.glyph()).size(g.size).class(ink).typeset().into();
         if let Indicator::Battery { percent, .. } = g.indicator {
+            // the % in the bar's small text (12px, 13px beside an `icon-xl`
+            // glyph), tabular numbers, `space-xs` after the glyph
             let s = crate::theme::tokens().size;
-            body = iced::widget::row![body, crate::typography::caption(format!("{percent}%")).class(ink)]
-                .spacing(s.space_xxs)
-                .align_y(iced::Alignment::Center)
-                .into();
+            let px = if g.size == IconSize::Xl { s.font_md } else { s.font_s };
+            let figure = crate::widget::typeset::typeset(format!("{percent}%")).size(px).tabular().class(ink);
+            body = crate::widget::bar::center_row([body, figure.into()], s.space_xs);
         }
+        // the bar's badges: on the glyph's corner, the glyph's box grown by
+        // what hangs over it
+        let px = g.size.px();
         if let Some(n) = g.indicator.count() {
-            return with_badge(body, badge_count(n).max(9).tone(Tone::Accent).solid());
+            return crate::widget::bar::bar_badge(body, px, badge_count(n).max(9).tone(Tone::Accent).solid(), false);
         }
         if g.dot {
-            return with_badge(body, badge_dot(Tone::Accent));
+            return crate::widget::bar::bar_badge(body, px, badge_dot(Tone::Accent), false);
         }
         container(body).into()
     }

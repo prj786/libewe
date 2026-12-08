@@ -1,6 +1,6 @@
 # iced_tiny_skia 0.14.1, patched for ewe
 
-The crates.io release of iced's software renderer with three changes:
+The crates.io release of iced's software renderer with these changes:
 
 - A quad's **shadow** is part of the damage (`layer.rs`) and is clipped to the
   damage when it is drawn (`engine.rs`). Unpatched, every partial redraw
@@ -29,6 +29,19 @@ The crates.io release of iced's software renderer with three changes:
   release build, nested Hyprland): 2.5–3.0 % CPU → 0.8–1.1 % at scale 1,
   9.5–11.9 % → 1.4 % at scale 2. `EWE_TS_TRACE=1` prints `shadow_px=` (shadow
   pixels computed in the frame).
+
+- **A frame that is the one on screen is not presented** (`window/compositor.rs`,
+  `present`): when nothing differs from the last frame presented (the same
+  layers, the same background), no buffer is taken, nothing is damaged or
+  committed, and `on_pre_present` is not called — the caller (libewe's
+  `iced_exwlshell`) then hands the present slot back. Upstream presented
+  every redraw, damage or not: a shell redraws every surface after every
+  update, so a system model that changed something no surface shows made
+  each bar and dock commit a full-surface damage, and the compositor
+  composite them again. `EWE_TS_TRACE=1` prints `ts-skip unchanged` per
+  frame not presented, and each drawn frame's `ts-frame` line ends with its
+  damage rectangles (`damage=[(x, y, w, h), …]`, logical pixels): what made
+  a frame that should have been the same differ.
 
 Search for `ewe:` to see the changes. libewe's workspace and the apps built on
 it patch crates.io with this copy (`[patch.crates-io]`) until iced ships the

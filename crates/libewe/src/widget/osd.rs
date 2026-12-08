@@ -4,11 +4,16 @@
 //! A pill `control-2xl` (48) tall and 280px wide (`panel-sm − space-lg −
 //! space-md − space-s`), `surface-overlay`, 1px `border-subtle`, fully
 //! rounded, `shadow-float`, `space-md` side padding, `space-s + space-xs`
-//! between its parts: a 20px glyph that follows the level (`volume-1`,
-//! `volume-2`, `volume-x`), the level as a Slider — or a short message
-//! ("Georgian", "Caps Lock on") — and the value in Geist Mono 12px on the
-//! right: the percentage, "Muted", or the layout's code. Muted or off: the
-//! glyph in `danger`, the slider in `text-disabled`.
+//! between its parts: a 20px glyph that follows the level (`volume-1` under
+//! half, `volume-2`, `volume-x` muted; `sun` for the brightness), the level
+//! — or a short message ("Georgian", "Caps Lock on") — and the value in
+//! Geist Mono 12px on the right: the percentage, "Muted", or the layout's
+//! code. Muted or off: the glyph in `danger`, the level in `text-disabled`.
+//!
+//! The level is the lg Slider's track (`space-s` tall, `surface-hover`,
+//! the fill in `accent`) with no thumb while nothing can drag it — the
+//! shell's OSD is click-through (`Osd.qml`); with [`Osd::on_change`] it is
+//! the lg Slider itself.
 //!
 //! The shell shows it 48px above the bottom edge of the focused output for
 //! 1.5 seconds after the last change (an Overlay surface; hovering keeps it
@@ -19,8 +24,33 @@ use iced::{Alignment, Length};
 
 use crate::icon::{IconSize, icon};
 use crate::theme::{self, Container, Text as TextClass, Tone};
+use crate::widget::size::ControlSize;
 use crate::widget::slider::slider;
 use crate::{Element, font, tr};
+
+/// The level as the lg Slider's bare track: `space-s` tall, fully rounded,
+/// `surface-hover`, filled to `value` (0–100) in `accent` — `text-disabled`
+/// when muted.
+fn level<'a, Message: 'a>(value: f32, muted: bool) -> Element<'a, Message> {
+    let t = theme::tokens();
+    let (h, full) = (t.size.space_s, t.shape.full);
+    let ink = if muted { t.color.text_disabled } else { t.color.accent };
+    // the fill as a share of the track, in thousandths (iced's portions)
+    let k = (value.clamp(0.0, 100.0) * 10.0).round() as u16;
+    let mut r = row![].width(Length::Fill).height(h);
+    if k > 0 {
+        r = r.push(
+            container(crate::widget::space())
+                .width(Length::FillPortion(k))
+                .height(h)
+                .class(Container::fill_rounded(ink, full)),
+        );
+    }
+    if k < 1000 {
+        r = r.push(crate::widget::space().width(Length::FillPortion(1000 - k)));
+    }
+    container(r).width(Length::Fill).height(h).class(Container::Track).into()
+}
 
 /// How long the OSD stays after the last change (`OSD` card).
 pub const TIMEOUT: std::time::Duration = std::time::Duration::from_millis(1500);
@@ -81,12 +111,13 @@ impl<'a, Message: Clone + 'a> Osd<'a, Message> {
         self
     }
 
+    /// `Osd.qml`'s glyphs: muted `volume-x`, under half `volume-1` (silent
+    /// but not muted too), else `volume-2`; the brightness is always `sun`.
     fn glyph(&self) -> &'static str {
         match self.kind {
-            OsdKind::Volume if self.muted || self.value <= 0.0 => "volume-x",
+            OsdKind::Volume if self.muted => "volume-x",
             OsdKind::Volume if self.value < 50.0 => "volume-1",
             OsdKind::Volume => "volume-2",
-            OsdKind::Brightness if self.value < 50.0 => "sun-dim",
             OsdKind::Brightness => "sun",
             OsdKind::Mic if self.muted => "mic-off",
             OsdKind::Mic => "mic",
@@ -118,15 +149,12 @@ impl<'a, Message: Clone + 'a> From<Osd<'a, Message>> for Element<'a, Message> {
                 .width(Length::Fill)
                 .into(),
             (None, true) => crate::widget::space().width(Length::Fill).into(),
-            (None, false) => {
-                let mut sl = slider(0.0..=100.0, o.value.clamp(0.0, 100.0));
-                if !o.muted
-                    && let Some(f) = o.on_change
-                {
-                    sl = sl.on_change(f);
-                }
-                container(sl).width(Length::Fill).into()
-            }
+            (None, false) => match o.on_change.filter(|_| !o.muted) {
+                Some(f) => container(slider(0.0..=100.0, o.value.clamp(0.0, 100.0)).size(ControlSize::Lg).on_change(f))
+                    .width(Length::Fill)
+                    .into(),
+                None => level(o.value, o.muted),
+            },
         };
         let value = match (o.muted, message_kind, o.code) {
             (_, true, Some(code)) => Some(code),
@@ -145,5 +173,21 @@ impl<'a, Message: Clone + 'a> From<Osd<'a, Message>> for Element<'a, Message> {
             .center_y(s.control_2xl)
             .class(Container::Pill { float: true })
             .into()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn glyphs_follow_the_shell() {
+        let g = |kind, value, muted| osd::<()>(kind, value).muted(muted).glyph();
+        assert_eq!(g(OsdKind::Volume, 64.0, false), "volume-2");
+        assert_eq!(g(OsdKind::Volume, 40.0, false), "volume-1");
+        assert_eq!(g(OsdKind::Volume, 0.0, false), "volume-1", "silent is not muted");
+        assert_eq!(g(OsdKind::Volume, 64.0, true), "volume-x");
+        assert_eq!(g(OsdKind::Brightness, 10.0, false), "sun");
+        assert_eq!(g(OsdKind::Brightness, 90.0, false), "sun");
     }
 }

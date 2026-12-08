@@ -106,7 +106,7 @@ impl<'a> Badge<'a> {
         }
     }
 
-    fn is_dot(&self) -> bool {
+    pub(crate) fn is_dot(&self) -> bool {
         self.content == Content::Dot
     }
 }

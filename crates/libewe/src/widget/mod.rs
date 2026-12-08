@@ -28,6 +28,7 @@ pub mod empty_state;
 mod fit;
 pub mod kbd;
 pub mod key_value;
+pub mod launcher;
 pub mod link;
 pub mod list;
 pub mod menu;
@@ -47,11 +48,14 @@ pub mod tabs;
 pub mod tag;
 pub mod toast;
 pub mod tooltip;
+pub mod tracked;
+pub mod typeset;
 pub mod virtual_list;
 
 // App-side cards (feat/cards)
 pub mod accessibility_modes;
 pub mod app_card;
+pub mod auth_prompt;
 pub mod bluetooth_pairing;
 pub mod date_time_picker;
 pub mod look_presets;
@@ -114,6 +118,7 @@ pub use ellipsis::{Ellipsis, ellipsis};
 pub use empty_state::{EmptyState, empty_state};
 pub use kbd::{Kbd, kbd, keycap_label};
 pub use key_value::{KeyValueItem, key_value, kv, shorten_middle};
+pub use launcher::{LauncherResult, hidden, launcher, launcher_footer, launcher_result, launcher_search};
 pub use link::{Link, link, link_span, quiet_link_span};
 pub use list::{Density, Lead, ListRow, SectionHeader, Well, list, list_in, list_row, section_header};
 pub use meter::{Level, Meter, Thresholds, meter};
@@ -130,6 +135,7 @@ pub use steps::{Step, StepIndicator, StepState, step, step_indicator};
 pub use table::{Cell, Mixed, Sort, Table, TableColumn, TableRow, cell, mixed, table, table_column, table_row};
 pub use tabs::{Tab, Tabs, tab, tabs};
 pub use tag::{Tag, tag};
+pub use tracked::{Tracked, tracked};
 
 pub use accent_picker::{AccentPicker, accent_picker};
 pub use button_group::{ButtonGroup, GroupItem, SplitButton, button_group, split_button};
@@ -166,11 +172,14 @@ pub use bar::{
     BarModule, BarSize, BarStrip, QuickSettingsButton, TrayItem, bar_icon_module, bar_module, bar_separator, bar_strip,
     quick_settings_button, tray, tray_item, tray_item_with,
 };
+pub use bar::{BarSeparator, bar_badge, bar_ground, center_offset, center_row, glyph_advance};
 pub use calendar::{Calendar, Date, DateText, Time, Weekday, calendar};
 pub use datetime::{DatePicker, HourCycle, TimeField, TimeSegment, date_picker, time_field};
 pub use desktop_widget::{DesktopWidget, desktop_widget};
 pub use dialog::{Dialog, DialogSize, Sheet, SheetSide, alert_dialog, dialog, modal, sheet, with_sheet};
-pub use dock::{DockIcon, DockItem, DockSize, DockWindow, dock, dock_app, dock_item, dock_separator, dock_window};
+pub use dock::{
+    DockBox, DockIcon, DockItem, DockSize, DockWindow, dock, dock_app, dock_box, dock_item, dock_separator, dock_window,
+};
 pub use drop_zone::{
     DropState, FileDrop, FileDropEvent, FileDropZone, FileRow, file_drop_events, file_drop_zone, file_row,
 };
@@ -186,6 +195,7 @@ pub use quick_tile::{
 pub use status_glyph::{Indicator, PowerProfile, SoundOutput, StatusGlyph, SyncState, status_glyph};
 pub use toast::{Toast, ToastEvent, ToastId, Toasts, toast, toaster};
 pub use tooltip::{Tip, Tooltip, TooltipPosition, tip, tooltip};
+pub use typeset::{Typeset, typeset};
 pub use workspace_chip::{WorkspaceChip, workspace_chip};
 // `rich_text` (the function and the `rich_text!` macro) is libewe's: iced's
 // `Rich` that reports its words to operations (`ewe::test::Ui::has_text`)
@@ -195,6 +205,7 @@ pub use virtual_list::{VirtualList, virtual_grid, virtual_list};
 
 pub use accessibility_modes::{AccessibilityModes, AccessibilitySettings, accessibility_modes};
 pub use app_card::{AppAction, AppCard, AppCardVariant, AppInfo, AppSource, AppState, app_card};
+pub use auth_prompt::{AuthPrompt, Requester, auth_prompt};
 pub use bluetooth_pairing::{BluetoothDevice, BluetoothPairing, PairingRequest, bluetooth_pairing, passkey_ok};
 pub use date_time_picker::{DateTime, DateTimePicker, Granularity, date_time_picker};
 pub use look_presets::{CornerPreset, DensityPreset, Look, LookPresets, StrokePreset, look_presets, look_preview};

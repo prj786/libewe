@@ -175,6 +175,22 @@ pub fn view<'a>(_g: &'a Gallery, _core: &'a Core) -> Element<'a, Message> {
                 .width(Length::Fill)
                 .class(Container::Card),
         )
+        .push(section_header("Tracked, tabular figures").overline())
+        .push(
+            container(
+                row![
+                    caption("display-xl").class(TextClass::Muted).width(s.control_2xl * 3.0),
+                    ewe::widget::tracked(Type::DisplayXl, "16:08").tabular(),
+                    ewe::widget::tracked(Type::DisplayXl, "11:11").tabular().class(TextClass::Secondary),
+                    ewe::widget::tracked(Type::Overline, "Tracked wide").class(TextClass::Muted),
+                ]
+                .spacing(s.space_md)
+                .align_y(Alignment::Center),
+            )
+            .padding(s.space_md)
+            .width(Length::Fill)
+            .class(Container::Card),
+        )
         .push(section_header("Icons — Lucide").overline())
         .push(
             container(

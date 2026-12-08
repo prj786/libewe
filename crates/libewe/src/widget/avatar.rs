@@ -9,6 +9,8 @@
 //! avatar("Nextcloud").square()                          // services and machines
 //! avatar("").size(AvatarSize::Lg)                       // no name, no picture: the user icon
 //! avatar("").icon("user").accent()                     // the icon on the accent wash (signed out)
+//! avatar("gscubba").size(AvatarSize::Xl).rounded()       // the person's `rounded` shape (a quarter of the side)
+//! avatar("gscubba").colors(plate, ink).letter_px(29.0)   // a surface pinned to other roles (the lock screen)
 //! avatar_stack([avatar("Sam Carter"), avatar("Nia Kim").neutral(), …])   // three, then "+N"
 //! ```
 
@@ -16,7 +18,7 @@ use iced::widget::{Row, container, image, space, text};
 use iced::{ContentFit, Pixels, Vector};
 
 use crate::icon::icon;
-use crate::theme::{self, Container, Theme, bg, rounded};
+use crate::theme::{self, Container, Rgba, Theme, bg, rounded};
 use crate::widget::paint::{Corner, anchored};
 use crate::{Element, font};
 
@@ -105,6 +107,9 @@ pub struct Avatar<'a> {
     accent: bool,
     status: Option<Presence>,
     ring: bool,
+    rounded: bool,
+    colors: Option<(Rgba, Rgba)>,
+    letter_px: Option<f32>,
 }
 
 /// An avatar for `name`: initials on `accent-subtle`, or the `user` icon when
@@ -122,6 +127,9 @@ pub fn avatar<'a>(name: impl Into<String>) -> Avatar<'a> {
         accent: false,
         status: None,
         ring: false,
+        rounded: false,
+        colors: None,
+        letter_px: None,
     }
 }
 
@@ -181,6 +189,26 @@ impl<'a> Avatar<'a> {
         self.ring = true;
         self
     }
+    /// The `rounded` shape a person can pick for their own avatar
+    /// (`[desktop.theme] avatar_shape`): corners a quarter of the side.
+    pub fn rounded(mut self) -> Self {
+        self.rounded = true;
+        self
+    }
+    /// The plate and the letter (or icon) in these roles instead of the wash:
+    /// a surface pinned to other roles passes its own (the lock screen draws
+    /// Ewe Dark's `surface-hover` step with the person's `accent` whatever
+    /// the scheme — the QML shell's `plateColor` / `inkColor`).
+    pub fn colors(mut self, plate: Rgba, ink: Rgba) -> Self {
+        self.colors = Some((plate, ink));
+        self
+    }
+    /// The initials at `px` instead of the size's step (the QML shell's
+    /// avatars set them at 45 % of the side: 29px on the lock screen's 64).
+    pub fn letter_px(mut self, px: f32) -> Self {
+        self.letter_px = Some(px);
+        self
+    }
 }
 
 impl<'a, Message: 'a> From<Avatar<'a>> for Element<'a, Message> {
@@ -202,7 +230,14 @@ impl<'a, Message: 'a> From<Avatar<'a>> for Element<'a, Message> {
                 (px, font)
             }
         };
-        let radius = if a.square { sh.primary } else { sh.full };
+        let font_size = a.letter_px.unwrap_or(font_size);
+        let radius = if a.square {
+            sh.primary
+        } else if a.rounded {
+            side / 4.0
+        } else {
+            sh.full
+        };
         let letters = a.label.clone().unwrap_or_else(|| initials(&a.name));
         let neutral = a.neutral || (!a.accent && a.image.is_none() && (a.icon.is_some() || letters.is_empty()));
         let face: Element<'a, Message> = match a.image {
@@ -210,6 +245,7 @@ impl<'a, Message: 'a> From<Avatar<'a>> for Element<'a, Message> {
                 image(handle).content_fit(ContentFit::Cover).width(side).height(side).border_radius(radius).into()
             }
             None => {
+                let pinned = a.colors;
                 let inner: Element<'a, Message> = if a.icon.is_some() || letters.is_empty() {
                     // 55 % of the avatar
                     icon(a.icon.unwrap_or("user")).px(side * 0.55).into()
@@ -225,10 +261,10 @@ impl<'a, Message: 'a> From<Avatar<'a>> for Element<'a, Message> {
                     .center(side)
                     .class(Container::custom(move |th: &Theme| {
                         let c = th.colors();
-                        let (fill, fg) = if neutral {
-                            (c.surface_hover, c.text_secondary)
-                        } else {
-                            (c.accent_subtle, c.accent_text)
+                        let (fill, fg) = match pinned {
+                            Some(given) => given,
+                            None if neutral => (c.surface_hover, c.text_secondary),
+                            None => (c.accent_subtle, c.accent_text),
                         };
                         container::Style {
                             background: Some(bg(fill)),

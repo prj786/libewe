@@ -24,7 +24,7 @@
 //! over a quiet status (`caption`, `text-muted`), a Spinner while busy, and
 //! the feature's Switch at the right edge.
 
-use iced::widget::{button as iced_button, column, container, mouse_area, row, text};
+use iced::widget::{button as iced_button, column, container, mouse_area, row};
 use iced::{Alignment, Length, Padding};
 
 use crate::focus::{Ring, focusable};
@@ -166,14 +166,15 @@ impl<'a, Message: Clone + 'a> From<QuickTile<'a, Message>> for Element<'a, Messa
         };
         let main = focusable(main).on_activate_maybe(toggle).ring(Ring::Inside).radius(t.shape.rounded);
 
-        let mut tile = row![main].height(h).width(Length::Fill);
+        let mut tile = row![main].height(Length::Fill).width(Length::Fill);
         if has_details {
-            let line_color = if q.on { t.color.accent_text.with_alpha(0.3) } else { t.color.border_subtle };
+            // the line is the details zone's own left edge: line and zone are
+            // `control-md` together (QML Tile.qml)
             let line = container(crate::widget::space().width(t.shape.border_1).height(Length::Fill))
-                .class(Container::fill(line_color));
+                .class(Container::fill(t.color.border_subtle));
             let more = iced_button(container(icon("chevron-right").size(IconSize::Md)).center(Length::Fill))
                 .padding(0)
-                .width(s.control_md)
+                .width(s.control_md - t.shape.border_1)
                 .height(Length::Fill)
                 .on_press_maybe(details.clone())
                 .class(BtnClass::QuickTile { on: q.on, zone: TileZone::Details });
@@ -181,9 +182,17 @@ impl<'a, Message: Clone + 'a> From<QuickTile<'a, Message>> for Element<'a, Messa
             tile = tile.push(line).push(tooltip(more, tr!("libewe-tile-details", feature = q.title.as_str())));
         }
         // the edge is drawn over the parts (a 1px line under an `on` fill
-        // would show): the tile's own container
+        // would show): the tile's own container. The parts sit inside the
+        // edge: 1px off, none on (no outline), 2px with its details open
+        let edge = if q.details_open {
+            t.shape.border_2
+        } else if q.on {
+            0.0
+        } else {
+            t.shape.border_1
+        };
         container(tile)
-            .padding(t.shape.border_1)
+            .padding(edge)
             .width(Length::Fill)
             .height(h)
             .class(Container::QuickTile { on: q.on, open: q.details_open })
@@ -199,25 +208,41 @@ impl<Message> QuickTile<'_, Message> {
 }
 
 /// The panel's grid: two tiles a row, `space-s` apart; a spanning tile takes
-/// a row of its own.
+/// a row of its own, and so does the last tile of an odd run (before a
+/// spanning tile, or at the end): no row is ever half empty (QML
+/// `QuickSettings.fixRuns`).
 pub fn quick_tiles<'a, Message: Clone + 'a>(tiles: Vec<QuickTile<'a, Message>>) -> Element<'a, Message> {
     let s = theme::tokens().size;
+    // the last of each odd run spans
+    let mut tiles = tiles;
+    let mut run: Vec<usize> = Vec::new();
+    let mut wide: Vec<usize> = Vec::new();
+    for (i, tile) in tiles.iter().enumerate() {
+        if tile.spans() {
+            if run.len() % 2 == 1 {
+                wide.extend(run.last());
+            }
+            run.clear();
+        } else {
+            run.push(i);
+        }
+    }
+    if run.len() % 2 == 1 {
+        wide.extend(run.last());
+    }
+    for i in wide {
+        tiles[i].span = true;
+    }
     let mut rows = column![].spacing(s.space_s);
     let mut pending: Option<Element<'a, Message>> = None;
     for tile in tiles {
         if tile.spans() {
-            if let Some(p) = pending.take() {
-                rows = rows.push(row![p, crate::widget::space().width(Length::Fill)].spacing(s.space_s));
-            }
             rows = rows.push(Element::from(tile));
         } else if let Some(p) = pending.take() {
             rows = rows.push(row![p, Element::from(tile)].spacing(s.space_s));
         } else {
             pending = Some(tile.into());
         }
-    }
-    if let Some(p) = pending {
-        rows = rows.push(row![p, crate::widget::space().width(Length::Fill)].spacing(s.space_s));
     }
     rows.width(Length::Fill).into()
 }
@@ -286,11 +311,20 @@ pub struct QuickPageHead<'a, Message> {
     switch: Option<bool>,
     on_toggle: Option<Box<dyn Fn(bool) -> Message + 'a>>,
     on_back: Option<Message>,
+    actions: Vec<Element<'a, Message>>,
 }
 
 /// The head of the `title` page.
 pub fn quick_page_head<'a, Message>(title: impl Into<String>) -> QuickPageHead<'a, Message> {
-    QuickPageHead { title: title.into(), status: None, busy: false, switch: None, on_toggle: None, on_back: None }
+    QuickPageHead {
+        title: title.into(),
+        status: None,
+        busy: false,
+        switch: None,
+        on_toggle: None,
+        on_back: None,
+        actions: Vec::new(),
+    }
 }
 
 impl<'a, Message: Clone + 'a> QuickPageHead<'a, Message> {
@@ -323,21 +357,32 @@ impl<'a, Message: Clone + 'a> QuickPageHead<'a, Message> {
         self.on_back = Some(message);
         self
     }
+
+    /// A page action before the Switch ("Clear all"), `space-xxs` apart.
+    pub fn action(mut self, e: impl Into<Element<'a, Message>>) -> Self {
+        self.actions.push(e.into());
+        self
+    }
 }
 
 impl<'a, Message: Clone + 'a> From<QuickPageHead<'a, Message>> for Element<'a, Message> {
     fn from(h: QuickPageHead<'a, Message>) -> Self {
         let s = theme::tokens().size;
-        let back = icon_button("chevron-left", tr!("libewe-back")).on_press_maybe(h.on_back);
+        // back is an arrow (`arrow-left`, the shell's `icBack`), not a chevron
+        let back = icon_button("arrow-left", tr!("libewe-back")).on_press_maybe(h.on_back);
         let mut name = row![crate::typography::body_strong(h.title)].spacing(s.space_xs).align_y(Alignment::Center);
         if h.busy {
             name = name.push(spinner().size(IconSize::Sm));
         }
         let mut words = column![name].width(Length::Fill);
         if let Some(st) = h.status {
-            words = words.push(text(st).size(s.font_xs).class(TextClass::Muted));
+            words = words.push(crate::typography::caption(st).class(TextClass::Muted));
         }
+        // at least `control-lg` tall, whatever the words (QsPageHead)
         let mut r = row![back, words].spacing(s.space_s).align_y(Alignment::Center);
+        if !h.actions.is_empty() {
+            r = r.push(row(h.actions).spacing(s.space_xxs).align_y(Alignment::Center));
+        }
         if let Some(on) = h.switch {
             let mut sw = switch(on);
             if let Some(f) = h.on_toggle {
@@ -345,6 +390,6 @@ impl<'a, Message: Clone + 'a> From<QuickPageHead<'a, Message>> for Element<'a, M
             }
             r = r.push(sw);
         }
-        r.width(Length::Fill).into()
+        row![crate::widget::space().height(s.control_lg), r.width(Length::Fill)].align_y(Alignment::Center).into()
     }
 }

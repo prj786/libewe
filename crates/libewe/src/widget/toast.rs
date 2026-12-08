@@ -18,8 +18,11 @@
 //! at least 40px (`control-xl`) tall, at most `panel-lg` wide, 12px padding on
 //! the left and 4px elsewhere: an optional 16px icon (`text-secondary`, or the
 //! status colour), the message (13px, one line; `**name**` is weight 600), one
-//! action (13px weight 600 `accent-text`, 32px tall), a divider and a small
-//! close button, and a 2px `accent` timer line that shrinks while it waits.
+//! action (13px weight 600 `accent-text`, 32px tall) and a 1px divider
+//! (`icon-lg` tall) after it, a close button (`control-md`, an `x` at
+//! `icon-md`), and a 2px `accent` timer line along the bottom edge, inside
+//! the border, that shrinks while it waits — as ewe's shell draws it
+//! (`Toast.qml`).
 //!
 //! [`Toasts`] keeps them: one at a time by default (a new one replaces the
 //! current one), 5 seconds or 8 with an action, the timer paused while the
@@ -132,7 +135,8 @@ impl<Message: Clone> Toast<Message> {
         self.timeout = Some(timeout);
         self
     }
-    /// Show the divider and close button (default: with an action, not busy).
+    /// Show the close button (default: yes); the divider before it shows
+    /// with an action.
     /// Toasts never close on a click outside: they time out.
     pub fn close_button(mut self, show: bool) -> Self {
         self.close_button = Some(show);
@@ -154,7 +158,7 @@ impl<Message: Clone> Toast<Message> {
     }
 
     fn shows_close_button(&self) -> bool {
-        self.close_button.unwrap_or(self.action.is_some() && !self.busy)
+        self.close_button.unwrap_or(true)
     }
 
     /// The card, faded to `alpha`, with the timer line.
@@ -174,7 +178,7 @@ impl<Message: Clone> Toast<Message> {
         let fade = move |c: Rgba| c.with_alpha(c.a * alpha);
         let c = &t.color;
 
-        let mut r = row![space().height(s.control_xl - 2.0 * s.space_xs)].spacing(s.space_s).align_y(Alignment::Center);
+        let mut r = row![].spacing(s.space_s).align_y(Alignment::Center);
         if self.busy {
             // the Spinner component: it turns on its own, no subscription needed
             r = r.push(spinner().size(IconSize::Md).tone(SpinnerTone::Neutral));
@@ -214,14 +218,16 @@ impl<Message: Clone> Toast<Message> {
                 .on_press(m.clone());
             r = r.push(focusable(b).on_activate(m).ring(Ring::Inside).radius(sh.primary));
         }
-        if let Some(m) = on_close.filter(|_| self.shows_close_button()) {
+        if self.action.is_some() && on_close.is_some() && self.shows_close_button() {
             r = r.push(
-                container(space().width(sh.border_1).height(s.icon_md)).class(Container::fill(fade(c.border_subtle))),
+                container(space().width(sh.border_1).height(s.icon_lg)).class(Container::fill(fade(c.border_subtle))),
             );
-            let x = iced_button(container(icon("x").px(s.icon_sm)).center(Length::Fill))
+        }
+        if let Some(m) = on_close.filter(|_| self.shows_close_button()) {
+            let x = iced_button(container(icon("x").px(s.icon_md)).center(Length::Fill))
                 .padding(0)
-                .width(s.control_sm)
-                .height(s.control_sm)
+                .width(s.control_md)
+                .height(s.control_md)
                 .class(BtnClass::custom(move |theme: &Theme, status| {
                     let mut st = <Theme as iced_button::Catalog>::style(
                         theme,
@@ -239,6 +245,8 @@ impl<Message: Clone> Toast<Message> {
             r = r.push(focusable(x).on_activate(m).ring(Ring::Outside).radius(sh.primary));
         }
 
+        // at least `control-xl` tall: a strut beside the row, outside its spacing
+        let r = row![space().height(s.control_xl - 2.0 * s.space_xs), r].align_y(Alignment::Center);
         let card = container(r)
             .padding(Padding { top: s.space_xs, right: s.space_xs, bottom: s.space_xs, left: s.space_s + s.space_xs })
             .max_width(s.panel_lg)
@@ -260,11 +268,10 @@ impl<Message: Clone> Toast<Message> {
         let Some(line) = line else {
             return card.into();
         };
-        // the 2px timer line sits on the bottom edge inside the border; it
-        // starts where the inner corner's curve reaches its height
-        let inner = (sh.rounded - sh.border_1).max(0.0);
+        // the 2px timer line runs along the bottom edge inside the border,
+        // from the left border to the right one (`Toast.qml`'s line)
         let h = sh.border_2;
-        let inset = sh.border_1 + inner - (inner * inner - (inner - h).max(0.0).powi(2)).max(0.0).sqrt();
+        let inset = sh.border_1;
         // what is left of the time, drawn from the left: no message per frame
         let draw = move |frame: &mut iced::widget::canvas::Frame, theme: &Theme, left: f32| {
             let a = theme.colors().accent;
@@ -539,9 +546,9 @@ impl<Message: Clone> Toasts<Message> {
     }
 
     /// The timer line of toast `l`: running on the clock while it waits,
-    /// still while hovered or leaving; none without an action, or busy.
+    /// still while hovered or leaving; none while busy.
     fn line(&self, l: &Live<Message>) -> Option<Line> {
-        if l.toast.action.is_none() || l.toast.busy {
+        if l.toast.busy {
             return None;
         }
         let d = l.toast.duration();
@@ -705,6 +712,21 @@ mod tests {
         ts.update_at(ToastEvent::Tick(t0 + at(8_000) + motion.fast()), t0);
         assert_eq!(ts.wake(), Wake::Never);
         assert!(ts.is_empty());
+    }
+
+    #[test]
+    fn every_timed_toast_shows_its_line_and_a_close_button() {
+        // `Toast.qml`: the line runs under every toast, the close button is
+        // always there; a busy toast waits, so it has no line
+        let t0 = Instant::now();
+        let mut ts = toasts(t0);
+        ts.push_at(toast("Copied"), t0);
+        assert_eq!(ts.line(&ts.live[0]), Some(Line::Running { start: t0, end: t0 + TIMEOUT }));
+        assert!(toast::<M>("Copied").shows_close_button());
+        assert!(!toast::<M>("Copied").close_button(false).shows_close_button());
+        let mut busy = toasts(t0);
+        busy.push_at(toast("Moving 3 files…").busy(), t0);
+        assert_eq!(busy.line(&busy.live[0]), None);
     }
 
     #[test]

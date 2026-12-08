@@ -43,6 +43,8 @@ RENAMES = [
     ("chart-line", "line-chart"), ("chart-pie", "pie-chart"), ("arrow-down-wide-narrow", "sort-desc"),
     ("arrow-up-narrow-wide", "sort-asc"), ("circle-play", "play-circle"), ("circle-pause", "pause-circle"),
     ("square-check-big", "check-square"), ("text-cursor-input", "form-input"), ("log-out", "logout"),
+    # the shell's Overview glyph (Theme.qml's icStack, U+E529, is `layers-3` in this font)
+    ("layers", "layers-3"),
 ]
 for a, b in RENAMES:
     if a not in names and b in names:

@@ -15,7 +15,7 @@ use ewe::widget::{
     AccessibilitySettings, AppAction, AppInfo, AppSource, AppState, BluetoothDevice, CornerPreset, DateTime,
     Granularity, Look, Network, PairingRequest, Player, PlayerCommand, RevertCountdown, WifiState, accessibility_modes,
     app_card, bluetooth_pairing, button, column, date_time_picker, install_wizard, look_presets, media_player, modal,
-    value_menu, wifi_picker,
+    notification, value_menu, wifi_picker,
 };
 use ewe::{Element, Renderer, Theme};
 use iced_test::Simulator;
@@ -372,4 +372,38 @@ fn accessibility_modes_toggle_one_mode_at_a_time() {
         messages(s),
         [Msg::Modes(AccessibilitySettings { reduce_motion: true, ..AccessibilitySettings::default() })]
     );
+}
+
+// ---------------------------------------------------------------------------
+// Notification
+// ---------------------------------------------------------------------------
+
+#[test]
+fn a_notification_says_what_the_shells_banner_says() {
+    let body = "backup-2026-12-08, photos-from-the-trip-to-the-mountains-and-the-lake, and the projects folder \
+                with every archive and every draft we kept for later reading, plus the music and the videos.";
+    let card = notification("Slack", "#design: new message")
+        .time("now")
+        .body(body)
+        .group(2)
+        .on_press(Msg::Open)
+        .on_close(Msg::Close);
+    let mut s = sim(card);
+    assert!(s.find("Slack").is_ok());
+    assert!(s.find("· now").is_ok(), "the dot and the time are one line of words");
+    assert!(s.find("3").is_ok(), "the Badge counts the whole group");
+    assert!(s.find("2 more from Slack").is_ok());
+    // (the body's three-line cut is a picture: the shell's goldens and the
+    // parity shots; a selector reads the whole text, as Ellipsis reports it)
+    // a click on the card opens the app
+    let _ = s.click("#design: new message");
+    assert_eq!(messages(s), [Msg::Open]);
+    // the reply: nothing to send until something is typed
+    let reply = notification("Signal", "Ana")
+        .phone("Pixel")
+        .reply("", Msg::Input, Msg::Accept)
+        .reply_placeholder("Reply to Ana");
+    let mut s = sim(reply);
+    assert!(s.find("Reply to Ana").is_ok());
+    assert!(s.find("Pixel").is_ok(), "the phone chip");
 }

@@ -75,6 +75,10 @@ enum PresentRecovery {
     Fatal,
 }
 
+/// ewe: how long a redraw waits when the last frame was not presented
+/// (nothing had changed): no frame callback paces it then.
+const UNCHANGED_FRAME: std::time::Duration = std::time::Duration::from_millis(16);
+
 fn present_recovery(error: &compositor::SurfaceError) -> PresentRecovery {
     match error {
         compositor::SurfaceError::Outdated => PresentRecovery::Reconfigure,
@@ -668,17 +672,26 @@ where
         window.draw_preedit();
 
         let present_span = iced_debug::present(iced_id);
+        // ewe: the software renderer does not present a frame that is the one
+        // on screen (no commit, so no frame callback comes): then the present
+        // slot is handed back after this draw, and a redraw a widget asked
+        // for meanwhile waits one frame instead of drawing again at once.
+        let mut presented = false;
         match compositor.present(
             &mut window.renderer,
             &mut window.surface,
             window.state.viewport(),
             window.state.background_color(),
             || {
+                presented = true;
                 ev.request_next_present(shell_id);
             },
         ) {
             Ok(()) => {
                 present_span.finish();
+                if !presented {
+                    ev.pace_refresh(shell_id, Instant::now() + UNCHANGED_FRAME);
+                }
             }
             Err(error) => {
                 present_span.finish();

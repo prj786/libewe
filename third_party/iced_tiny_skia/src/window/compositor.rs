@@ -156,6 +156,30 @@ pub fn present(
 ) -> Result<(), compositor::SurfaceError> {
     let physical_size = viewport.physical_size();
 
+    // ewe: a frame that is the one on screen (the last one presented) is not
+    // presented again: no buffer, no damage, no commit, no frame callback.
+    // The caller sees `on_pre_present` was not called and keeps the surface
+    // ready for the next redraw. A shell redraws every surface after every
+    // update, so a model change that shows nowhere used to commit every bar
+    // and dock again (the compositor re-composited them each time).
+    if surface.background_color == background_color
+        && let Some(front) = surface.layer_stack.front()
+        && damage::diff(
+            front,
+            renderer.layers(),
+            |layer| vec![layer.bounds],
+            Layer::damage,
+        )
+        .is_empty()
+    {
+        static TRACE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        if *TRACE.get_or_init(|| std::env::var_os("EWE_TS_TRACE").is_some())
+        {
+            eprintln!("ts-skip unchanged");
+        }
+        return Ok(());
+    }
+
     let mut buffer = surface
         .window
         .buffer_mut()

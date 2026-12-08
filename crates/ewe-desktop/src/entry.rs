@@ -598,6 +598,29 @@ pub fn all() -> Vec<DesktopEntry> {
     all_in(&application_dirs())
 }
 
+/// Call `on_change` (on the watch's own thread) after an app was installed,
+/// removed or changed: a `.desktop` file (or a folder) in any applications
+/// folder, bursts coalesced ([`crate::conf::SETTLE`]). What Quickshell's
+/// `DesktopEntries` followed; a launcher reads [`all`] again then. `None`
+/// when no applications folder exists.
+#[cfg(feature = "watch")]
+pub fn watch<F>(on_change: F) -> Option<crate::conf::Watch>
+where
+    F: FnMut() + Send + 'static,
+{
+    watch_in(application_dirs(), on_change)
+}
+
+/// [`watch`] over the given folders (tests, sandboxes).
+#[cfg(feature = "watch")]
+pub fn watch_in<F>(dirs: Vec<PathBuf>, on_change: F) -> Option<crate::conf::Watch>
+where
+    F: FnMut() + Send + 'static,
+{
+    let wanted = |p: &Path| p.extension().is_some_and(|e| e == "desktop") || p.extension().is_none();
+    crate::watch::watch_dirs(dirs, crate::conf::SETTLE, wanted, on_change)
+}
+
 /// The entry of a window class: `StartupWMClass`, else the id, else the id's
 /// last reverse-DNS part (`org.gnome.Nautilus` → `nautilus`), case-insensitive.
 pub fn for_window_class<'a>(class: &str, entries: &'a [DesktopEntry]) -> Option<&'a DesktopEntry> {
@@ -630,6 +653,22 @@ pub fn which(program: &str) -> Option<PathBuf> {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(feature = "watch")]
+    #[test]
+    fn a_new_entry_is_noticed() {
+        let dir = tempfile::tempdir().unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let _w = watch_in(vec![dir.path().to_path_buf()], move || {
+            let _ = tx.send(());
+        })
+        .expect("watched");
+        std::fs::write(dir.path().join("x.txt"), b"not an app").unwrap();
+        assert!(rx.recv_timeout(std::time::Duration::from_millis(600)).is_err(), "only .desktop files count");
+        std::fs::write(dir.path().join("acme.desktop"), b"[Desktop Entry]\nType=Application\nName=Acme\n").unwrap();
+        assert!(rx.recv_timeout(std::time::Duration::from_secs(3)).is_ok());
+        assert!(watch_in(vec![dir.path().join("nope")], || {}).is_none());
+    }
+
     use super::*;
 
     const FILES: &str = "[Desktop Entry]\r
