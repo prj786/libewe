@@ -189,20 +189,13 @@ fn follow(
                     if eof {
                         break;
                     }
-                    if settling.is_none() && !pending.is_empty() {
-                        // the leading edge: applied now
-                        match on_lines(std::mem::take(&mut pending)) {
-                            Took::Stop => return,
-                            Took::Something => settling = Some(Instant::now() + SETTLE),
-                            Took::Nothing => {}
-                        }
-                    }
-                    continue;
                 }
-                // the settle ended: what gathered meanwhile goes as one batch,
-                // and starts another settle when it changed something
-                settling = None;
-                if !pending.is_empty() {
+                // flush when idle (leading edge), on timeout, or once the
+                // settle deadline passes under a continuous stream of events
+                if !ready[0] || settling.is_some_and(|until| Instant::now() >= until) {
+                    settling = None;
+                }
+                if settling.is_none() && !pending.is_empty() {
                     match on_lines(std::mem::take(&mut pending)) {
                         Took::Stop => return,
                         Took::Something => settling = Some(Instant::now() + SETTLE),
