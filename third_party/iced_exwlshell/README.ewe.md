@@ -31,12 +31,19 @@ What was changed in this crate:
   field's text and caret (libewe's text field reports them) through this
   action to text-input-v3's `set_surrounding_text`. The `#[to_exwlshell_message]`
   macro does not know it; only libewe's runtime sends it.
-- **The frame trace** (`src/window.rs`, `handle_refresh_event`): with
-  `frames` in `EWE_SHELL_TRACE` one JSON line per draw (`"frame":"draw"`:
-  the unit and iced window, the physical size, `update_ms`, `draw_ms`,
-  `present_ms`, `presented`, and `input_ms` since the unit's earliest
-  unanswered input — `exwlshellev` keeps it); a draw that was not presented
-  and asked for no other frame clears that input.
+- **The frame report** (`src/frame.rs`, `src/window.rs`
+  `handle_refresh_event`, `src/settings.rs` `on_frame`): with a hook in
+  `ExWlSettings::on_frame` (a `FrameHook`), every draw ends in a
+  `FrameReport` — the window and unit, the physical size, the events, the
+  time of `update` (events + relayout), `draw` (the tree into primitives +
+  the preedit) and `present` (software: damage diff, raster, commit; wgpu:
+  encode, submit, swapchain present — never the GPU's time), the
+  `outcome` (Presented, Unchanged, Failed) and the surface's earliest
+  unanswered input's age. Without a hook no clock is read and nothing is
+  looked up; with one, `exwlshellev::enable_frame_timing` is called at
+  start, and each unit is named after its window (`set_frame_label`) so
+  the trace's shown line keys like its draw line. The consumer (libewe's
+  shell runtime) prints the trace's draw lines and warns about slow frames.
 - A frame the renderer did not present (`src/window.rs`, `draw`: libewe's
   `iced_tiny_skia` skips a frame that is the one on screen and does not call
   `on_pre_present`): no frame callback is requested, the present slot is

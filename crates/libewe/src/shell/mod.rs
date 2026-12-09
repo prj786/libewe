@@ -73,6 +73,7 @@ mod widgets;
 use iced::{Size, Subscription, Task, window};
 
 pub use clock::minutes;
+pub use iced_exwlshell::{FrameOutcome, FrameReport};
 pub use output::{Output, OutputId};
 pub use runtime::run;
 pub use surface::{Edges, Extent, Keyboard, Kind, Layer, Placement, Surface, SurfaceId, Zone};
@@ -202,6 +203,17 @@ pub trait Shell: Sized + 'static {
     fn lock_changed(&mut self, _core: &Core, _event: LockEvent) -> Task<Self::Message> {
         Task::none()
     }
+
+    /// A frame that costs this long or more on the UI thread (its update,
+    /// draw and present — [`FrameReport::cost`]) goes to
+    /// [`Shell::slow_frame`], whether it was presented or not. `None` (the
+    /// default) times no frame at all, unless `EWE_SHELL_TRACE=frames` asks
+    /// for the frame trace.
+    const SLOW_FRAME: Option<std::time::Duration> = None;
+
+    /// A frame at or over [`Shell::SLOW_FRAME`]. Runs on the UI thread right
+    /// after that frame: keep it to a log line.
+    fn slow_frame(_report: &FrameReport) {}
 
     /// An output came, changed or went ([`Core::outputs`] has the new set).
     fn outputs_changed(&mut self, _core: &Core) -> Task<Self::Message> {

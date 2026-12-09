@@ -232,6 +232,7 @@ where
         wl_settings.keep_compositor_alive,
         wl_settings.gestures,
         redraw_policy,
+        wl_settings.on_frame,
     )
     .lock(lock);
 
@@ -391,6 +392,9 @@ where
     keep_compositor_alive: bool,
     gestures: bool,
     redraw_policy: Policy<P::Message>,
+    /// ewe: the consumer of every frame's `FrameReport`; frames are timed
+    /// only while there is one
+    on_frame: Option<crate::frame::FrameHook>,
 }
 
 impl<P, E, C> Context<P, E, C>
@@ -414,8 +418,14 @@ where
         keep_compositor_alive: bool,
         gestures: bool,
         redraw_policy: Policy<P::Message>,
+        on_frame: Option<crate::frame::FrameHook>,
     ) -> Self {
+        // ewe: the units stamp their input and commits only for a consumer
+        if on_frame.is_some() {
+            exwlshellev::enable_frame_timing();
+        }
         Self {
+            on_frame,
             on_new_shell,
             shell_broadcast,
             compositor_settings,
@@ -588,6 +598,13 @@ where
                 self.system_theme,
             );
             window.state.set_toplevel_state(toplevel_state);
+            // ewe: frame timing — the unit named after its window, so the
+            // trace's shown line is keyed like its draw line
+            if self.on_frame.is_some()
+                && let Some(unit) = ev.shell_state_mut(unit_id)
+            {
+                unit.set_frame_label(format!("{iced_id:?}"));
+            }
             let (ready, still_pending) =
                 mem::take(&mut self.pending_window_controls).into_iter().partition(|(id, _)| *id == iced_id);
             self.pending_window_controls = still_pending;
@@ -624,13 +641,15 @@ where
 
         events.push(IcedEvent::Window(IcedWindowEvent::RedrawRequested(Instant::now())));
 
-        // ewe: frame tracing (`EWE_SHELL_TRACE=frames`)
-        let frame_t0 = Instant::now();
-        let frame_events = events.len();
+        // ewe: frame timing, only for a consumer (`ExWlSettings::on_frame`):
+        // off, no clock is read and nothing is looked up
+        let measure = self.on_frame.is_some();
+        let frame_t0 = measure.then(Instant::now);
+        let frame_events = if measure { events.len() } else { 0 };
         let draw_span = iced_debug::draw(iced_id);
         let (ui_state, statuses) =
             ui.update(&events, cursor, &mut window.renderer, &mut self.clipboard, &mut self.messages);
-        let frame_t1 = Instant::now();
+        let frame_t1 = measure.then(Instant::now);
 
         let mut regions = SurfaceRegionsCollector::default();
         ui.operate(&window.renderer, &mut regions);
@@ -667,7 +686,6 @@ where
             cursor,
         );
         draw_span.finish();
-        let frame_t2 = Instant::now();
 
         // get layer_shell_id so that layer_shell_window can be drop, and ev can be borrow mut
         let shell_id = unit_id;
@@ -676,13 +694,16 @@ where
 
         window.draw_preedit();
 
-        let frame_input_ms = ev.shell_state(shell_id).and_then(|u| u.input_age_ms());
+        // ewe: the draw ends with the preedit; the present starts here
+        let frame_t2 = measure.then(Instant::now);
+        let frame_input = if measure { ev.shell_state(shell_id).and_then(|u| u.input_age()) } else { None };
         let present_span = iced_debug::present(iced_id);
         // ewe: the software renderer does not present a frame that is the one
         // on screen (no commit, so no frame callback comes): then the present
         // slot is handed back after this draw, and a redraw a widget asked
         // for meanwhile waits one frame instead of drawing again at once.
         let mut presented = false;
+        let mut failed = false;
         match compositor.present(
             &mut window.renderer,
             &mut window.surface,
@@ -701,6 +722,7 @@ where
             }
             Err(error) => {
                 present_span.finish();
+                failed = true;
                 match present_recovery(&error) {
                     PresentRecovery::Fatal => {
                         panic!("{error:?}");
@@ -721,29 +743,39 @@ where
                 }
             }
         }
-        // ewe: frame tracing — what this frame cost, and whether it went out.
-        // Input a frame that was not presented answered is forgotten: no
-        // frame callback will carry it.
-        if !presented && let Some(unit) = ev.shell_state_mut(shell_id) {
-            unit.clear_input();
-        }
-        if exwlshellev::frames_traced() {
+        // ewe: frame timing — what this frame cost and whether it went out,
+        // to the consumer. Input a frame found unchanged answered is
+        // forgotten (no frame callback will carry it); a failed present
+        // keeps it for the draw that follows.
+        if let (Some(t0), Some(t1), Some(t2)) = (frame_t0, frame_t1, frame_t2) {
             let frame_t3 = Instant::now();
-            let ms = |a: Instant, b: Instant| (b - a).as_secs_f64() * 1000.0;
-            eprintln!(
-                "{{\"frame\":\"draw\",\"t\":{:.3},\"unit\":\"{:?}\",\"win\":\"{:?}\",\"w\":{},\"h\":{},\"events\":{},\"update_ms\":{:.2},\"draw_ms\":{:.2},\"present_ms\":{:.2},\"presented\":{},\"input_ms\":{}}}",
-                exwlshellev::trace_now(),
-                shell_id,
-                iced_id,
-                physical_size.width,
-                physical_size.height,
-                frame_events,
-                ms(frame_t0, frame_t1),
-                ms(frame_t1, frame_t2),
-                ms(frame_t2, frame_t3),
-                presented,
-                exwlshellev::trace_ms(frame_input_ms),
-            );
+            if !presented
+                && !failed
+                && let Some(unit) = ev.shell_state_mut(shell_id)
+            {
+                unit.clear_input();
+            }
+            if let Some(hook) = self.on_frame.as_mut() {
+                let report = crate::frame::FrameReport {
+                    window: iced_id,
+                    unit: shell_id,
+                    width: physical_size.width,
+                    height: physical_size.height,
+                    events: frame_events,
+                    update: t1 - t0,
+                    draw: t2 - t1,
+                    present: frame_t3 - t2,
+                    outcome: if presented {
+                        crate::frame::FrameOutcome::Presented
+                    } else if failed {
+                        crate::frame::FrameOutcome::Failed
+                    } else {
+                        crate::frame::FrameOutcome::Unchanged
+                    },
+                    input_age: frame_input,
+                };
+                (hook.0)(&report);
+            }
         }
     }
 
