@@ -345,6 +345,14 @@ mod tests {
         // a table of only this machine's keys survives a copy with none
         let m = merge(Some(r#"{"x": 1}"#), r#"{"x": 1, "plugins": {"enabled": ["a"]}}"#, r#"{"x": 2}"#, Prefer::Theirs);
         assert_eq!(json::dumps(&Value::Table(m)), r#"{"x": 2, "plugins": {"enabled": ["a"]}}"#);
+        // a lock-screen allow-list is this machine owner's yes (RFC-016 §5.4)
+        let m = merge(
+            Some(r#"{"desktop": {"lock": {}}}"#),
+            r#"{"desktop": {"lock": {}}}"#,
+            r#"{"desktop": {"lock": {"widgets": ["acme.weather"]}}}"#,
+            Prefer::Theirs,
+        );
+        assert!(!json::dumps(&Value::Table(m)).contains("acme.weather"), "another machine's allow-list never arrives");
     }
 
     #[test]
