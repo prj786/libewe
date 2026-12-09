@@ -245,20 +245,17 @@ struct Iface {
 
 #[interface(name = "org.freedesktop.Notifications")]
 impl Iface {
+    /// What this server does with a notification. Not `body-markup` or
+    /// `body-hyperlinks`: the shell draws the body as plain words (the
+    /// card's line-clamped text takes no spans yet), so the spec's markup
+    /// is stripped (`strip_markup`), never drawn — advertised, it made apps
+    /// send `<b>`, `<a href>` and escaped `&` that came out as plain text.
+    /// Drawing `<b> <i> <u> <a>` waits for a rich clamped line in libewe.
     async fn get_capabilities(&self) -> Vec<String> {
-        [
-            "actions",
-            "body",
-            "body-markup",
-            "body-hyperlinks",
-            "icon-static",
-            "persistence",
-            "inline-reply",
-            "x-kde-display-appname",
-        ]
-        .iter()
-        .map(|s| s.to_string())
-        .collect()
+        ["actions", "body", "icon-static", "persistence", "inline-reply", "x-kde-display-appname"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect()
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -444,7 +441,10 @@ impl Server {
     /// The person chose an action (`"default"`: a click on the card):
     /// `ActivationToken(id, token)` first when the shell has one (the app
     /// may then take focus), `ActionInvoked(id, key)`, then it closes
-    /// (dismissed) unless the app marked it `resident`.
+    /// (dismissed, `NotificationClosed(id, 2)`) — unless the app marked it
+    /// `resident` (a media player's, KDE Connect's): then it stays in the
+    /// list, still open, and nothing is signalled. (It used to signal the
+    /// close while keeping the notification: the app took it for gone.)
     pub fn invoke(&self, id: u32, key: &str, token: Option<&str>) {
         let resident = lock(&self.shared.store).history.iter().find(|n| n.id == id).map(|n| n.resident);
         let Some(resident) = resident else { return };
@@ -452,7 +452,9 @@ impl Server {
             let _ = self.tx.try_send(Out::Token(id, t.to_owned()));
         }
         let _ = self.tx.try_send(Out::Action(id, key.to_owned()));
-        self.close(id, CloseReason::Dismissed, !resident);
+        if !resident {
+            self.close(id, CloseReason::Dismissed, true);
+        }
     }
 
     /// The person typed a reply in the card: `NotificationReplied(id, text)`.
@@ -680,6 +682,43 @@ mod tests {
         let p = n.phone.clone().unwrap();
         assert_eq!((p.app.as_str(), p.phone.as_str()), ("Signal", "Pixel 8"));
         assert_eq!(n.shown_app_name(), "Signal");
+    }
+
+    /// A server with no bus thread: its store and the signals it would send.
+    fn server() -> (Server, async_channel::Receiver<Out>) {
+        let shared = Arc::new(Shared {
+            store: Mutex::new(Store::default()),
+            emit: Arc::new(|_: Event| {}),
+            status: Mutex::new((true, String::new())),
+        });
+        let (tx, rx) = async_channel::unbounded();
+        (Server { shared, tx, _watch: Arc::new(Mutex::new(rt::spawn("notifications-test", |_| {}))) }, rx)
+    }
+
+    #[test]
+    fn an_action_on_a_resident_notification_closes_nothing() {
+        let (s, rx) = server();
+        let (kept, _) = lock(&s.shared.store).add(NotifyArgs { resident: true, ..args("Now playing") }, 1, None);
+        let (gone, _) = lock(&s.shared.store).add(args("Mail"), 2, None);
+        s.invoke(kept.id, "next", None);
+        s.invoke(gone.id, "default", Some("token"));
+        let mut out = Vec::new();
+        while let Ok(o) = rx.try_recv() {
+            out.push(o);
+        }
+        // resident: the action and nothing else; the rest: token, action, closed (dismissed)
+        assert!(matches!(out[0], Out::Action(id, ref k) if id == kept.id && k == "next"));
+        assert!(matches!(out[1], Out::Token(id, ref t) if id == gone.id && t == "token"));
+        assert!(matches!(out[2], Out::Action(id, ref k) if id == gone.id && k == "default"));
+        assert!(matches!(out[3], Out::Closed(id, 2) if id == gone.id));
+        assert_eq!(out.len(), 4, "no NotificationClosed for the one that stays");
+        let store = lock(&s.shared.store);
+        assert_eq!(store.history.iter().map(|n| n.id).collect::<Vec<_>>(), vec![kept.id]);
+        assert!(store.live.contains(&kept.id), "still open for the spec: a later dismiss signals once");
+        drop(store);
+        s.dismiss(kept.id);
+        assert!(matches!(rx.try_recv(), Ok(Out::Closed(id, 2)) if id == kept.id));
+        assert!(lock(&s.shared.store).history.is_empty());
     }
 
     #[test]

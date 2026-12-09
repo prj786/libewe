@@ -30,6 +30,10 @@ pub struct ExWlSettings {
 
     pub layer_settings: LayerShellSettings,
 
+    /// ewe: where every frame drawn is reported (`FrameReport`: what it
+    /// cost and whether it went out). `None` measures nothing.
+    pub on_frame: Option<crate::frame::FrameHook>,
+
     /// Keep the compositor alive when the last surface closes, instead of
     /// dropping it. Avoids cold-start delay at the cost of idle GPU/RAM.
     /// Defaults to `true`. Useful for daemons that show surfaces rarely.
@@ -47,6 +51,7 @@ impl Default for ExWlSettings {
             with_connection: None,
             shell_broadcast: shell::channel().0,
             layer_settings: LayerShellSettings::default(),
+            on_frame: None,
             keep_compositor_alive: true,
             gestures: false,
         }

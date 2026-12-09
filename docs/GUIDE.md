@@ -738,10 +738,44 @@ Setters: `.on(output)`, `.layer(..)`, `.anchor(Edges::TOP | Edges::RIGHT)`,
   `--version`, input methods (the caret rectangle and the text around it are
   sent to the IM; a password field sends no text).
 
-`EWE_SHELL_TRACE=1` prints one JSON line per surface opened, mapped, changed
-and closed, with milliseconds since start. `examples/shell-demo` is the
-whole thing in 400 lines: a bar per output, Quick settings, a tray menu, a
-dock, the merged taskbar and the lock.
+`EWE_SHELL_TRACE` set to anything prints one JSON line per surface opened,
+mapped, changed and closed, with milliseconds since start (`ms`), the wall
+clock (`t`) and, once mapped, the iced window (`win`). With `frames` in its
+comma-separated list (`EWE_SHELL_TRACE=frames`) the **frame trace** is added:
+one line per frame a surface drew (`"frame":"draw"`) and one per frame the
+compositor took (`"frame":"shown"`), both keyed by `win`. A draw line's
+`update_ms` is iced's `UserInterface::update` — the events of that draw and
+the relayout they ask for; `draw_ms` is `UserInterface::draw` — the widget
+tree into the renderer's primitives, plus the input method's preedit;
+`present_ms` is `Compositor::present` — on the software renderer the damage
+diff, the raster and the commit, on wgpu the command encoding, the submit
+and the swapchain present, never the GPU's own time. `presented` says the
+frame went out, `error` that the compositor refused it (the runtime draws
+again); a frame that is neither was the one on screen already. `input_ms` is
+how long before the draw the surface's earliest unanswered input arrived — a
+motion that asked for no frame is forgotten once the update has decided. A
+shown line's `commit_ms` and `input_ms` count from the commit and from that
+input to the frame callback; a callback that never comes is overwritten by
+the next commit's stamp. `surface` on a draw line is the surface's name once
+it is mapped. ewe-shell's `tools/frames.py` reads a log into p50/p95/max per
+surface. Two limits of `input_ms`: an input answered only by a `Task` that
+completes later (a click that starts a command whose result redraws the
+surface) is charged to no frame — the frame that shows the result reads
+`null`; and an input on surface A answered by a NEW surface B (a click on
+the dock that opens its popup) is not attributed to B's first frame — A's
+own redraw, if any, carries it.
+
+The same measurement feeds a shell's own **slow-frame warning**: set
+[`Shell::SLOW_FRAME`] to a duration and [`Shell::slow_frame`] runs, on the UI
+thread, for every frame whose update + draw + present is at or over it,
+presented or not (`ewe::shell::FrameReport`: the surface once mapped, the
+window, the physical size, the events, the three times, the outcome, the
+input's age). Nothing is timed unless the threshold is set or the trace is
+on.
+
+`examples/shell-demo` is the whole thing in
+400 lines: a bar per output, Quick settings, a tray menu, a dock, the merged
+taskbar and the lock.
 
 ### The shell's parts
 

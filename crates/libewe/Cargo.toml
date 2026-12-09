@@ -79,4 +79,6 @@ shell = [
 
 [dev-dependencies]
 iced_test = "0.14"
+# tests/damage.rs builds the software renderer's primitives
+tiny-skia = "0.11"
 tempfile = { workspace = true }

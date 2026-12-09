@@ -112,9 +112,12 @@ fn notifications_server_observer_reply_phone_and_tokens() {
     let signals = listen(&client, NAME);
     let caps: Vec<String> =
         client.call_method(Some(NAME), PATH, Some(NAME), "GetCapabilities", &()).unwrap().body().deserialize().unwrap();
-    for c in ["actions", "body-markup", "inline-reply", "x-kde-display-appname", "persistence"] {
+    for c in ["actions", "body", "inline-reply", "x-kde-display-appname", "persistence"] {
         assert!(caps.iter().any(|x| x == c), "{c} in {caps:?}");
     }
+    // the body is drawn as plain words: markup is stripped, never drawn, so
+    // it is not promised (a spec-following app then sends plain text)
+    assert!(!caps.iter().any(|x| x == "body-markup" || x == "body-hyperlinks"), "{caps:?}");
 
     // a phone's message, with a picture and an inline reply
     let hints = HashMap::from([

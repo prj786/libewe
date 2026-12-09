@@ -22,6 +22,8 @@ pub use iced_graphics as graphics;
 pub use iced_graphics::core;
 
 pub use layer::Layer;
+// ewe: `Layer`'s fields hold these; libewe's `tests/damage.rs` builds them
+pub use layer::Item;
 pub use primitive::Primitive;
 pub use settings::Settings;
 

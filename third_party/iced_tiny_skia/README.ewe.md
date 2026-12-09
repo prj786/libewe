@@ -43,6 +43,24 @@ The crates.io release of iced's software renderer with these changes:
   damage rectangles (`damage=[(x, y, w, h), …]`, logical pixels): what made
   a frame that should have been the same differ.
 
+- **Raw text and live paths compare by what they draw** (`layer.rs`,
+  `Layer::damage`). Upstream's `Text::Raw` never equals another ("no proper
+  way to compare raw buffers") and a group of live primitives
+  (`draw_primitive_group`, what every live `Geometry` comes to) never equals
+  another, so any surface with one of either — libewe's `typeset` (a bar's
+  clock and workspace numbers, a dock's labels), an icon's strokes, a
+  spinner's arc — was damage on every redraw: the frame above was never "the
+  one on screen", every update rasterised the text again and committed, and
+  a spinner anywhere on a bar repainted the bar's clock 60 times a second
+  with it. A raw text is the same text when it is the same buffer
+  (`Weak::ptr_eq`: the widget keeps its `Arc` and shapes a new one only when
+  its content or font changes — the buffer is never mutated) at the same
+  place, colour and clip; a group of live primitives is the same when its
+  clip, transformation and primitives (path, paint, stroke; they derive
+  `PartialEq`) are. libewe's `crates/libewe/tests/damage.rs` pins both (this
+  crate is outside the workspace, so its own tests would not run in CI);
+  `Item` is exported for it.
+
 Search for `ewe:` to see the changes. libewe's workspace and the apps built on
 it patch crates.io with this copy (`[patch.crates-io]`) until iced ships the
 fix. Licence: MIT, iced's (`LICENSE`).
