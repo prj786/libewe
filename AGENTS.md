@@ -20,8 +20,8 @@ what is specific to this repo.
 | `examples/hello/`, `examples/notes/` | the smallest app, and a small real one (rail, list, editor, dialog, toast, search, settings, i18n) |
 | `crates/cargo-ewe/` | `cargo ewe new / check / shot / lint`; the app templates are in `templates/` |
 | `crates/libewe/src/test*` | `ewe::test` (feature `test-utils`): simulator helpers, pinned schemes, goldens, the shot runner |
-| `crates/libewe/src/shell/` | `ewe::shell` (feature `shell`): layer-shell surfaces declared by the shell and reconciled by the runtime (`plan.rs`, pure and tested), measured before they open (`measure.rs`), input masks and popup anchors (`widgets.rs`), the focus grab (`grab.rs`, `protocols/`), the session lock; `examples/shell-demo` runs it |
-| `third_party/` | vendored and patched crates, each with a `README.ewe.md`: `iced_tiny_skia` (damage, clip-mask cache, shadows inside the damage), `softbuffer` (ARGB8888), and iced_exwlshell 0.21.4's stack (`iced_exwlshell`, `exwlshellev`, `iced_wayland_subscriber`, `iced_exwlshell_macros`) |
+| `crates/libewe/src/shell/` | `ewe::shell` (feature `shell`): layer-shell surfaces declared by the shell and reconciled by the runtime (`plan.rs`, pure and tested), measured before they open (`measure.rs`), input masks and popup anchors (`widgets.rs`), the focus grab (`grab.rs`, `protocols/`), the session lock, the redraw scope (`Shell::refresh`, `viewing.rs`: only the surfaces an update changed are measured, rebuilt and drawn); `examples/shell-demo` runs it |
+| `third_party/` | vendored and patched crates, each with a `README.ewe.md`: `iced_tiny_skia` (damage, clip-mask cache, shadows inside the damage), `softbuffer` (ARGB8888), and iced_exwlshell 0.21.4's stack (`iced_exwlshell` — lazy user interfaces and the after-update redraw scope —, `exwlshellev`, `iced_wayland_subscriber`, `iced_exwlshell_macros`) |
 | `tools/transfer-peer`, `tools/im-peer` | test peers for a nested compositor: drops, drags, a virtual pointer and keyboard; a stand-in input method |
 | `docs/GUIDE.md` | the developer guide |
 | `assets/fonts/` | Geist/Geist Mono static instances + Lucide.ttf (generated, see `tools/`) |
@@ -173,6 +173,29 @@ it (`one_tooltip_takes_a_plain_label_or_a_rich_tip`).
   two lets every new process steal the name (`app/single.rs` clears them).
 - The regular sheep mark's strokes vanish below ~48px; use the bold cut
   (`widget::shell::mark(size, true, …)`) for brand marks in rails and headers.
+- **A shell redraws only what changed (`ewe::shell`, 2026-12-09).** iced's
+  runtime rebuilds every window's view and redraws every window after every
+  message; a shell with a bar per output, a dock and a 4K desktop layer paid
+  that for every animation frame of a banner. The vendored `iced_exwlshell`
+  now keeps each window's user interface in a slot that is either built or
+  its cache, puts every built one back to its cache before an update (a view
+  borrows the state), and rebuilds a view only when something reaches its
+  window: a refresh, an input event, an operation. Which windows are
+  refreshed after a batch of messages is the shell's answer to
+  `Shell::refresh` (`Refresh::All` by default — always right —, or
+  `Refresh::Only(ids)`), handed over as `Daemon::redraw_scope`; the runtime
+  also re-measures a content-sized surface only when it is in the answer, and
+  refreshes everything itself on a theme, output or lock change. A shell that
+  answers less than everything must know what each view read:
+  `ewe::shell::viewing::surface()` names the surface being measured, built,
+  laid out, updated or drawn on this thread (iced_exwlshell publishes the
+  current window, `redraw::current_window`), so a recorder can attribute a
+  read to it — reads happen in `view`, in layout (`responsive`) and in draw
+  (a canvas), and the marker covers all three. ewe-shell's `Ctx` is such a
+  recorder (`ewe_shell_api::reads`). `EWE_SHELL_TRACE=1` prints a
+  `"shell":"refresh"` line per update with the surfaces named (`"*"` for
+  all) and a `"shell":"measure"` line per measurement; `=frames` adds a
+  `"frame":"build"` line per view built, with its cost.
 - **Widget operations never relayout or redraw.** After `widget::operate(..)`
   (a `scroll_to`, a focus task) iced draws with the layout it has. A widget
   whose layout depends on state an operation changed (the virtual list's

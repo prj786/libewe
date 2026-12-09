@@ -29,6 +29,12 @@
 //!   whether the session should be locked; the runtime locks it and draws
 //!   [`Shell::view_lock`] on every output (one plugged in while locked too).
 //!   A locker that exits or crashes leaves the session locked.
+//! - **Only what changed is redrawn.** After every update the runtime asks
+//!   [`Shell::refresh`] which surfaces may show something else now, and
+//!   re-measures, rebuilds and redraws only those; the rest keep their last
+//!   frame (an animation on one surface costs the others nothing). The
+//!   default answer is everything, which is always right; a shell that
+//!   answers less records what its views read ([`viewing`]).
 //! - **The app runtime's comforts:** the ewe fonts with Geist as the default,
 //!   the live theme (`theme-tokens.json` watched; sizes re-measured), a focus
 //!   scope per surface (Tab, Shift+Tab, Escape), motion, the catalogue, the
@@ -68,6 +74,7 @@ mod output;
 mod plan;
 mod runtime;
 mod surface;
+pub mod viewing;
 mod widgets;
 
 use iced::{Size, Subscription, Task, window};
@@ -84,6 +91,52 @@ use crate::shortcuts::Shortcuts;
 
 /// What [`run`] returns.
 pub type Result = std::result::Result<(), iced_exwlshell::Error>;
+
+/// Which surfaces an update may have changed ([`Shell::refresh`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Refresh {
+    /// Every surface (the right answer whenever the shell cannot tell).
+    All,
+    /// These surfaces, and no other (empty: nothing on screen changed). A
+    /// surface the runtime does not have is ignored; one it is about to
+    /// open is built anyway.
+    Only(Vec<SurfaceId>),
+}
+
+impl Refresh {
+    /// Nothing changed.
+    pub fn none() -> Refresh {
+        Refresh::Only(Vec::new())
+    }
+
+    /// Whether `id` is in it.
+    pub fn includes(&self, id: &SurfaceId) -> bool {
+        match self {
+            Refresh::All => true,
+            Refresh::Only(ids) => ids.contains(id),
+        }
+    }
+
+    /// Whether it is everything.
+    pub fn is_all(&self) -> bool {
+        matches!(self, Refresh::All)
+    }
+
+    /// Both together.
+    pub fn merge(&mut self, other: Refresh) {
+        match (&mut *self, other) {
+            (Refresh::All, _) => {}
+            (_, Refresh::All) => *self = Refresh::All,
+            (Refresh::Only(mine), Refresh::Only(theirs)) => {
+                for id in theirs {
+                    if !mine.contains(&id) {
+                        mine.push(id);
+                    }
+                }
+            }
+        }
+    }
+}
 
 /// Where the session lock stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -181,6 +234,23 @@ pub trait Shell: Sized + 'static {
     /// Every surface it wants on screen now (asked after every update and
     /// every output change). Lock surfaces are not in it: see [`Shell::locked`].
     fn surfaces(&self, core: &Core) -> Vec<Surface<Self::Message>>;
+
+    /// Which surfaces may show something else after the update that just
+    /// ran (asked once per update, after [`Shell::surfaces`]). The runtime
+    /// re-measures, rebuilds and redraws only these; every other surface
+    /// keeps its last frame and its widget state until something reaches it.
+    /// Lock surfaces are always redrawn.
+    ///
+    /// The default is [`Refresh::All`] — always right, and what every update
+    /// cost before. A shell that answers less must be sure: a surface left
+    /// out that did change stays stale on screen. ewe-shell's host records
+    /// what each view read (every read of its context goes through a
+    /// recorder keyed by [`viewing::surface`]) and which parts an update
+    /// touched, and answers from that; theme and output changes are
+    /// everything regardless.
+    fn refresh(&mut self, _core: &Core) -> Refresh {
+        Refresh::All
+    }
 
     /// What a surface shows. A content-sized surface's root must be `Shrink`
     /// on that axis.

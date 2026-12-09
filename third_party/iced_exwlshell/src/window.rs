@@ -1,4 +1,4 @@
-use crate::redraw::{Policy, Targets};
+use crate::redraw::{self, Policy, Scope};
 use crate::reexport::{PopupAnchor, PopupConstraintAdjustment};
 use crate::{
     DefaultStyle,
@@ -95,7 +95,7 @@ pub fn run<P>(
     wl_settings: ExWlSettings,
     lock: bool,
     on_new_shell: Option<crate::NewShellHook<P::Message>>,
-    redraw_policy: Policy<P::Message>,
+    redraw_policy: Policy,
 ) -> Result<(), Error>
 where
     P: IcedProgram + 'static,
@@ -390,7 +390,7 @@ where
     time: Instant,
     keep_compositor_alive: bool,
     gestures: bool,
-    redraw_policy: Policy<P::Message>,
+    redraw_policy: Policy,
 }
 
 impl<P, E, C> Context<P, E, C>
@@ -413,7 +413,7 @@ where
         proxy: IcedProxy<Action<P::Message>>,
         keep_compositor_alive: bool,
         gestures: bool,
-        redraw_policy: Policy<P::Message>,
+        redraw_policy: Policy,
     ) -> Self {
         Self {
             on_new_shell,
@@ -520,8 +520,13 @@ where
             if update_view_port {
                 let layout_span = iced_debug::layout(iced_id);
                 window.state.update_view_port(width, height, scale_float);
-                if let Some(ui) = self.user_interfaces.ui_mut(&iced_id) {
-                    ui.relayout(window.state.viewport().logical_size(), &mut window.renderer);
+                // ewe: a view waiting on its cache is built at the new size anyway
+                let size = window.state.viewport().logical_size();
+                if self.user_interfaces.is_built(&iced_id)
+                    && let Some(ui) = self.user_interfaces.ui_mut(&iced_id, &mut window.renderer, size)
+                {
+                    let _current = redraw::enter(iced_id);
+                    ui.relayout(size, &mut window.renderer);
                 }
                 layout_span.finish();
                 events.push(IcedEvent::Window(IcedWindowEvent::Resized(window.state.window_size_f32())));
@@ -554,26 +559,21 @@ where
                 });
             }
             if let Some(message) = self.on_new_shell.as_ref().and_then(|f| f(info)) {
-                ev.request_refresh_all(RefreshRequest::NextFrame);
-                let (caches, application) = self.user_interfaces.extract_all();
-                update(application, &mut self.runtime, &mut vec![message], &mut self.waiting_shell_actions);
+                // ewe: through the slots (no view outlives the update) and the
+                // redraw scope, as a batch of messages goes
+                let (runtime, waiting) = (&mut self.runtime, &mut self.waiting_shell_actions);
+                self.user_interfaces.update_application(|application| {
+                    update(application, runtime, &mut vec![message], waiting);
+                });
+                let scope = self.redraw_policy.scope();
+                self.apply_scope(ev, scope);
+                let application = self.user_interfaces.application();
                 for (_, window) in self.window_manager.iter_mut() {
                     window.state.synchronize(application);
                 }
                 iced_debug::theme_changed(|| {
                     self.window_manager.first().and_then(|window| theme::Base::palette(window.state.theme()))
                 });
-                for (iced_id, cache) in caches {
-                    let Some(window) = self.window_manager.get_mut(iced_id) else {
-                        continue;
-                    };
-                    self.user_interfaces.build(
-                        iced_id,
-                        cache,
-                        &mut window.renderer,
-                        window.state.viewport().logical_size(),
-                    );
-                }
             }
 
             let is_first = self.window_manager.is_empty();
@@ -602,12 +602,7 @@ where
                 self.runtime.broadcast(iced_futures::subscription::Event::SystemThemeChanged(theme));
             }
 
-            self.user_interfaces.build(
-                iced_id,
-                user_interface::Cache::default(),
-                &mut window.renderer,
-                window.state.viewport().logical_size(),
-            );
+            self.user_interfaces.add(iced_id, user_interface::Cache::default());
 
             events.push(IcedEvent::Window(IcedWindowEvent::Opened {
                 position: None,
@@ -618,7 +613,13 @@ where
 
         let compositor = self.compositor.as_mut().expect("The compositor should have been created");
 
-        let mut ui = self.user_interfaces.ui_mut(&iced_id).expect("Get User interface");
+        // ewe: this window is current until the frame is out (`crate::redraw`);
+        // a view waiting on its cache is built here
+        let _current = redraw::enter(iced_id);
+        let mut ui = self
+            .user_interfaces
+            .ui_mut(&iced_id, &mut window.renderer, window.state.viewport().logical_size())
+            .expect("Get User interface");
 
         let cursor = if ev.is_mouse_surface(unit_id) { window.state.cursor() } else { Cursor::Unavailable };
 
@@ -1125,16 +1126,23 @@ where
     }
 
     fn rebuild_pending_windows(&mut self) {
+        // ewe: the view is built again at the refresh the action asked for
         for rebuild_id in mem::take(&mut self.pending_window_rebuilds) {
-            if let Some(window) = self.window_manager.get_mut(rebuild_id)
-                && let Some(cache) = self.user_interfaces.remove(&rebuild_id)
-            {
-                self.user_interfaces.build(
-                    rebuild_id,
-                    cache,
-                    &mut window.renderer,
-                    window.state.viewport().logical_size(),
-                );
+            self.user_interfaces.invalidate(&rebuild_id);
+        }
+    }
+
+    /// ewe: ask the compositor for the frames the redraw scope names.
+    fn apply_scope(&self, ev: &mut ExWlGlobalShellState<IcedId>, scope: Scope) {
+        match scope {
+            Scope::All => ev.request_refresh_all(RefreshRequest::NextFrame),
+            Scope::None => {}
+            Scope::Windows(windows) => {
+                for id in windows {
+                    if let Some(window) = self.window_manager.get(id) {
+                        ev.request_refresh(window.id, RefreshRequest::NextFrame);
+                    }
+                }
             }
         }
     }
@@ -1153,7 +1161,6 @@ where
             return;
         }
 
-        let mut rebuilds = Vec::new();
         for (iced_id, window) in self.window_manager.iter_mut() {
             let interact_span = iced_debug::interact(iced_id);
             let mut inputs = vec![];
@@ -1167,14 +1174,20 @@ where
                 }
             });
 
-            if inputs.is_empty() && self.messages.is_empty() {
+            // ewe: a view waiting on its cache has nothing pending; it is
+            // built when something reaches it
+            if inputs.is_empty() && (self.messages.is_empty() || !self.user_interfaces.is_built(&iced_id)) {
                 continue;
             }
 
             let owners = self.gesture_owners.entry(iced_id).or_default();
 
-            let (ui_state, statuses, gesture_delivered) =
-                self.user_interfaces.ui_mut(&iced_id).expect("Get user interface").update_with_gestures(
+            let _current = redraw::enter(iced_id);
+            let (ui_state, statuses, gesture_delivered) = self
+                .user_interfaces
+                .ui_mut(&iced_id, &mut window.renderer, window.state.viewport().logical_size())
+                .expect("Get user interface")
+                .update_with_gestures(
                     &inputs,
                     owners,
                     window.state.cursor(),
@@ -1196,7 +1209,9 @@ where
             #[cfg(not(feature = "unconditional-rendering"))]
             let unconditional_rendering = false;
             if Self::handle_ui_state(ev, window, ui_state, unconditional_rendering, false) {
-                rebuilds.push((iced_id, window));
+                // ewe: outdated — its view is built again at the next frame
+                self.user_interfaces.invalidate(&iced_id);
+                ev.request_refresh(window.id, RefreshRequest::NextFrame);
             }
 
             for (event, status) in window_events.zip(statuses) {
@@ -1210,59 +1225,23 @@ where
         }
 
         if !self.messages.is_empty() {
-            // there are n messages, then reset it
-            match self.redraw_policy.targets(&self.messages) {
-                Targets::All => {
-                    ev.request_refresh_all(RefreshRequest::NextFrame);
-                }
-                Targets::None => {}
-                Targets::Window(id) => {
-                    if let Some(window) = self.window_manager.get(id) {
-                        ev.request_refresh(window.id, RefreshRequest::NextFrame);
-                    }
-                }
-                Targets::Windows(windows) => {
-                    windows.into_iter().for_each(|id| {
-                        if let Some(window) = self.window_manager.get(id) {
-                            ev.request_refresh(window.id, RefreshRequest::NextFrame);
-                        }
-                    });
-                }
-            }
+            // ewe: every view goes back to its cache, the messages are applied,
+            // and the scope says which windows are redrawn — and so rebuilt
+            // (`crate::redraw`); the others wait for whatever reaches them next
+            let (runtime, messages, waiting) = (&mut self.runtime, &mut self.messages, &mut self.waiting_shell_actions);
+            self.user_interfaces.update_application(|application| {
+                update(application, runtime, messages, waiting);
+            });
+            let scope = self.redraw_policy.scope();
+            self.apply_scope(ev, scope);
 
-            let (caches, application) = self.user_interfaces.extract_all();
-            // Update application
-            update(application, &mut self.runtime, &mut self.messages, &mut self.waiting_shell_actions);
-
+            let application = self.user_interfaces.application();
             for (_, window) in self.window_manager.iter_mut() {
                 window.state.synchronize(application);
             }
             iced_debug::theme_changed(|| {
                 self.window_manager.first().and_then(|window| theme::Base::palette(window.state.theme()))
             });
-
-            for (iced_id, cache) in caches {
-                let Some(window) = self.window_manager.get_mut(iced_id) else {
-                    continue;
-                };
-                self.user_interfaces.build(
-                    iced_id,
-                    cache,
-                    &mut window.renderer,
-                    window.state.viewport().logical_size(),
-                );
-            }
-        } else {
-            for (iced_id, window) in rebuilds {
-                if let Some(cache) = self.user_interfaces.remove(&iced_id) {
-                    self.user_interfaces.build(
-                        iced_id,
-                        cache,
-                        &mut window.renderer,
-                        window.state.viewport().logical_size(),
-                    );
-                }
-            }
         }
     }
 
@@ -1474,7 +1453,10 @@ pub(crate) fn run_action<P, C, E: Executor>(
                 // kind of suboptimal that we have to iterate over all windows, but since an operation does not have
                 // a window id associated with it, this is the best we can do for now
                 for (id, window) in window_manager.iter_mut() {
-                    if let Some(mut ui) = user_interfaces.ui_mut(&id) {
+                    let _current = redraw::enter(id);
+                    if let Some(mut ui) =
+                        user_interfaces.ui_mut(&id, &mut window.renderer, window.state.viewport().logical_size())
+                    {
                         ui.operate(&window.renderer, operation.as_mut());
                     }
                 }
@@ -1632,11 +1614,8 @@ pub(crate) fn run_action<P, C, E: Executor>(
             }
         }
         Action::Reload => {
-            for (iced_id, window) in window_manager.iter_mut() {
-                if let Some(cache) = user_interfaces.remove(&iced_id) {
-                    user_interfaces.build(iced_id, cache, &mut window.renderer, window.state.viewport().logical_size());
-                }
-            }
+            // ewe: every view is built again at the refresh
+            user_interfaces.invalidate_all();
             ev.request_refresh_all(RefreshRequest::NextFrame);
         }
     }

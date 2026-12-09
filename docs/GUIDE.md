@@ -737,6 +737,19 @@ Setters: `.on(output)`, `.layer(..)`, `.anchor(Edges::TOP | Edges::RIGHT)`,
   focus scope per surface (Tab, Shift+Tab, Escape), motion, the catalogue,
   `--version`, input methods (the caret rectangle and the text around it are
   sent to the IM; a password field sends no text).
+- **Only what changed is redrawn.** After every update the runtime asks
+  `fn refresh(&mut self, core: &Core) -> Refresh` which surfaces may show
+  something else now, and re-measures, rebuilds and redraws only those; the
+  others keep their last frame and their widget state (an animation on one
+  surface costs the rest nothing). The default is `Refresh::All`, which is
+  always right. Answering `Refresh::Only(ids)` is a promise: a surface left
+  out that did change stays stale. Keep it by recording what each view
+  reads against `shell::viewing::surface()` — the surface being measured,
+  built, laid out or drawn on this thread, a marker that covers layout-time
+  reads (`responsive`) and draw-time reads (a canvas) too — and by counting
+  every state change the shell makes; ewe-shell's `Ctx` does this
+  (`ewe_shell_api::reads`). Theme, output and lock changes refresh
+  everything regardless, and so does the first frame.
 
 `EWE_SHELL_TRACE=1` prints one JSON line per surface opened, mapped, changed
 and closed, with milliseconds since start (`ms`), the wall clock (`t`) and,
@@ -745,9 +758,13 @@ once mapped, the iced window (`win`). `EWE_SHELL_TRACE=frames` adds the
 `update_ms`, `draw_ms`, `present_ms`, whether it was `presented`, and
 `input_ms`: how long after its earliest unanswered input) and one per frame
 the compositor took (`"frame":"shown"` — `commit_ms` since the commit,
-`input_ms` since that input). The `unit` is the Wayland-side id, `win` the
-iced window of the mapped line. ewe-shell's `tools/frames.py` reads a log
-into p50/p95/max per surface. `examples/shell-demo` is the whole thing in
+`input_ms` since that input), one per view built (`"frame":"build"`, with
+its `ms` — a view is rebuilt only when its window is refreshed, takes input
+or runs an operation) and, with `EWE_SHELL_TRACE=1`, one per update naming
+the surfaces it refreshes (`"shell":"refresh"`, `"*"` for all) and one per
+content measurement (`"shell":"measure"`). The `unit` is the Wayland-side
+id, `win` the iced window of the mapped line. ewe-shell's `tools/frames.py`
+reads a log into p50/p95/max per surface. `examples/shell-demo` is the whole thing in
 400 lines: a bar per output, Quick settings, a tray menu, a dock, the merged
 taskbar and the lock.
 

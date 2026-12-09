@@ -179,12 +179,26 @@ where
     }
 }
 
+/// ewe: a window's user interface, built or waiting to be.
+///
+/// Every user interface borrows the application's state (a view is built
+/// from `&State`), so **no user interface may outlive an update**: before
+/// `update` runs, every built one goes back to its cache (the widget tree's
+/// state) — [`UserInterfaces::update_application`] does both. Upstream then
+/// rebuilt every window's view at once; here a view is rebuilt only when
+/// something reaches its window — a refresh (a draw), an input event, an
+/// operation — so the windows an update left alone cost nothing
+/// ([`crate::redraw`]).
+enum Slot<P: Program> {
+    Built(IcedUserInterface<'static, P::Message, P::Theme, P::Renderer>),
+    Cached(Cache),
+}
+
 pub struct UserInterfaces<P: Program> {
     // SAFETY application will only be dropped after all uis are dropped. And we won't
     // allow publicly access to IcedUserInterface<'static, A::Message, A::Theme, A::Renderer>, so
     // reference to application won't be leaked to public.
-    #[allow(clippy::type_complexity)]
-    uis: HashMap<Id, IcedUserInterface<'static, P::Message, P::Theme, P::Renderer>>,
+    uis: HashMap<Id, Slot<P>>,
     application: Instance<P>,
 }
 
@@ -200,35 +214,102 @@ where
         &self.application
     }
 
+    /// Change the application: every built user interface goes back to its
+    /// cache first (they borrow the application's state), then `f` runs
+    /// with the application. Views are rebuilt on demand afterwards
+    /// ([`UserInterfaces::ui_mut`]).
+    pub fn update_application<R>(&mut self, f: impl FnOnce(&mut Instance<P>) -> R) -> R {
+        self.invalidate_all();
+        f(&mut self.application)
+    }
+
+    /// Every built user interface back to its cache.
+    pub fn invalidate_all(&mut self) {
+        for slot in self.uis.values_mut() {
+            if let Slot::Built(_) = slot {
+                let Slot::Built(ui) = mem::replace(slot, Slot::Cached(Cache::default())) else { unreachable!() };
+                *slot = Slot::Cached(ui.into_cache());
+            }
+        }
+    }
+
+    /// One window's user interface back to its cache: its view is built
+    /// again the next time it is needed.
+    pub fn invalidate(&mut self, id: &Id) {
+        if let Some(slot) = self.uis.get_mut(id)
+            && let Slot::Built(_) = slot
+        {
+            let Slot::Built(ui) = mem::replace(slot, Slot::Cached(Cache::default())) else { unreachable!() };
+            *slot = Slot::Cached(ui.into_cache());
+        }
+    }
+
+    /// A new window, whose view is built when it is first needed.
+    pub fn add(&mut self, id: Id, cache: Cache) {
+        self.uis.insert(id, Slot::Cached(cache));
+    }
+
+    /// A window is gone.
     pub fn remove(&mut self, id: &Id) -> Option<Cache> {
-        self.uis.remove(id).map(IcedUserInterface::into_cache)
+        self.uis.remove(id).map(|slot| match slot {
+            Slot::Built(ui) => ui.into_cache(),
+            Slot::Cached(cache) => cache,
+        })
     }
 
-    pub fn extract_all(&mut self) -> (HashMap<Id, Cache>, &mut Instance<P>) {
-        // SAFETY remove all references before return mut reference of application
-        let caches = self.uis.drain().map(|(id, ui)| (id, ui.into_cache())).collect();
-        (caches, &mut self.application)
+    /// Whether the window's view is built now (not waiting on its cache).
+    pub fn is_built(&self, id: &Id) -> bool {
+        matches!(self.uis.get(id), Some(Slot::Built(_)))
     }
 
+    /// The window's user interface, built now from its cache if it was not
+    /// (`renderer` and `size` are the window's). `None` for a window this
+    /// does not know.
     #[allow(clippy::type_complexity)]
     pub fn ui_mut(
         &mut self,
         id: &Id,
+        renderer: &mut P::Renderer,
+        size: Size,
     ) -> Option<UserInterfaceMutGuard<'static, P::Message, P::Theme, P::Renderer, (&mut Self, Id)>> {
-        self.uis.remove(id).map(|ui| UserInterfaceMutGuard { reclaim: (self, *id), ui: Some(ui) })
+        let ui = match self.uis.remove(id)? {
+            Slot::Built(ui) => ui,
+            Slot::Cached(cache) => self.build(*id, cache, renderer, size),
+        };
+        Some(UserInterfaceMutGuard { reclaim: (self, *id), ui: Some(ui) })
     }
 
-    pub fn build(&mut self, id: Id, cache: Cache, renderer: &mut P::Renderer, size: Size) {
-        let view_span = iced_debug::view(id);
-        let view = self.application.view(id);
-        view_span.finish();
+    fn build(
+        &mut self,
+        id: Id,
+        cache: Cache,
+        renderer: &mut P::Renderer,
+        size: Size,
+    ) -> IcedUserInterface<'static, P::Message, P::Theme, P::Renderer> {
+        let t0 = std::time::Instant::now();
+        let ui = crate::redraw::with_window(id, || {
+            let view_span = iced_debug::view(id);
+            let view = self.application.view(id);
+            view_span.finish();
 
-        let layout_span = iced_debug::layout(id);
-        let ui = IcedUserInterface::build(view, size, cache, renderer);
-        layout_span.finish();
-        // SAFETY ui won't outlive application.
-        let ui: IcedUserInterface<'static, _, _, _> = unsafe { mem::transmute(ui) };
-        self.uis.insert(id, ui);
+            let layout_span = iced_debug::layout(id);
+            let ui = IcedUserInterface::build(view, size, cache, renderer);
+            layout_span.finish();
+            ui
+        });
+        // ewe: the frame trace (`EWE_SHELL_TRACE=frames`): one line per view
+        // built (and laid out), with what it cost
+        if exwlshellev::frames_traced() {
+            eprintln!(
+                "{{\"frame\":\"build\",\"t\":{:.3},\"win\":\"{:?}\",\"ms\":{:.2}}}",
+                exwlshellev::trace_now(),
+                id,
+                t0.elapsed().as_secs_f64() * 1000.0,
+            );
+        }
+        // SAFETY ui won't outlive application: every slot goes back to its
+        // cache before the application changes (`update_application`).
+        unsafe { mem::transmute(ui) }
     }
 }
 
@@ -241,6 +322,6 @@ impl<P: Program> Drop for UserInterfaces<P> {
 
 impl<P: Program> UserInterfaceReclaim<P::Message, P::Theme, P::Renderer> for (&mut UserInterfaces<P>, Id) {
     fn reclaim(&mut self, ui: IcedUserInterface<'static, P::Message, P::Theme, P::Renderer>) {
-        self.0.uis.insert(self.1, ui);
+        self.0.uis.insert(self.1, Slot::Built(ui));
     }
 }

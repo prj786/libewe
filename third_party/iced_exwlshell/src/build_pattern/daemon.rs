@@ -148,7 +148,7 @@ pub struct Daemon<A: Program> {
     settings: iced_core::Settings,
     namespace: String,
     on_new_shell: Option<crate::NewShellHook<A::Message>>,
-    redraw_policy: Policy<A::Message>,
+    redraw_policy: Policy,
 }
 
 pub fn daemon<State, Message, Theme, Renderer>(
@@ -656,7 +656,7 @@ impl<P: Program> Daemon<P> {
         let redraw_policy = self.redraw_policy;
 
         #[cfg(all(feature = "debug", not(target_arch = "wasm32")))]
-        let (program, on_new_shell, redraw_policy) = {
+        let (program, on_new_shell) = {
             iced_debug::init(iced_debug::Metadata {
                 name: P::name(),
                 theme: None,
@@ -667,18 +667,11 @@ impl<P: Program> Daemon<P> {
                 Box::new(move |info| f(info).map(iced_exdevtools::Event::Program))
                     as Box<dyn Fn(ShellInfo) -> Option<_>>
             });
-            (
-                super::attach(self.raw),
-                hook,
-                redraw_policy.for_wrapped_messages(|event: &iced_exdevtools::Event<P>| match event {
-                    iced_exdevtools::Event::Program(message) => Some(message),
-                    _ => None,
-                }),
-            )
+            (super::attach(self.raw), hook)
         };
 
         #[cfg(any(not(feature = "debug"), target_arch = "wasm32"))]
-        let (program, redraw_policy) = (self.raw, redraw_policy);
+        let program = self.raw;
 
         crate::window::run(
             ProgramWrapper { program, settings },
@@ -825,10 +818,11 @@ impl<P: Program> Daemon<P> {
         }
     }
 
-    /// Sets the redraw scope of the [`Daemon`].
-    ///
-    /// Messages redraw all surfaces unless this method is called.
-    pub fn redraw_scope(mut self, scope: impl Fn(&P::Message) -> Scope + 'static) -> Self {
+    /// ewe: sets the redraw scope of the [`Daemon`]: asked once after every
+    /// batch of messages was applied, it names the windows whose views are
+    /// rebuilt and redrawn ([`crate::redraw`]). Every window is, unless this
+    /// is called.
+    pub fn redraw_scope(mut self, scope: impl Fn() -> Scope + 'static) -> Self {
         self.redraw_policy = Policy::new(scope);
         self
     }

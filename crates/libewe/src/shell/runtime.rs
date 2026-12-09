@@ -1,5 +1,6 @@
 //! The shell runtime: iced_exwlshell's daemon, driven by [`Shell`].
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, OnceLock};
 use std::time::Instant;
@@ -7,6 +8,7 @@ use std::time::Instant;
 use iced::keyboard::{self, Key, Modifiers, key::Named};
 use iced::{Color, Event, Size, Subscription, Task, window};
 use iced_exwlshell::actions::{ExWlShellCustomAction, ExWlShellCustomActionWithId, IcedNewPopupSettings};
+use iced_exwlshell::redraw::Scope;
 use iced_exwlshell::reexport::{
     Anchor, BlurOption, Extent as LsExtent, KeyboardInteractivity, Layer as LsLayer, LayerSize, Margin,
     NewLayerShellSettings, OutputOption, PixelSize, PopupAnchor, PopupGravity, Position,
@@ -17,8 +19,8 @@ use iced_wayland_subscriber::shell::{ShellEvent, ShellInfo, ShellReceiver, Shell
 use super::plan::{self, LayerProps, Live, Op, PopupProps, Resolved, Role};
 use super::widgets::{anchor_bounds, as_surface, forget_anchors, root};
 use super::{
-    Core, Edges, Keyboard, Kind, Layer, LockEvent, LockState, Mapped, Output, OutputId, Placement, Shell, Surface,
-    SurfaceId, grab, measure,
+    Core, Edges, Keyboard, Kind, Layer, LockEvent, LockState, Mapped, Output, OutputId, Placement, Refresh, Shell,
+    Surface, SurfaceId, grab, measure, viewing,
 };
 use crate::app::Args;
 use crate::{Element, font, theme};
@@ -88,6 +90,21 @@ struct LiveSurface {
     mapped: bool,
     size: Option<Size>,
     output: Option<OutputId>,
+    /// Its content's last measured size (a content-sized surface is measured
+    /// again only when the shell says it may have changed).
+    content: Option<Size>,
+}
+
+thread_local! {
+    /// The windows the updates since iced_exwlshell last asked may have
+    /// changed (`Daemon::redraw_scope` takes it once per batch of messages).
+    static PENDING: RefCell<Scope> = const { RefCell::new(Scope::None) };
+}
+
+/// What iced_exwlshell asks after a batch of messages: the windows to rebuild
+/// and redraw.
+fn take_scope() -> Scope {
+    PENDING.take()
 }
 
 struct Runtime<S: Shell> {
@@ -107,6 +124,9 @@ struct Runtime<S: Shell> {
     /// Surfaces the compositor closed on its own, and how often in a row
     /// without mapping again (a reopen loop stops at three).
     dropped: HashMap<SurfaceId, u8>,
+    /// The next reconcile refreshes everything (the theme, the outputs or
+    /// the lock changed: every view may look different).
+    refresh_all: bool,
 }
 
 impl<S: Shell> Runtime<S> {
@@ -174,6 +194,7 @@ pub fn run<S: Shell>() -> super::Result {
     .subscription(subscription::<S>)
     .executor::<Executor>()
     .on_new_shell(|info: ShellInfo| Some(Msg::NewShell(info)))
+    .redraw_scope(take_scope)
     .default_font(font::SANS)
     .wl_settings(ExWlSettings {
         // no surface of its own: the shell's come from `surfaces()`
@@ -240,15 +261,29 @@ fn boot<S: Shell>(args: Args, events: ShellReceiver) -> (Runtime<S>, Task<Msg<S:
         shell_events: events,
         first_mapped: false,
         dropped: HashMap::new(),
+        refresh_all: true,
     };
     let reconcile = reconcile(&mut r);
+    sync_windows(&r);
     (r, Task::batch([task.map(Msg::App), reconcile]))
 }
 
 fn update<S: Shell>(r: &mut Runtime<S>, message: Msg<S::Message>) -> Task<Msg<S::Message>> {
     let task = handle(r, message);
     let reconcile = reconcile(r);
+    sync_windows(r);
     Task::batch([task, reconcile])
+}
+
+/// Tell [`viewing`] which window shows which surface (the lock's windows are
+/// viewed as [`viewing::LOCK`]).
+fn sync_windows<S: Shell>(r: &Runtime<S>) {
+    viewing::set_windows(
+        r.live
+            .iter()
+            .map(|(id, l)| (l.window, id.clone()))
+            .chain(r.locks.keys().map(|w| (*w, SurfaceId::new(viewing::LOCK)))),
+    );
 }
 
 fn app<S: Shell>(r: &mut Runtime<S>, m: S::Message) -> Task<Msg<S::Message>> {
@@ -268,6 +303,7 @@ fn handle<S: Shell>(r: &mut Runtime<S>, message: Msg<S::Message>) -> Task<Msg<S:
         },
         Msg::Theme(tokens) => {
             theme::set((*tokens).clone());
+            r.refresh_all = true;
             r.shell.theme_changed(&r.core).map(Msg::App)
         }
         Msg::Shell(event) => shell_event(r, event),
@@ -396,10 +432,12 @@ fn shell_event<S: Shell>(r: &mut Runtime<S>, event: ShellEvent) -> Task<Msg<S::M
                 Some(x) => *x = o,
                 None => r.core.outputs.push(o),
             }
+            r.refresh_all = true;
             r.shell.outputs_changed(&r.core).map(Msg::App)
         }
         ShellEvent::OutputRemoved(info) => {
             r.core.outputs.retain(|o| o.id.0 != info.info.id);
+            r.refresh_all = true;
             r.shell.outputs_changed(&r.core).map(Msg::App)
         }
         ShellEvent::WindowOutputChanged { window, output } => {
@@ -416,16 +454,19 @@ fn shell_event<S: Shell>(r: &mut Runtime<S>, event: ShellEvent) -> Task<Msg<S::M
         }
         ShellEvent::Locked => {
             r.core.lock = LockState::Locked;
+            r.refresh_all = true;
             trace("locked", "lock", serde_json::Value::Null);
             r.shell.lock_changed(&r.core, LockEvent::Locked).map(Msg::App)
         }
         ShellEvent::LockDenied => {
             r.core.lock = LockState::Unlocked;
+            r.refresh_all = true;
             r.shell.lock_changed(&r.core, LockEvent::Denied).map(Msg::App)
         }
         ShellEvent::LockedFinished => {
             r.core.lock = LockState::Unlocked;
             r.locks.clear();
+            r.refresh_all = true;
             r.shell.lock_changed(&r.core, LockEvent::Finished).map(Msg::App)
         }
         _ => Task::none(),
@@ -480,7 +521,14 @@ fn start_grab<S: Shell>(r: &Runtime<S>, id: window::Id) {
 
 fn reconcile<S: Shell>(r: &mut Runtime<S>) -> Task<Msg<S::Message>> {
     let specs = r.shell.surfaces(&r.core);
+    // which surfaces the update may have changed — asked after `surfaces`,
+    // so a view that reads which surfaces are open is counted right
+    let mut refresh = r.shell.refresh(&r.core);
+    if std::mem::take(&mut r.refresh_all) {
+        refresh = Refresh::All;
+    }
     let mut wanted: Vec<(SurfaceId, Resolved)> = Vec::new();
+    let mut measured: Vec<(SurfaceId, Size)> = Vec::new();
     for spec in &specs {
         if wanted.iter().any(|(id, _)| id == &spec.id) {
             continue; // the first of two with one id wins
@@ -494,10 +542,20 @@ fn reconcile<S: Shell>(r: &mut Runtime<S>) -> Task<Msg<S::Message>> {
         });
         let needs_content =
             matches!(spec.width, super::Extent::Content) || matches!(spec.height, super::Extent::Content);
-        let content = needs_content.then(|| {
-            let max = plan::measure_limits(spec, output);
-            measure::measure(S::view(&r.shell, &r.core, &spec.id), max)
-        });
+        // a live surface the update left alone keeps its last measurement
+        let kept = r.live.get(&spec.id).and_then(|l| l.content).filter(|_| !refresh.includes(&spec.id));
+        let content = match (needs_content, kept) {
+            (false, _) => None,
+            (true, Some(size)) => Some(size),
+            (true, None) => {
+                let max = plan::measure_limits(spec, output);
+                let size =
+                    viewing::as_surface(&spec.id, || measure::measure(S::view(&r.shell, &r.core, &spec.id), max));
+                trace("measure", &spec.id.name, serde_json::json!({ "w": size.width, "h": size.height }));
+                measured.push((spec.id.clone(), size));
+                Some(size)
+            }
+        };
         let anchor = if spec.kind == Kind::Popup {
             spec.parent
                 .as_ref()
@@ -513,6 +571,11 @@ fn reconcile<S: Shell>(r: &mut Runtime<S>) -> Task<Msg<S::Message>> {
     }
     // forget the drop count of what is no longer wanted
     r.dropped.retain(|id, _| specs.iter().any(|s| &s.id == id));
+    for (id, size) in &measured {
+        if let Some(l) = r.live.get_mut(id) {
+            l.content = Some(*size);
+        }
+    }
 
     let plan_live: BTreeMap<SurfaceId, Live> = r.live.iter().map(|(id, l)| (id.clone(), l.plan.clone())).collect();
     let ops = plan::plan(&wanted, &plan_live);
@@ -521,7 +584,8 @@ fn reconcile<S: Shell>(r: &mut Runtime<S>) -> Task<Msg<S::Message>> {
         match op {
             Op::Open(id) => {
                 let Some((_, res)) = wanted.iter().find(|(w, _)| *w == id) else { continue };
-                if let Some(task) = open(r, &id, res) {
+                let content = measured.iter().find(|(m, _)| *m == id).map(|(_, s)| *s);
+                if let Some(task) = open(r, &id, res, content) {
                     tasks.push(task);
                 }
             }
@@ -572,6 +636,7 @@ fn reconcile<S: Shell>(r: &mut Runtime<S>) -> Task<Msg<S::Message>> {
     }
     r.specs = specs;
     r.sync_mapped();
+    queue_scope(r, &refresh);
 
     // the lock follows `locked()`
     let want_lock = r.shell.locked();
@@ -592,7 +657,34 @@ fn reconcile<S: Shell>(r: &mut Runtime<S>) -> Task<Msg<S::Message>> {
     Task::batch(tasks)
 }
 
-fn open<S: Shell>(r: &mut Runtime<S>, id: &SurfaceId, res: &Resolved) -> Option<Task<Msg<S::Message>>> {
+/// Hand iced_exwlshell the windows `refresh` names (the lock's windows
+/// always, while there are any): their views are rebuilt and redrawn after
+/// this batch of messages; no other window's is.
+fn queue_scope<S: Shell>(r: &Runtime<S>, refresh: &Refresh) {
+    let scope = match refresh {
+        Refresh::All => Scope::All,
+        Refresh::Only(ids) => {
+            let mut windows: Vec<window::Id> = ids.iter().filter_map(|id| r.live.get(id)).map(|l| l.window).collect();
+            windows.extend(r.locks.keys());
+            if windows.is_empty() { Scope::None } else { Scope::Windows(windows) }
+        }
+    };
+    if !matches!(scope, Scope::None) {
+        let names: Vec<&str> = match refresh {
+            Refresh::All => vec!["*"],
+            Refresh::Only(ids) => ids.iter().map(|id| id.name.as_str()).collect(),
+        };
+        trace("refresh", "", serde_json::json!(names));
+    }
+    PENDING.with_borrow_mut(|p| p.merge(scope));
+}
+
+fn open<S: Shell>(
+    r: &mut Runtime<S>,
+    id: &SurfaceId,
+    res: &Resolved,
+    content: Option<Size>,
+) -> Option<Task<Msg<S::Message>>> {
     let window = window::Id::unique();
     let action = match &res.role {
         Role::Layer(p) => ExWlShellCustomAction::NewLayerShell {
@@ -627,6 +719,7 @@ fn open<S: Shell>(r: &mut Runtime<S>, id: &SurfaceId, res: &Resolved) -> Option<
             mapped: false,
             size: None,
             output: res.output,
+            content,
         },
     );
     Some(Task::done(Msg::Wl(ExWlShellCustomActionWithId::new(None, action))))

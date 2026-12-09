@@ -15,7 +15,7 @@ The stack, all from the same upstream release, all in `third_party/`:
 
 | crate | what | ewe's changes |
 |---|---|---|
-| `iced_exwlshell` | the iced runtime | one action: the text around the caret for the input method |
+| `iced_exwlshell` | the iced runtime | one action: the text around the caret for the input method; lazy user interfaces and a redraw scope asked after the update (`src/redraw.rs`, `src/user_interface.rs`); the frame trace |
 | `exwlshellev` | the Wayland event loop under it | a locker that exits keeps the session locked; the caret rectangle and the surrounding text reach the input method; `pace_refresh` (a redraw after a frame that was not presented waits a frame) (`ewe:` in `src/lib.rs`) |
 | `iced_wayland_subscriber` | outputs, surfaces and lock state as a broadcast | none in the source |
 | `iced_exwlshell_macros` | `#[to_exwlshell_message]` | none; `ewe::shell` does not use it (its runtime has its own message type), kept so the `macros` feature resolves to this release |
@@ -37,6 +37,22 @@ What was changed in this crate:
   `present_ms`, `presented`, and `input_ms` since the unit's earliest
   unanswered input — `exwlshellev` keeps it); a draw that was not presented
   and asked for no other frame clears that input.
+- **Lazy user interfaces and the after-update redraw scope** (`src/redraw.rs`,
+  `src/user_interface.rs`, `src/window.rs`). Upstream rebuilt every window's
+  view (`UserInterfaces::extract_all` → `update` → `build` for each) and
+  asked the compositor to redraw every window after every batch of
+  messages; its `redraw_scope` read each message before the update and
+  nobody set it. Now each window's user interface is a slot — built, or
+  its cache —; `update_application` puts every built one back to its cache
+  (a view borrows the state, so none may outlive an update) and `ui_mut`
+  builds a view only when something reaches its window: a refresh, an
+  input event, an operation. `Daemon::redraw_scope(Fn() -> Scope)` is asked
+  once after the batch was applied and names the windows to refresh (`All`
+  without it); a window outside the scope keeps its frame and its widget
+  state. `redraw::current_window()` publishes the window being built,
+  updated or drawn on this thread, with a generation, so a shell can
+  attribute what a view reads. With `frames` traced a `"frame":"build"`
+  line records every view built and its cost.
 - A frame the renderer did not present (`src/window.rs`, `draw`: libewe's
   `iced_tiny_skia` skips a frame that is the one on screen and does not call
   `on_pre_present`): no frame callback is requested, the present slot is
