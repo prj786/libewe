@@ -634,6 +634,8 @@ pub struct TrayItem<'a, Message> {
     size: BarSize,
     on_press: Option<Message>,
     on_menu: Option<Message>,
+    on_middle: Option<Message>,
+    on_scroll: Option<Box<dyn Fn(ScrollDelta) -> Message + 'a>>,
 }
 
 enum TrayPicture<'a, Message> {
@@ -651,6 +653,8 @@ pub fn tray_item<'a, Message: 'a>(glyph: &'a str, label: impl Into<String>) -> T
         size: BarSize::Normal,
         on_press: None,
         on_menu: None,
+        on_middle: None,
+        on_scroll: None,
     }
 }
 
@@ -665,6 +669,8 @@ pub fn tray_item_with<'a, Message: 'a>(
         size: BarSize::Normal,
         on_press: None,
         on_menu: None,
+        on_middle: None,
+        on_scroll: None,
     }
 }
 
@@ -678,6 +684,18 @@ impl<'a, Message: Clone + 'a> TrayItem<'a, Message> {
     /// A right click: its menu.
     pub fn on_menu(mut self, message: Message) -> Self {
         self.on_menu = Some(message);
+        self
+    }
+
+    /// A middle click: the item's own second action (`SecondaryActivate`).
+    pub fn on_middle(mut self, message: Message) -> Self {
+        self.on_middle = Some(message);
+        self
+    }
+
+    /// The wheel over it (`Scroll`).
+    pub fn on_scroll(mut self, f: impl Fn(ScrollDelta) -> Message + 'a) -> Self {
+        self.on_scroll = Some(Box::new(f));
         self
     }
 
@@ -708,9 +726,20 @@ impl<'a, Message: Clone + 'a> From<TrayItem<'a, Message>> for Element<'a, Messag
             .padding(0)
             .on_press_maybe(t.on_press.clone())
             .class(BtnClass::BarModule { open: false });
-        let area = match t.on_menu {
-            Some(m) => iced::widget::mouse_area(pressable).on_right_press(m).into(),
-            None => Element::from(pressable),
+        let area = if t.on_menu.is_some() || t.on_middle.is_some() || t.on_scroll.is_some() {
+            let mut a = iced::widget::mouse_area(pressable);
+            if let Some(m) = t.on_menu {
+                a = a.on_right_press(m);
+            }
+            if let Some(m) = t.on_middle {
+                a = a.on_middle_press(m);
+            }
+            if let Some(f) = t.on_scroll {
+                a = a.on_scroll(f);
+            }
+            Element::from(a)
+        } else {
+            Element::from(pressable)
         };
         let area =
             focusable(area).on_activate_maybe(t.on_press).ring(Ring::Inside).radius(theme::tokens().shape.primary);

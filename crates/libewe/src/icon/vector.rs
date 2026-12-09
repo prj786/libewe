@@ -16,10 +16,10 @@ use super::{Icon, IconSize, icon, paths};
 use crate::theme::{self, Text as TextClass, Theme, Tone};
 
 /// Lucide's grid: every coordinate is in 0‥24 (Icon card).
-const GRID: f32 = 24.0;
+pub(crate) const GRID: f32 = 24.0;
 /// Lucide's stroke on that grid, and the line the Icon card keeps from
 /// `icon-2xl` up: 2.
-const STROKE: f32 = 2.0;
+pub(crate) const STROKE: f32 = 2.0;
 
 /// One SVG element of an icon, on the 24-unit grid.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -90,6 +90,11 @@ pub fn vector_icon(name: &str) -> VectorIcon {
         class: TextClass::Inherit,
         fill: None,
     }
+}
+
+/// The index of `name` in the path table.
+pub(crate) fn vector_index(name: &str) -> Option<usize> {
+    paths::TABLE.binary_search_by(|(n, _)| (*n).cmp(name)).ok()
 }
 
 /// Whether [`vector_icon`] draws `name` as paths (not the font's glyph).
@@ -257,7 +262,7 @@ impl<Message> Widget<Message, Theme, crate::Renderer> for Drawn {
 // ---------------------------------------------------------------------------
 
 /// The shapes of icon `index` on the 24-unit grid, parsed once per process.
-fn unit_paths(index: usize) -> &'static [CanvasPath] {
+pub(crate) fn unit_paths(index: usize) -> &'static [CanvasPath] {
     static PARSED: OnceLock<Vec<Vec<CanvasPath>>> = OnceLock::new();
     let all = PARSED.get_or_init(|| {
         paths::TABLE.iter().map(|(_, shapes)| shapes.iter().map(|s| shape_path(s).0).collect()).collect()

@@ -12,6 +12,12 @@
 //! text with `space-xxs`/`space-s` padding (`space-xs`/`space-s` for the two-line
 //! form); `space-xs` from its control, below it by default; after 500 ms of
 //! hover. An Icon button carries one by itself: its label is its name.
+//!
+//! In a shell (`ewe::shell`, feature `shell`) the same call opens the tip as
+//! a popup surface of its own against the hovered widget — under a top bar,
+//! over a bottom one, never over the widget, with no grab — since a surface
+//! is only as tall as its content (`ewe::shell::tooltip`); `position` is
+//! the runtime's choice there.
 
 use std::time::Duration;
 
@@ -130,6 +136,10 @@ impl<'a, Message> Tooltip<'a, Message> {
 
 impl<'a, Message: 'a> From<Tooltip<'a, Message>> for Element<'a, Message> {
     fn from(t: Tooltip<'a, Message>) -> Self {
+        #[cfg(feature = "shell")]
+        if crate::shell::tooltips_active() {
+            return crate::shell::ShellTip::new(t.content, t.tip, t.delay).into();
+        }
         let tk = theme::tokens();
         // iced adds `padding` both to the gap and inside the window edges: one
         // `space-xs` gives both distances of the card

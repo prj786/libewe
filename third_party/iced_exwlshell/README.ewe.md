@@ -31,6 +31,11 @@ What was changed in this crate:
   field's text and caret (libewe's text field reports them) through this
   action to text-input-v3's `set_surrounding_text`. The `#[to_exwlshell_message]`
   macro does not know it; only libewe's runtime sends it.
+- `IcedNewPopupSettings::grab` (`src/actions.rs`, read in `src/window.rs`'s
+  `NewPopUp`): whether the popup takes `xdg_popup.grab` — the default, as
+  before. `ewe::shell` opens its tooltips as popups without one: a grab
+  moves the pointer focus off the widget being hovered, and a tooltip must
+  never take input or be dismissed by the compositor.
 - A frame the renderer did not present (`src/window.rs`, `draw`: libewe's
   `iced_tiny_skia` skips a frame that is the one on screen and does not call
   `on_pre_present`): no frame callback is requested, the present slot is

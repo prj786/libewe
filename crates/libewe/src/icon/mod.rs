@@ -18,8 +18,10 @@
 
 mod lucide;
 mod paths;
+mod turning;
 mod vector;
 
+pub use turning::{Turning, turning};
 pub use vector::{VectorIcon, has_vector, vector_icon, vector_names};
 
 use iced::alignment;

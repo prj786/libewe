@@ -272,7 +272,18 @@ there are:
 One: `tooltip(content, tip)`, where `tip` is a `&str`/`String` (a label) or
 `tip("Title").description(..).shortcut([..])`. An Icon button carries one by
 itself (its label is its accessible name and tooltip). There is no other
-tooltip helper.
+tooltip helper. In a shell runtime the same call is a popup surface of its
+own against the hovered widget (`ewe::shell::tooltip`): a bar's tooltip
+opens under the bar, a dock's over the dock, never inside a surface that
+is only as tall as its content; `position` is the runtime's choice there.
+
+## Working glyphs
+
+A glyph that turns while something works is `icon::turning(name)`
+(`refresh-cw`, `loader-circle`): the icon's Lucide paths on a self-driven
+canvas, one turn per `motion::TURN`, frames only while it is on screen,
+`.turning(false)` for the glyph at rest. The ring is the Spinner
+(`spinner()`); a glyph is a glyph — never spin a font glyph by hand.
 
 ## Minimum and maximum sizes
 
@@ -363,3 +374,21 @@ The same rules, for surfaces instead of windows:
   `floating(content)` (padded by `shadow_room()`, masked to the content),
   `anchor(content, key)` (what a popup opens against).
 - `SurfaceId { name, output }` is how `view` is told which surface it draws.
+- **Popups**: `Placement` says where against the anchor — `Below`,
+  `BelowEnd`, `BelowCenter` (a tray menu under its icon), `Above*` for a
+  bottom strip, `Beside` (a submenu's flyout beside its row: to the right,
+  the first row level with it, to the left when the right has no room).
+  A popup's parent may be another popup (a flyout of a flyout). `grab(false)`
+  makes one that takes no pointer grab (the runtime's tooltips): no focus
+  change, no dismissal by the compositor, only the shell closes it.
+- **Menus on surfaces of their own**: a `menu_item` that opens a flyout
+  elsewhere says `.opens(true)` (the chevron), `.key(anchor)` (the row is a
+  popup anchor), `.on_hover(msg)` (the pointer rested on it for `durBase`)
+  and `.open(bool)` while its flyout shows; `.toggle(MenuToggle::Check(on) |
+  Radio(on))` is a system menu's check box or option in the leading column,
+  `.picture(element)` a leading picture that is not a Lucide glyph.
+  `on_hover` is for such menus only — inside a window every published
+  message closes the menu.
+- **Tray items** take `on_press` (left), `on_menu` (right), `on_middle`
+  (middle) and `on_scroll` (the wheel), as the SNI spec has four ways to
+  poke an item.

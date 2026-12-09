@@ -184,7 +184,7 @@ pub use drop_zone::{
     DropState, FileDrop, FileDropEvent, FileDropZone, FileRow, file_drop_events, file_drop_zone, file_row,
 };
 pub use menu::{
-    ContextMenu, Menu, MenuButton, MenuItem, MenuLayer, context_menu, menu, menu_at, menu_button, menu_item,
+    ContextMenu, Menu, MenuButton, MenuItem, MenuLayer, MenuToggle, context_menu, menu, menu_at, menu_button, menu_item,
 };
 pub use notification::{Notification, Urgency, notification};
 pub use osd::{Osd, OsdKind, osd};

@@ -147,8 +147,12 @@ impl Indicator {
             Indicator::Sound { output: SoundOutput::Headphones, .. } => "headphones",
             Indicator::Sound { output: SoundOutput::Headset, .. } => "headset",
             Indicator::Sound { output: SoundOutput::External, .. } => "speaker",
-            Indicator::Sound { level, .. } if *level == 0 => "volume",
-            Indicator::Sound { level, .. } if *level < 50 => "volume-1",
+            // the speakers' level in three steps, as the shell's `AudioState`
+            // reads it: silent reads as muted, no wave under 34 %, one under
+            // 67 %, two above
+            Indicator::Sound { level, .. } if *level == 0 => "volume-x",
+            Indicator::Sound { level, .. } if *level < 34 => "volume",
+            Indicator::Sound { level, .. } if *level < 67 => "volume-1",
             Indicator::Sound { .. } => "volume-2",
             Indicator::MicInUse { .. } => "mic",
             Indicator::Bluetooth { device: Some(_) } => "bluetooth-connected",
@@ -305,8 +309,11 @@ mod tests {
     #[test]
     fn sound_follows_the_output_and_mute() {
         let s = |output, level, muted| Indicator::Sound { output, level, muted };
-        assert_eq!(s(SoundOutput::Speakers, 64, false).glyph(), "volume-2");
-        assert_eq!(s(SoundOutput::Speakers, 20, false).glyph(), "volume-1");
+        // three steps (the shell's `AudioState`): none under 34 %, one under 67 %, two above
+        assert_eq!(s(SoundOutput::Speakers, 80, false).glyph(), "volume-2");
+        assert_eq!(s(SoundOutput::Speakers, 64, false).glyph(), "volume-1");
+        assert_eq!(s(SoundOutput::Speakers, 20, false).glyph(), "volume");
+        assert_eq!(s(SoundOutput::Speakers, 0, false).glyph(), "volume-x", "silent reads as muted");
         assert_eq!(s(SoundOutput::Headset, 64, false).glyph(), "headset");
         assert_eq!(s(SoundOutput::Headphones, 64, true).glyph(), "volume-x");
         assert_eq!(s(SoundOutput::Headphones, 64, true).ink(), TextClass::Muted);

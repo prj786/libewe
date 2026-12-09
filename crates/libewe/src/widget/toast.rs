@@ -290,12 +290,84 @@ impl<Message: Clone> Toast<Message> {
     }
 }
 
-/// The message: plain text truncates with an ellipsis; `**bold**` parts are
-/// weight 600 (rich text, one line).
+/// A run of the message in one style ([`markup`]).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Run {
+    /// The words.
+    pub text: String,
+    /// Weight 600.
+    pub bold: bool,
+    /// Italic.
+    pub italic: bool,
+    /// Underlined.
+    pub underline: bool,
+    /// Struck through.
+    pub strike: bool,
+}
+
+/// The toast's inline markup, the one the shell's `StyledText` messages
+/// come down to: `**bold**` (the thing's name, weight 600), `*italic*`,
+/// `__underline__`, `~~strike~~`. A marker without its pair is plain text
+/// ("3 * 4", "my__file").
+pub fn markup(m: &str) -> Vec<Run> {
+    let pairs = |marker: &str| -> bool {
+        let n = if marker == "*" {
+            m.matches('*').count() - 2 * m.matches("**").count()
+        } else {
+            m.matches(marker).count()
+        };
+        n > 0 && n % 2 == 0
+    };
+    let (bold, italic, underline, strike) = (pairs("**"), pairs("*"), pairs("__"), pairs("~~"));
+    let mut runs: Vec<Run> = Vec::new();
+    let mut run = Run::default();
+    let mut rest = m;
+    let flush = |runs: &mut Vec<Run>, run: &mut Run| {
+        if !run.text.is_empty() {
+            runs.push(Run { text: std::mem::take(&mut run.text), ..*run });
+        }
+    };
+    while !rest.is_empty() {
+        let toggled = if bold && rest.starts_with("**") {
+            Some((2, 0))
+        } else if underline && rest.starts_with("__") {
+            Some((2, 2))
+        } else if strike && rest.starts_with("~~") {
+            Some((2, 3))
+        } else if italic && rest.starts_with('*') {
+            Some((1, 1))
+        } else {
+            None
+        };
+        match toggled {
+            Some((len, which)) => {
+                flush(&mut runs, &mut run);
+                match which {
+                    0 => run.bold = !run.bold,
+                    1 => run.italic = !run.italic,
+                    2 => run.underline = !run.underline,
+                    _ => run.strike = !run.strike,
+                }
+                rest = &rest[len..];
+            }
+            None => {
+                let ch = rest.chars().next().expect("not empty");
+                run.text.push(ch);
+                rest = &rest[ch.len_utf8()..];
+            }
+        }
+    }
+    flush(&mut runs, &mut run);
+    runs
+}
+
+/// The message: plain text truncates with an ellipsis; marked-up parts
+/// ([`markup`]) are rich text on one line.
 fn message<'a, Message: 'a>(m: &str, color: Rgba) -> Element<'a, Message> {
     let t = theme::tokens();
     let s = &t.size;
-    if !m.contains("**") {
+    let runs = markup(m);
+    if runs.iter().all(|r| !r.bold && !r.italic && !r.underline && !r.strike) {
         return ellipsis(m.to_string())
             .size(s.font_md)
             .line_height(Pixels(s.line_md))
@@ -303,13 +375,15 @@ fn message<'a, Message: 'a>(m: &str, color: Rgba) -> Element<'a, Message> {
             .class(TextClass::Role(color))
             .into();
     }
-    let spans: Vec<iced::widget::text::Span<'a, (), iced::Font>> = m
-        .split("**")
-        .enumerate()
-        .filter(|(_, part)| !part.is_empty())
-        .map(|(i, part)| {
-            let weight = if i % 2 == 1 { iced::font::Weight::Semibold } else { iced::font::Weight::Normal };
-            span(part.to_string()).font(font::sans(weight)).color(theme::color(color))
+    let spans: Vec<iced::widget::text::Span<'a, (), iced::Font>> = runs
+        .into_iter()
+        .map(|r| {
+            let weight = if r.bold { iced::font::Weight::Semibold } else { iced::font::Weight::Normal };
+            let mut f = font::sans(weight);
+            if r.italic {
+                f.style = iced::font::Style::Italic;
+            }
+            span(r.text).font(f).underline(r.underline).strikethrough(r.strike).color(theme::color(color))
         })
         .collect();
     rich_text(spans).size(s.font_md).line_height(Pixels(s.line_md)).wrapping(text::Wrapping::None).into()
@@ -743,5 +817,40 @@ mod tests {
         ts.push_at(toast("Copied"), t0);
         ts.update_at(ToastEvent::Tick(t0 + at(1_000)), t0);
         assert!(ts.subscription().units() > 0, "a timed toast keeps its clock");
+    }
+}
+
+#[cfg(test)]
+mod markup_tests {
+    use super::*;
+
+    fn r(text: &str, bold: bool, italic: bool, underline: bool, strike: bool) -> Run {
+        Run { text: text.into(), bold, italic, underline, strike }
+    }
+
+    #[test]
+    fn the_markup_is_bold_italic_underline_and_strike_with_pairs_only() {
+        assert_eq!(
+            markup("Moved **report.pdf** to Trash"),
+            [
+                r("Moved ", false, false, false, false),
+                r("report.pdf", true, false, false, false),
+                r(" to Trash", false, false, false, false)
+            ]
+        );
+        assert_eq!(
+            markup("*3* windows __kept__ ~~gone~~"),
+            [
+                r("3", false, true, false, false),
+                r(" windows ", false, false, false, false),
+                r("kept", false, false, true, false),
+                r(" ", false, false, false, false),
+                r("gone", false, false, false, true),
+            ]
+        );
+        // unpaired markers are words
+        assert_eq!(markup("3 * 4 = my__file"), [r("3 * 4 = my__file", false, false, false, false)]);
+        assert_eq!(markup("**loud"), [r("**loud", false, false, false, false)]);
+        assert!(markup("").is_empty());
     }
 }

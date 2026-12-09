@@ -185,6 +185,21 @@ pub(crate) fn as_surface<T>(window: window::Id, f: impl FnOnce() -> T) -> T {
     out
 }
 
+/// The surface whose view is being built (`None` outside a view: measuring).
+pub(crate) fn current_window() -> Option<window::Id> {
+    CURRENT.with(|c| c.get())
+}
+
+/// Put `key`'s anchor at `bounds` in `window` (the runtime's own anchors: a
+/// tooltip's hovered widget).
+pub(crate) fn set_anchor(window: window::Id, key: &str, bounds: Rectangle) {
+    let Ok(mut all) = ANCHORS.lock() else { return };
+    match all.iter_mut().find(|(w, k, _)| *w == window && k == key) {
+        Some((_, _, b)) => *b = bounds,
+        None => all.push((window, key.to_owned(), bounds)),
+    }
+}
+
 /// Where `key`'s anchor sits in `window`, as it was last drawn.
 pub(crate) fn anchor_bounds(window: window::Id, key: &str) -> Option<Rectangle> {
     ANCHORS.lock().ok()?.iter().find(|(w, k, _)| *w == window && k == key).map(|(_, _, b)| *b)
@@ -248,29 +263,39 @@ pass_through!(Anchor);
 // Root
 // ---------------------------------------------------------------------------
 
-/// Every surface's view sits in one: after a frame in which an anchor moved,
-/// it sends `moved` so the runtime can move the popups on it; after one in
-/// which the focused field's text or caret changed, `ime`.
+/// Every surface's view sits in one: after a frame in which an anchor moved
+/// or the tooltip changed, it sends `moved` so the runtime can place the
+/// popups on it; after one in which the focused field's text or caret
+/// changed, `ime`.
 pub(crate) struct Root<'a, Message> {
     content: Element<'a, Message>,
     moved: Message,
     ime: Message,
+    window: window::Id,
 }
 
-/// `moved`: an anchor moved; `ime`: the focused field's surrounding text
-/// changed (`crate::ime`).
+/// `moved`: an anchor moved (or the tooltip changed); `ime`: the focused
+/// field's surrounding text changed (`crate::ime`); `window`: whose view.
 pub(crate) fn root<'a, Message>(
     content: impl Into<Element<'a, Message>>,
     moved: Message,
     ime: Message,
+    window: window::Id,
 ) -> Root<'a, Message> {
-    Root { content: content.into(), moved, ime }
+    Root { content: content.into(), moved, ime, window }
 }
 
 impl<Message: Clone> Root<'_, Message> {
+    fn before_update(&self, event: &Event) {
+        if matches!(event, Event::Window(window::Event::RedrawRequested(_))) {
+            super::tooltip::begin_frame(self.window);
+        }
+    }
+
     fn after_update(&self, event: &Event, _layout: Layout<'_>, shell: &mut WidgetShell<'_, Message>) {
         if matches!(event, Event::Window(window::Event::RedrawRequested(_))) {
-            if anchors_moved() {
+            super::tooltip::end_frame(self.window);
+            if anchors_moved() || super::tooltip::changed() {
                 shell.publish(self.moved.clone());
             }
             if crate::ime::pending() {
@@ -316,6 +341,7 @@ impl<'a, Message: Clone> Widget<Message, Theme, Renderer> for Root<'a, Message> 
         shell: &mut WidgetShell<'_, Message>,
         viewport: &Rectangle,
     ) {
+        self.before_update(event);
         self.content.as_widget_mut().update(tree, event, layout, cursor, renderer, clipboard, shell, viewport);
         self.after_update(event, layout, shell);
     }

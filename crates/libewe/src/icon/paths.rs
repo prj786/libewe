@@ -9,6 +9,10 @@
 //! the font's, so one name is one picture: the kit's `file-question` is
 //! `file-question-mark`, Lucide's current name.
 //!
+//! `loader-circle` and `refresh-cw` are here for [`super::turning`]: the
+//! bar's "working" glyphs turn, and the software renderer cannot rotate a
+//! font glyph, so they are drawn as the same paths, at the glyph's size.
+//!
 //! Add an icon by copying its shapes from Lucide's SVG (one entry per
 //! element), keeping the table sorted by name.
 
@@ -113,6 +117,7 @@ pub(crate) static TABLE: &[(&str, &[Shape])] = &[
             Path("m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"),
         ],
     ),
+    ("loader-circle", &[Path("M21 12a9 9 0 1 1-6.219-8.56")]),
     ("music", &[Path("M9 18V5l12-2v13"), Circle { cx: 6.0, cy: 18.0, r: 3.0 }, Circle { cx: 18.0, cy: 16.0, r: 3.0 }]),
     (
         "package",
@@ -126,6 +131,15 @@ pub(crate) static TABLE: &[(&str, &[Shape])] = &[
         ],
     ),
     ("presentation", &[Path("M2 3h20"), Path("M21 3v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V3"), Path("m7 21 5-5 5 5")]),
+    (
+        "refresh-cw",
+        &[
+            Path("M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"),
+            Path("M21 3v5h-5"),
+            Path("M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"),
+            Path("M8 16H3v5"),
+        ],
+    ),
     (
         "table",
         &[

@@ -127,16 +127,35 @@ impl<'a, Message> Menu<'a, Message> {
     }
 }
 
+/// A check box or an option (radio) in the leading column — the toggle a
+/// system tray's menu carries (`DBusMenu`'s `toggle-type`): `square` /
+/// `square-check`, `circle` / `circle-dot`, the on state in `accent-text`
+/// (a bare trailing tick on an option, or nothing on an off check, reads
+/// wrong). [`MenuItem::checked`] stays the app menus' "selected option".
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MenuToggle {
+    /// A check box, on or off.
+    Check(bool),
+    /// One of a set of options, on or off.
+    Radio(bool),
+}
+
 /// One menu item. Build with [`menu_item`].
 pub struct MenuItem<'a, Message> {
     label: String,
     icon: Option<&'a str>,
+    picture: Option<Element<'a, Message>>,
+    toggle: Option<MenuToggle>,
     shortcut: Vec<String>,
     note: Option<String>,
     checked: bool,
     danger: bool,
     disabled: bool,
+    opens: bool,
+    open: bool,
     on_press: Option<Message>,
+    on_hover: Option<Message>,
+    key: Option<String>,
     submenu: Option<Menu<'a, Message>>,
 }
 
@@ -145,12 +164,18 @@ pub fn menu_item<'a, Message>(label: impl Into<String>) -> MenuItem<'a, Message>
     MenuItem {
         label: label.into(),
         icon: None,
+        picture: None,
+        toggle: None,
         shortcut: Vec::new(),
         note: None,
         checked: false,
         danger: false,
         disabled: false,
+        opens: false,
+        open: false,
         on_press: None,
+        on_hover: None,
+        key: None,
         submenu: None,
     }
 }
@@ -159,6 +184,46 @@ impl<'a, Message> MenuItem<'a, Message> {
     /// A leading Lucide icon. Items without one keep the space when others have one.
     pub fn icon(mut self, name: &'a str) -> Self {
         self.icon = Some(name);
+        self
+    }
+    /// A leading picture that is not a Lucide glyph (an app's own menu
+    /// icon, `icon_md` square), in the icon's column.
+    pub fn picture(mut self, picture: impl Into<Element<'a, Message>>) -> Self {
+        self.picture = Some(picture.into());
+        self
+    }
+    /// A check box or an option in the leading column ([`MenuToggle`]); on
+    /// is weight 500 as a selected option is.
+    pub fn toggle(mut self, toggle: MenuToggle) -> Self {
+        self.toggle = Some(toggle);
+        self
+    }
+    /// Opens a submenu drawn elsewhere — a shell's flyout on a surface of
+    /// its own: the `chevron-right`, and `on_press` at once on a click (a
+    /// hover for the pause sends `on_hover`; the Right arrow sends
+    /// `on_press`).
+    pub fn opens(mut self, opens: bool) -> Self {
+        self.opens = opens;
+        self
+    }
+    /// Its flyout is open: drawn in its hover fill while the pointer is in
+    /// the flyout.
+    pub fn open(mut self, open: bool) -> Self {
+        self.open = open;
+        self
+    }
+    /// Sent once the pointer has rested on the row for `durBase` (a shell
+    /// opens the row's flyout, or closes a sibling's). Not for a menu inside
+    /// a window (`menu_button`, `context_menu`, `menu_at`): there every
+    /// published message closes the menu.
+    pub fn on_hover(mut self, message: Message) -> Self {
+        self.on_hover = Some(message);
+        self
+    }
+    /// A key for the row as a popup anchor (`ewe::shell::anchor`): a shell
+    /// opens the row's flyout against it. Nothing without the `shell` feature.
+    pub fn key(mut self, key: impl Into<String>) -> Self {
+        self.key = Some(key.into());
         self
     }
     /// The shortcut, as key names in order ("Ctrl", "C").
@@ -258,7 +323,10 @@ impl<'a, Message: Clone + 'a> Menu<'a, Message> {
     pub(crate) fn build(self) -> BuiltMenu<'a, Message> {
         let t = theme::tokens();
         let s = &t.size;
-        let has_icons = self.entries.iter().any(|e| matches!(e, Entry::Item(i) if i.icon.is_some()));
+        let has_icons = self
+            .entries
+            .iter()
+            .any(|e| matches!(e, Entry::Item(i) if i.icon.is_some() || i.picture.is_some() || i.toggle.is_some()));
         let mut children: Vec<Element<'a, Message>> = Vec::new();
         let mut items = Vec::new();
         let mut subs = 0;
@@ -324,12 +392,30 @@ fn item_row<'a, Message: Clone + 'a>(
     let t = theme::tokens();
     let s = &t.size;
     let mut r = row![].spacing(s.space_s).align_y(Alignment::Center);
-    if let Some(name) = item.icon {
+    let on = matches!(item.toggle, Some(MenuToggle::Check(true) | MenuToggle::Radio(true)));
+    if let Some(toggle) = item.toggle {
+        // the state in the leading column: `square` / `square-check`,
+        // `circle` / `circle-dot`; on in `accent-text`
+        let glyph = match toggle {
+            MenuToggle::Check(true) => "square-check",
+            MenuToggle::Check(false) => "square",
+            MenuToggle::Radio(true) => "circle-dot",
+            MenuToggle::Radio(false) => "circle",
+        };
+        let class = match (item.disabled, on) {
+            (true, _) => TextClass::Disabled,
+            (false, true) => TextClass::Accent,
+            (false, false) => TextClass::Inherit,
+        };
+        r = r.push(icon(glyph).px(s.icon_md).class(class));
+    } else if let Some(p) = item.picture {
+        r = r.push(container(p).width(s.icon_md).height(s.icon_md).center(s.icon_md));
+    } else if let Some(name) = item.icon {
         r = r.push(icon(name).px(s.icon_md));
     } else if has_icons {
         r = r.push(space().width(s.icon_md));
     }
-    let weight = if item.checked { iced::font::Weight::Medium } else { iced::font::Weight::Normal };
+    let weight = if item.checked || on { iced::font::Weight::Medium } else { iced::font::Weight::Normal };
     let label_class = if item.danger || item.disabled { TextClass::Inherit } else { TextClass::Primary };
     r = r.push(
         ellipsis(item.label)
@@ -361,18 +447,25 @@ fn item_row<'a, Message: Clone + 'a>(
             TextClass::Accent
         }));
     }
-    if has_submenu {
+    if has_submenu || item.opens {
         r = r.push(icon("chevron-right").px(s.icon_md));
     }
-    Element::new(MenuRow {
+    let row: Element<'a, Message> = Element::new(MenuRow {
         content: r.into(),
         on_press: message,
+        on_hover: if item.disabled { None } else { item.on_hover },
         danger: item.danger,
         disabled: item.disabled,
         focused,
+        open: item.open,
         height: s.control_md,
         padding: Padding::from([0.0, s.space_s]),
-    })
+    });
+    match item.key {
+        #[cfg(feature = "shell")]
+        Some(key) => crate::shell::anchor(row, key).into(),
+        _ => row,
+    }
 }
 
 impl<'a, Message: Clone + 'a> From<Menu<'a, Message>> for Element<'a, Message> {
@@ -392,9 +485,13 @@ impl<'a, Message: Clone + 'a> From<Menu<'a, Message>> for Element<'a, Message> {
 struct MenuRow<'a, Message> {
     content: Element<'a, Message>,
     on_press: Option<Message>,
+    /// Sent once the pointer has rested on the row for `durBase`.
+    on_hover: Option<Message>,
     danger: bool,
     disabled: bool,
     focused: bool,
+    /// Its flyout is open elsewhere: drawn hovered.
+    open: bool,
     height: f32,
     padding: Padding,
 }
@@ -403,6 +500,8 @@ struct MenuRow<'a, Message> {
 struct RowState {
     pressed: bool,
     hovered: bool,
+    /// The pointer came to rest on the row at this moment (`on_hover` pending).
+    rest: Option<Instant>,
     focus: focus::State,
 }
 
@@ -468,6 +567,33 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for MenuRow<'_, Message> {
         let state = tree.state.downcast_mut::<RowState>();
         let over = cursor.is_over(layout.bounds());
         match event {
+            // the pause before `on_hover`: the Menu card's "after a short pause"
+            Event::Mouse(mouse::Event::CursorMoved { .. }) if self.on_hover.is_some() => {
+                if over {
+                    if state.rest.is_none() && !state.hovered {
+                        let now = Instant::now();
+                        state.rest = Some(now);
+                        shell.request_redraw_at(now + theme::tokens().motion.base());
+                    }
+                } else {
+                    state.rest = None;
+                }
+            }
+            Event::Window(iced::window::Event::RedrawRequested(now)) if self.on_hover.is_some() => {
+                if let Some(at) = state.rest {
+                    let due = at + theme::tokens().motion.base();
+                    if !over {
+                        state.rest = None;
+                    } else if *now >= due {
+                        state.rest = None;
+                        if let Some(m) = self.on_hover.clone() {
+                            shell.publish(m);
+                        }
+                    } else {
+                        shell.request_redraw_at(due);
+                    }
+                }
+            }
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) if over => {
                 state.pressed = true;
                 // a pointer press focuses silently, like every focusable
@@ -533,7 +659,7 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for MenuRow<'_, Message> {
         use iced_button::Status;
         let state = tree.state.downcast_ref::<RowState>();
         let over = cursor.is_over(layout.bounds());
-        let status = match (self.disabled, state.pressed && over, over) {
+        let status = match (self.disabled, state.pressed && over, over || self.open) {
             (true, _, _) => Status::Disabled,
             (false, true, _) => Status::Pressed,
             (false, false, true) => Status::Hovered,

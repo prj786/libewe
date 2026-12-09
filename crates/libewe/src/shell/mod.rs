@@ -20,6 +20,11 @@
 //! - **Per output, fractional scale.** [`Core::outputs`] follows hotplug;
 //!   surfaces render at the output's (fractional) scale through
 //!   `wp_fractional_scale_v1` and `wp_viewporter`.
+//! - **Tooltips are surfaces too.** [`crate::widget::tooltip`] on anything a
+//!   shell draws opens, after the card's delay, a popup of its own against
+//!   the hovered widget — centred on it, under a top strip and over a bottom
+//!   one, never over the widget, with no grab — so a bar's tooltip is not
+//!   clipped by the bar ([`tooltip`]). Nothing to declare: the runtime adds it.
 //! - **Input.** [`input_mask`] limits the input region to a box (QML's
 //!   `mask: Region`); [`Surface::click_through`] takes none;
 //!   [`Keyboard`] says who gets the keyboard; Esc sends a surface's
@@ -68,6 +73,7 @@ mod output;
 mod plan;
 mod runtime;
 mod surface;
+pub mod tooltip;
 mod widgets;
 
 use iced::{Size, Subscription, Task, window};
@@ -76,6 +82,7 @@ pub use clock::minutes;
 pub use output::{Output, OutputId};
 pub use runtime::run;
 pub use surface::{Edges, Extent, Keyboard, Kind, Layer, Placement, Surface, SurfaceId, Zone};
+pub use tooltip::{ShellTip, active as tooltips_active};
 pub use widgets::{Anchor, InputMask, anchor, floating, input_mask, shadow_room};
 
 use crate::Element;

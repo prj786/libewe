@@ -33,6 +33,8 @@ pub(crate) struct PopupProps {
     pub anchor: [i32; 4],
     pub size: (u32, u32),
     pub placement: Placement,
+    /// Takes the pointer grab (a menu); a tooltip does not.
+    pub grab: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -126,6 +128,7 @@ pub(crate) fn resolve<M>(
             anchor: [a.x.round() as i32, a.y.round() as i32, whole(a.width) as i32, whole(a.height) as i32],
             size: (w.unwrap_or(1), h.unwrap_or(1)),
             placement: spec.placement,
+            grab: spec.grab,
         })
     } else {
         let mut edges = spec.edges;
@@ -209,7 +212,7 @@ pub(crate) fn plan(wanted: &[(SurfaceId, Resolved)], live: &BTreeMap<SurfaceId, 
                 }
             }
             (Role::Popup(a), Role::Popup(b)) => {
-                if a.parent != b.parent {
+                if a.parent != b.parent || a.grab != b.grab {
                     ops.push(Op::Close(id.clone()));
                 } else if a != b {
                     ops.push(Op::Reposition(id.clone()));

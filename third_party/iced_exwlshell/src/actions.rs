@@ -124,6 +124,10 @@ pub struct IcedNewPopupSettings {
     pub gravity: PopupGravity,
     pub constraint_adjustment: PopupConstraintAdjustment,
     pub blur_option: BlurOption,
+    /// ewe: whether the popup takes the pointer grab (`xdg_popup.grab`, the
+    /// default): a menu does, a tooltip must not — a grab moves the pointer
+    /// focus off the widget that is being hovered.
+    pub grab: bool,
 }
 
 impl IcedNewPopupSettings {
@@ -155,12 +159,21 @@ impl IcedNewPopupSettings {
                 | PopupConstraintAdjustment::FlipY
                 | PopupConstraintAdjustment::SlideX
                 | PopupConstraintAdjustment::SlideY,
+            grab: true,
         }
     }
 
     /// set the blur option for the popup
     pub fn blur_option(mut self, blur_option: BlurOption) -> Self {
         self.blur_option = blur_option;
+        self
+    }
+
+    /// ewe: whether the popup grabs the pointer (default: yes). A popup
+    /// without a grab (a tooltip) never takes the pointer focus and is not
+    /// dismissed by a click outside; the client closes it.
+    pub fn grab(mut self, grab: bool) -> Self {
+        self.grab = grab;
         self
     }
 

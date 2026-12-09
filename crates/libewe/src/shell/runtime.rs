@@ -15,10 +15,10 @@ use iced_exwlshell::settings::{ExWlSettings, LayerShellSettings, StartMode};
 use iced_wayland_subscriber::shell::{ShellEvent, ShellInfo, ShellReceiver, ShellType};
 
 use super::plan::{self, LayerProps, Live, Op, PopupProps, Resolved, Role};
-use super::widgets::{anchor_bounds, as_surface, forget_anchors, root};
+use super::widgets::{anchor_bounds, as_surface, forget_anchors, root, set_anchor};
 use super::{
     Core, Edges, Keyboard, Kind, Layer, LockEvent, LockState, Mapped, Output, OutputId, Placement, Shell, Surface,
-    SurfaceId, grab, measure,
+    SurfaceId, grab, measure, tooltip,
 };
 use crate::app::Args;
 use crate::{Element, font, theme};
@@ -149,6 +149,8 @@ pub fn run<S: Shell>() -> super::Result {
         std::process::exit(0);
     }
     crate::desktop::init(S::ID, S::NAME, S::VERSION);
+    // tooltips in a shell are popup surfaces of their own (`tooltip`)
+    tooltip::set_active();
     // the faces go into iced's font system now: surfaces are measured before
     // the first one (and the compositor with it) exists
     measure::load_fonts();
@@ -423,6 +425,7 @@ fn shell_event<S: Shell>(r: &mut Runtime<S>, event: ShellEvent) -> Task<Msg<S::M
 
 fn closed<S: Shell>(r: &mut Runtime<S>, id: window::Id) -> Task<Msg<S::Message>> {
     forget_anchors(id);
+    tooltip::clear_window(id);
     r.handles.remove(&id);
     grab::send(|| None, grab::Command::Release(id));
     if r.locks.remove(&id).is_some() {
@@ -468,7 +471,28 @@ fn start_grab<S: Shell>(r: &Runtime<S>, id: window::Id) {
 // ---------------------------------------------------------------------------
 
 fn reconcile<S: Shell>(r: &mut Runtime<S>) -> Task<Msg<S::Message>> {
-    let specs = r.shell.surfaces(&r.core);
+    let mut specs = r.shell.surfaces(&r.core);
+    // no tooltip while a menu (a grabbing popup) is open: a popup opened
+    // beside a grabbing one is dismissed by the compositor
+    tooltip::set_suppressed(
+        specs.iter().any(|s| s.kind == Kind::Popup && s.grab && r.live.get(&s.id).is_some_and(|l| !l.plan.closing)),
+    );
+    if let Some(t) = tooltip::shown()
+        && let Some((parent, _)) = r.live.iter().find(|(_, l)| l.window == t.window && l.mapped && !l.plan.closing)
+    {
+        // under a top strip, over a bottom one (the Tooltip card)
+        let above = specs
+            .iter()
+            .find(|s| &s.id == parent)
+            .is_some_and(|s| s.edges.contains(Edges::BOTTOM) && !s.edges.contains(Edges::TOP));
+        set_anchor(t.window, tooltip::SURFACE, t.bounds);
+        specs.push(
+            Surface::popup(tooltip::SURFACE, parent.clone(), tooltip::SURFACE)
+                .placement(if above { Placement::AboveCenter } else { Placement::BelowCenter })
+                .grab(false),
+        );
+    }
+    let specs = specs;
     let mut wanted: Vec<(SurfaceId, Resolved)> = Vec::new();
     for spec in &specs {
         if wanted.iter().any(|(id, _)| id == &spec.id) {
@@ -485,14 +509,27 @@ fn reconcile<S: Shell>(r: &mut Runtime<S>) -> Task<Msg<S::Message>> {
             matches!(spec.width, super::Extent::Content) || matches!(spec.height, super::Extent::Content);
         let content = needs_content.then(|| {
             let max = plan::measure_limits(spec, output);
-            measure::measure(S::view(&r.shell, &r.core, &spec.id), max)
+            if spec.id.name == tooltip::SURFACE {
+                match tooltip::shown() {
+                    Some(t) => measure::measure(Element::<S::Message>::from(t.tip), max),
+                    None => Size::ZERO,
+                }
+            } else {
+                measure::measure(S::view(&r.shell, &r.core, &spec.id), max)
+            }
         });
         let anchor = if spec.kind == Kind::Popup {
-            spec.parent
-                .as_ref()
-                .and_then(|p| r.live.get(p))
-                .filter(|p| p.mapped)
-                .and_then(|p| anchor_bounds(p.window, spec.anchor.as_deref().unwrap_or_default()))
+            let parent = spec.parent.as_ref().and_then(|p| r.live.get(p)).filter(|p| p.mapped);
+            let mut a = parent.and_then(|p| anchor_bounds(p.window, spec.anchor.as_deref().unwrap_or_default()));
+            // a flyout opens beside its parent's CARD, not its row: the
+            // anchor spans the parent surface's width
+            if spec.placement == Placement::Beside
+                && let (Some(a), Some(size)) = (a.as_mut(), parent.and_then(|p| p.size))
+            {
+                a.x = 0.0;
+                a.width = size.width;
+            }
+            a
         } else {
             None
         };
@@ -670,22 +707,41 @@ fn margin_of(p: &LayerProps) -> Margin {
 
 /// A popup `space-xs` off its anchor, on the side `placement` says.
 fn popup_settings(parent: window::Id, p: &PopupProps) -> IcedNewPopupSettings {
-    let gap = theme::tokens().size.space_xs.round() as i32;
+    use iced_exwlshell::reexport::PopupConstraintAdjustment as Adjust;
+    let t = theme::tokens();
+    let gap = t.size.space_xs.round() as i32;
     let [x, y, w, h] = p.anchor;
-    let (anchor, gravity, rect_y) = match p.placement {
-        Placement::Below => (PopupAnchor::BottomLeft, PopupGravity::BottomRight, y),
-        Placement::BelowEnd => (PopupAnchor::BottomRight, PopupGravity::BottomLeft, y),
-        Placement::Above => (PopupAnchor::TopLeft, PopupGravity::TopRight, y - gap),
-        Placement::AboveEnd => (PopupAnchor::TopRight, PopupGravity::TopLeft, y - gap),
+    // the anchor rectangle grows by the gap on the popup's side, so the
+    // popup lands `space-xs` away
+    let (anchor, gravity, rect) = match p.placement {
+        Placement::Below => (PopupAnchor::BottomLeft, PopupGravity::BottomRight, [x, y, w, h + gap]),
+        Placement::BelowEnd => (PopupAnchor::BottomRight, PopupGravity::BottomLeft, [x, y, w, h + gap]),
+        Placement::BelowCenter => (PopupAnchor::Bottom, PopupGravity::Bottom, [x, y, w, h + gap]),
+        Placement::Above => (PopupAnchor::TopLeft, PopupGravity::TopRight, [x, y - gap, w, h + gap]),
+        Placement::AboveEnd => (PopupAnchor::TopRight, PopupGravity::TopLeft, [x, y - gap, w, h + gap]),
+        Placement::AboveCenter => (PopupAnchor::Top, PopupGravity::Top, [x, y - gap, w, h + gap]),
+        // the flyout's first row level with the row that opened it: the
+        // card's padding and border above (`TrayMenu.qml`'s `ry - spaceXs - border`)
+        Placement::Beside => {
+            let up = (t.size.space_xs + t.shape.border_1).round() as i32;
+            (PopupAnchor::TopRight, PopupGravity::BottomRight, [x, y - up, w + gap, h])
+        }
+    };
+    let adjust = match p.placement {
+        // to the left when the right has no room; slid, never flipped, vertically
+        Placement::Beside => Adjust::FlipX | Adjust::SlideX | Adjust::SlideY,
+        _ => Adjust::FlipX | Adjust::FlipY | Adjust::SlideX | Adjust::SlideY,
     };
     IcedNewPopupSettings::new(
         parent,
         PixelSize::px(p.size.0.max(1), p.size.1.max(1)),
-        Position::new(x, rect_y),
-        PixelSize::px(w.max(1) as u32, (h + gap).max(1) as u32),
+        Position::new(rect[0], rect[1]),
+        PixelSize::px(rect[2].max(1) as u32, rect[3].max(1) as u32),
     )
     .anchor(anchor)
     .gravity(gravity)
+    .constraint_adjustment(adjust)
+    .grab(p.grab)
 }
 
 // ---------------------------------------------------------------------------
@@ -697,11 +753,19 @@ fn view<S: Shell>(r: &Runtime<S>, id: window::Id) -> Element<'_, Msg<S::Message>
         let output = out.and_then(|o| r.core.output(o));
         as_surface(id, || r.shell.view_lock(&r.core, output))
     } else if let Some(sid) = r.id_of(id) {
-        as_surface(id, || r.shell.view(&r.core, sid))
+        if sid.name == tooltip::SURFACE {
+            // the runtime's own surface: the tooltip card
+            match tooltip::shown() {
+                Some(t) => Element::from(t.tip),
+                None => crate::widget::space().into(),
+            }
+        } else {
+            as_surface(id, || r.shell.view(&r.core, sid))
+        }
     } else {
         crate::widget::space().into()
     };
-    root(crate::focus::scope(inner.map(Msg::App)), Msg::Anchors, Msg::Ime).into()
+    root(crate::focus::scope(inner.map(Msg::App)), Msg::Anchors, Msg::Ime, id).into()
 }
 
 fn subscription<S: Shell>(r: &Runtime<S>) -> Subscription<Msg<S::Message>> {
@@ -750,4 +814,54 @@ fn theme_stream() -> impl iced::futures::Stream<Item = Arc<ewe_tokens::Tokens>> 
             }
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use iced_exwlshell::reexport::{PopupConstraintAdjustment as Adjust, PopupPlacement};
+
+    fn props(placement: Placement, grab: bool) -> PopupProps {
+        PopupProps { parent: SurfaceId::new("bar"), anchor: [100, 4, 32, 32], size: (200, 120), placement, grab }
+    }
+
+    fn anchored(s: &IcedNewPopupSettings) -> ([i32; 2], [u32; 2]) {
+        match s.placement {
+            PopupPlacement::Anchored { position, size } => {
+                ([position.x, position.y], [size.width.get(), size.height.get()])
+            }
+            PopupPlacement::Position(p) => ([p.x, p.y], [0, 0]),
+        }
+    }
+
+    #[test]
+    fn a_popup_lands_a_gap_off_its_anchor_on_the_side_its_placement_says() {
+        theme::set(ewe_tokens::Tokens::ewe_dark().clone());
+        let t = theme::tokens();
+        let gap = t.size.space_xs.round() as i32;
+        let w = window::Id::unique();
+        let below = popup_settings(w, &props(Placement::BelowCenter, true));
+        assert_eq!((below.anchor, below.gravity), (PopupAnchor::Bottom, PopupGravity::Bottom));
+        assert_eq!(anchored(&below), ([100, 4], [32, (32 + gap) as u32]), "the gap under the anchor");
+        assert!(below.grab);
+        let above = popup_settings(w, &props(Placement::AboveCenter, false));
+        assert_eq!((above.anchor, above.gravity), (PopupAnchor::Top, PopupGravity::Top));
+        assert_eq!(anchored(&above), ([100, 4 - gap], [32, (32 + gap) as u32]), "the gap over the anchor");
+        assert!(!above.grab, "a tooltip takes no grab");
+        let beside = popup_settings(w, &props(Placement::Beside, true));
+        let up = (t.size.space_xs + t.shape.border_1).round() as i32;
+        assert_eq!((beside.anchor, beside.gravity), (PopupAnchor::TopRight, PopupGravity::BottomRight));
+        assert_eq!(
+            anchored(&beside),
+            ([100, 4 - up], [(32 + gap) as u32, 32]),
+            "level with the row, a gap to the right"
+        );
+        assert_eq!(
+            beside.constraint_adjustment,
+            Adjust::FlipX | Adjust::SlideX | Adjust::SlideY,
+            "never flipped above"
+        );
+        let plain = popup_settings(w, &props(Placement::Below, true));
+        assert_eq!(plain.constraint_adjustment, Adjust::FlipX | Adjust::FlipY | Adjust::SlideX | Adjust::SlideY);
+    }
 }

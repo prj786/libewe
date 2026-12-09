@@ -202,6 +202,9 @@ impl Tween {
 pub const SPIN: Duration = Duration::from_millis(800);
 /// One sweep of the indeterminate Progress bar (`ewe-indeterminate`: 1400 ms).
 pub const INDETERMINATE: Duration = Duration::from_millis(1400);
+/// One turn of a working glyph in the bar — updates installing, ewe Sync
+/// syncing, the network connecting (the shell's `RotationAnimation`: 1400 ms).
+pub const TURN: Duration = Duration::from_millis(1400);
 /// One pass of the Skeleton shimmer (`ewe-shimmer`: 1.6 s).
 pub const SHIMMER: Duration = Duration::from_millis(1600);
 /// How much slower a working-loop runs under Reduce motion ("three times slower

@@ -185,6 +185,16 @@ pub enum Placement {
     Above,
     /// Above the anchor, end-aligned.
     AboveEnd,
+    /// Under the anchor, centred on it (a tray menu under its icon, a
+    /// tooltip under a bar module).
+    BelowCenter,
+    /// Above the anchor, centred on it (the merged bar's menus, a tooltip
+    /// over a dock item).
+    AboveCenter,
+    /// Beside the anchor, to its right (a submenu's flyout beside its row),
+    /// the first row level with it; to the left when the right has no room,
+    /// slid up to stay on the output, never flipped above.
+    Beside,
 }
 
 /// A surface the shell wants on screen. Build one with [`Surface::bar`],
@@ -213,6 +223,7 @@ pub struct Surface<Message> {
     pub(crate) parent: Option<SurfaceId>,
     pub(crate) anchor: Option<String>,
     pub(crate) placement: Placement,
+    pub(crate) grab: bool,
 }
 
 impl<Message> Surface<Message> {
@@ -270,6 +281,7 @@ impl<Message> Surface<Message> {
             parent: None,
             anchor: None,
             placement: Placement::Below,
+            grab: true,
         }
     }
 
@@ -438,6 +450,15 @@ impl<Message> Surface<Message> {
         self
     }
 
+    /// Whether a popup grabs the pointer (the default: a menu closes on a
+    /// click outside and sends `on_close`). Without one it takes no focus
+    /// from what is under the pointer and only the shell closes it (a
+    /// tooltip — the runtime's own tooltips are such popups).
+    pub fn grab(mut self, grab: bool) -> Self {
+        self.grab = grab;
+        self
+    }
+
     /// Which surface this is.
     pub fn id(&self) -> &SurfaceId {
         &self.id
@@ -446,5 +467,10 @@ impl<Message> Surface<Message> {
     /// What it is for.
     pub fn kind(&self) -> Kind {
         self.kind
+    }
+
+    /// Who gets the keyboard ([`Surface::keyboard`]).
+    pub fn keyboard_interactivity(&self) -> Keyboard {
+        self.keyboard
     }
 }
