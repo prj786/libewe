@@ -98,10 +98,93 @@ pub fn icon_file(name: &str, px: f32) -> Option<PathBuf> {
     ewe_desktop::icon::lookup(&icon, px.round().max(1.0) as u32 * LOOKUP_SCALE, 1)
 }
 
-/// Forget cached entries and icon files (the icon theme or an app changed).
+/// Forget cached entries, icon files and rendered icons (the icon theme or
+/// an app changed).
 pub fn clear_cache() {
     names().lock().unwrap_or_else(|e| e.into_inner()).clear();
+    rendered().lock().unwrap_or_else(|e| e.into_inner()).clear();
     ewe_desktop::icon::clear_cache();
+}
+
+/// How many rendered icons are kept before the cache starts over (16 KB
+/// each at 64 px: 4 MB at most).
+const RENDERED_MOST: usize = 256;
+
+/// Rendered icons by file and side: `None` for one that would not render.
+type Rendered = HashMap<(PathBuf, u32), Option<iced_image::Handle>>;
+
+/// Icons as pixels, once per process: an SVG rasterised by resvg at the size
+/// it is drawn, a PNG decoded, handed to iced as RGBA it blits as they are.
+fn rendered() -> &'static Mutex<Rendered> {
+    static RENDERED: OnceLock<Mutex<Rendered>> = OnceLock::new();
+    RENDERED.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// The pixels of the icon file `path` for an icon `px` logical pixels wide
+/// (rendered at [`LOOKUP_SCALE`] times that, as the file was looked up),
+/// cached for the process; `None` for a file iced cannot draw.
+///
+/// Every surface has a renderer of its own, and a surface is destroyed when
+/// it closes, so a widget handed an SVG by path has the file parsed and
+/// rendered again every time its surface opens: the launcher's rows cost it
+/// 8–14 ms of layout and most of its first frame at every open. Rendered
+/// once here, an icon is a blit wherever it is drawn next.
+pub fn raster_handle(path: &Path, px: f32) -> Option<iced_image::Handle> {
+    let side = (px.round().max(1.0) as u32) * LOOKUP_SCALE;
+    let key = (path.to_path_buf(), side);
+    if let Some(hit) = rendered().lock().unwrap_or_else(|e| e.into_inner()).get(&key) {
+        return hit.clone();
+    }
+    let handle = match IconFile::of(path) {
+        IconFile::Svg => render_svg(path, side),
+        IconFile::Raster => decode_raster(path),
+        IconFile::Other => None,
+    };
+    let mut cache = rendered().lock().unwrap_or_else(|e| e.into_inner());
+    if cache.len() >= RENDERED_MOST {
+        cache.clear();
+    }
+    cache.insert(key, handle.clone());
+    handle
+}
+
+/// Look `name` up and render it at `px` now (off the UI thread, before the
+/// launcher first opens), so its first frame finds the pixels ready.
+pub fn prepare(name: &str, px: f32) {
+    if let Some(file) = icon_file(name, px) {
+        let _ = raster_handle(&file, px);
+    }
+}
+
+/// An SVG at `side` px (its longer side), straight RGBA.
+fn render_svg(path: &Path, side: u32) -> Option<iced_image::Handle> {
+    let data = std::fs::read(path).ok()?;
+    let tree = resvg::usvg::Tree::from_data(&data, &resvg::usvg::Options::default()).ok()?;
+    let size = tree.size();
+    if size.width() <= 0.0 || size.height() <= 0.0 {
+        return None;
+    }
+    let scale = (side as f32 / size.width()).min(side as f32 / size.height());
+    let w = (size.width() * scale).round().max(1.0) as u32;
+    let h = (size.height() * scale).round().max(1.0) as u32;
+    let mut pixmap = tiny_skia::Pixmap::new(w, h)?;
+    resvg::render(&tree, tiny_skia::Transform::from_scale(scale, scale), &mut pixmap.as_mut());
+    let rgba: Vec<u8> = pixmap
+        .pixels()
+        .iter()
+        .flat_map(|p| {
+            let c = p.demultiply();
+            [c.red(), c.green(), c.blue(), c.alpha()]
+        })
+        .collect();
+    Some(iced_image::Handle::from_rgba(w, h, rgba))
+}
+
+/// A PNG/JPEG/WebP as it is, straight RGBA.
+fn decode_raster(path: &Path) -> Option<iced_image::Handle> {
+    let img = image::open(path).ok()?.into_rgba8();
+    let (w, h) = img.dimensions();
+    Some(iced_image::Handle::from_rgba(w, h, img.into_raw()))
 }
 
 /// An app icon. Build with [`app_icon`].
@@ -146,16 +229,18 @@ impl<'a, Message: 'a> From<AppIcon<'a>> for Element<'a, Message> {
     fn from(a: AppIcon<'a>) -> Self {
         let px = a.px;
         let file = a.file.unwrap_or_else(|| icon_file(&a.name, px));
-        match file.as_deref().map(|f| (f, IconFile::of(f))) {
-            Some((f, IconFile::Svg)) => {
-                svg(svg::Handle::from_path(f)).width(px).height(px).content_fit(ContentFit::Contain).into()
-            }
-            Some((f, IconFile::Raster)) => iced_image(iced_image::Handle::from_path(f))
+        // the pixels once per process (`raster_handle`); an SVG that would not
+        // render is handed to iced's own svg widget, which may yet draw it
+        match file.as_deref().map(|f| (f, IconFile::of(f), raster_handle(f, px))) {
+            Some((_, IconFile::Svg | IconFile::Raster, Some(pixels))) => iced_image(pixels)
                 .width(px)
                 .height(px)
                 .content_fit(ContentFit::Contain)
                 .filter_method(iced_image::FilterMethod::Linear)
                 .into(),
+            Some((f, IconFile::Svg, None)) => {
+                svg(svg::Handle::from_path(f)).width(px).height(px).content_fit(ContentFit::Contain).into()
+            }
             _ => fallback_tile(a.fallback, px),
         }
     }

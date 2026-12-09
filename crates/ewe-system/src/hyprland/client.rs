@@ -4,7 +4,7 @@ use std::io::{Read, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
@@ -13,7 +13,12 @@ use crate::{Error, Watch, rt, watch::dedup};
 
 /// How long a request may take.
 const TIMEOUT: Duration = Duration::from_secs(5);
-/// Events that come together (a workspace switch is three) are one change.
+/// How long the events that follow a change wait before they are applied as
+/// one. The first batch is applied the moment it arrives (a workspace
+/// switch reaches the bar on its first event); what Hyprland sends within
+/// the settle after it — the rest of a flood — goes as one batch at its end,
+/// so a storm of events costs one look at Hyprland per settle, not one per
+/// event.
 const SETTLE: Duration = Duration::from_millis(50);
 
 /// One Hyprland instance: the folder its sockets are in.
@@ -121,27 +126,48 @@ pub(crate) fn events_at(instance: Instance, emit: impl Fn(Event) + Send + Sync +
             &stop,
             &instance,
             |_| {},
-            |lines, _| {
+            |lines| {
+                let mut took = Took::Nothing;
                 for l in lines {
                     if let Some(e) = Event::parse(&l) {
                         emit(e);
+                        took = Took::Something;
                     }
                 }
-                true
+                took
             },
         );
     })
 }
 
+/// What a batch of event lines came to, for [`follow`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Took {
+    /// Nothing anyone hears of (a `v1` twin alone, an event nobody reads):
+    /// the next batch is applied at once as well.
+    Nothing,
+    /// Something was applied or emitted: the lines that follow within the
+    /// settle wait for its end, then go as one batch.
+    Something,
+    /// Stop following.
+    Stop,
+}
+
 /// The connection loop both watchers share: connect, `connected(true)`,
-/// hand every batch of lines to `on_lines` (with `true` when the batch
-/// settled), and on a lost connection `connected(false)` and retry with a
-/// growing delay. Ends when stopped, or when `on_lines` says false.
+/// hand the event lines to `on_lines` in batches, and on a lost connection
+/// `connected(false)` and retry with a growing delay. Ends when stopped, or
+/// when `on_lines` says [`Took::Stop`].
+///
+/// The first lines to arrive are handed over the moment they are read
+/// (Hyprland writes the events of one change back to back, so the three of a
+/// workspace switch are one read). Once a batch did something, the lines of
+/// the next [`SETTLE`] are gathered and handed over at its end — and a flood
+/// that keeps coming is applied once per settle, never once per event.
 fn follow(
     stop: &rt::Stop,
     instance: &Instance,
     mut connected: impl FnMut(bool),
-    mut on_lines: impl FnMut(Vec<String>, bool) -> bool,
+    mut on_lines: impl FnMut(Vec<String>) -> Took,
 ) {
     let mut backoff = Duration::from_millis(500);
     loop {
@@ -151,24 +177,40 @@ fn follow(
             connected(true);
             let fd = s.as_raw_fd();
             let mut lines = rt::Lines::default();
-            let mut pending = Vec::new();
+            let mut pending: Vec<String> = Vec::new();
+            // a batch was applied: until when the lines after it wait
+            let mut settling: Option<Instant> = None;
             loop {
-                // while a batch is open, wait only for the settle
-                let timeout = (!pending.is_empty()).then_some(SETTLE);
+                let timeout = settling.map(|until| until.saturating_duration_since(Instant::now()));
                 let Some(ready) = rt::wait(stop, &[fd], timeout) else { return };
-                if !ready[0] {
-                    if !on_lines(std::mem::take(&mut pending), true) {
-                        return;
+                if ready[0] {
+                    let (got, eof) = lines.read(fd);
+                    pending.extend(got);
+                    if eof {
+                        break;
+                    }
+                    if settling.is_none() && !pending.is_empty() {
+                        // the leading edge: applied now
+                        match on_lines(std::mem::take(&mut pending)) {
+                            Took::Stop => return,
+                            Took::Something => settling = Some(Instant::now() + SETTLE),
+                            Took::Nothing => {}
+                        }
                     }
                     continue;
                 }
-                let (got, eof) = lines.read(fd);
-                pending.extend(got);
-                if eof {
-                    break;
+                // the settle ended: what gathered meanwhile goes as one batch,
+                // and starts another settle when it changed something
+                settling = None;
+                if !pending.is_empty() {
+                    match on_lines(std::mem::take(&mut pending)) {
+                        Took::Stop => return,
+                        Took::Something => settling = Some(Instant::now() + SETTLE),
+                        Took::Nothing => {}
+                    }
                 }
             }
-            if !pending.is_empty() && !on_lines(pending, true) {
+            if !pending.is_empty() && on_lines(pending) == Took::Stop {
                 return;
             }
             connected(false);
@@ -454,7 +496,7 @@ pub(crate) fn watch_at(instance: Instance, emit: impl Fn(Model) + Send + Sync + 
                 }
                 emit2((**m).clone());
             },
-            |lines, _| {
+            |lines| {
                 let mut m = model_cell.borrow_mut();
                 let applied = apply(&mut m, &lines);
                 if applied.stale.any() {
@@ -466,8 +508,10 @@ pub(crate) fn watch_at(instance: Instance, emit: impl Fn(Model) + Send + Sync + 
                 }
                 if applied.stale.any() || applied.changed || applied.active.is_some() {
                     emit((**m).clone());
+                    Took::Something
+                } else {
+                    Took::Nothing
                 }
-                true
             },
         );
     })
@@ -917,6 +961,53 @@ mod tests {
         wait_for(&seen, |m: &Model| !m.available);
         let m = wait_for(&seen, |m: &Model| m.available);
         assert!(seen.lock().unwrap().len() > before && m.available);
+    }
+
+    /// Milliseconds until `ok` holds for the fake's request log (polled every
+    /// millisecond), or 1000.
+    fn ms_until(f: &Fake, ok: impl Fn(&[String]) -> bool) -> u128 {
+        let t0 = std::time::Instant::now();
+        while t0.elapsed() < Duration::from_secs(1) {
+            if ok(&f.requests.lock().unwrap()) {
+                return t0.elapsed().as_millis();
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        1000
+    }
+
+    #[test]
+    fn a_change_is_applied_on_its_first_event_and_a_flood_once_per_settle() {
+        let f = fake();
+        let seen = Arc::new(Mutex::new(Vec::<Model>::new()));
+        let s = seen.clone();
+        let _w = watch_at(Instance::at(f.dir.path()), move |m| s.lock().unwrap().push(m));
+        wait_for(&seen, |m| m.available);
+        std::thread::sleep(Duration::from_millis(100));
+        // a workspace switch: Hyprland is asked at once, not after the settle
+        f.requests.lock().unwrap().clear();
+        f.events.send(Some("workspace>>2\nworkspacev2>>2,2\nfocusedmonv2>>DP-1,2\n".into())).unwrap();
+        let took = ms_until(&f, |r| r.contains(&"j/workspaces".to_string()));
+        assert!(took < SETTLE.as_millis(), "asked after {took} ms (the settle is {} ms)", SETTLE.as_millis());
+        // a v1 twin alone does nothing, and does not make the v2 line wait
+        std::thread::sleep(SETTLE + Duration::from_millis(20));
+        f.requests.lock().unwrap().clear();
+        f.events.send(Some("workspace>>3\n".into())).unwrap();
+        std::thread::sleep(Duration::from_millis(5));
+        f.events.send(Some("workspacev2>>3,3\n".into())).unwrap();
+        let took = ms_until(&f, |r| r.contains(&"j/workspaces".to_string()));
+        assert!(took < SETTLE.as_millis(), "the v2 line waited {took} ms behind a v1 twin");
+        // a flood: twenty moves over 100 ms are one look at the workspaces
+        // at once and then one per settle
+        std::thread::sleep(SETTLE + Duration::from_millis(20));
+        f.requests.lock().unwrap().clear();
+        for _ in 0..20 {
+            f.events.send(Some("movewindowv2>>55b7aaaa0002,2,2\n".into())).unwrap();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        std::thread::sleep(SETTLE + Duration::from_millis(50));
+        let asked = f.requests.lock().unwrap().iter().filter(|r| *r == "j/workspaces").count();
+        assert!((2..=4).contains(&asked), "{asked} looks at the workspaces for twenty events in 100 ms");
     }
 
     #[test]

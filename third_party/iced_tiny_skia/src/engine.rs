@@ -110,13 +110,39 @@ impl Engine {
                 let cy1 = ((clip_bounds.y + clip_bounds.height).max(0.0).ceil() as u32).min(y1);
                 (cx0, cy0, cx1.saturating_sub(cx0), cy1.saturating_sub(cy0))
             };
-            self.shadow_px += (width as usize) * (height as usize);
+            // ewe: under an opaque fill the shadow never shows — the quad is
+            // painted over it next. The rectangle inside the quad's rounded
+            // corners is left out of the per-pixel distance field: the
+            // launcher card's 442 k pixels at 2× cost 8–12 ms a frame, every
+            // keystroke, for a visible shadow that is a ring a few pixels
+            // wide around it.
+            let covered = match background {
+                Background::Color(c) if c.a >= 1.0 => {
+                    let inset = radii.iter().cloned().fold(0.0f32, f32::max);
+                    let x0 = (physical_bounds.x + inset).ceil();
+                    let y0 = (physical_bounds.y + inset).ceil();
+                    let x1 = (physical_bounds.x + physical_bounds.width - inset).floor();
+                    let y1 = (physical_bounds.y + physical_bounds.height - inset).floor();
+                    (x1 > x0 && y1 > y0).then_some((x0, y0, x1, y1))
+                }
+                _ => None,
+            };
             let half_width = physical_bounds.width / 2.0;
             let half_height = physical_bounds.height / 2.0;
+            let mut computed = 0usize;
 
-            let colors = (y..y + height)
+            let colors: Vec<tiny_skia::PremultipliedColorU8> = (y..y + height)
                 .flat_map(|y| (x..x + width).map(move |x| (x as f32, y as f32)))
                 .filter_map(|(x, y)| {
+                    if let Some((x0, y0, x1, y1)) = covered
+                        && x >= x0
+                        && x < x1
+                        && y >= y0
+                        && y < y1
+                    {
+                        return Some(tiny_skia::PremultipliedColorU8::TRANSPARENT);
+                    }
+                    computed += 1;
                     tiny_skia::Size::from_wh(half_width, half_height).map(
                         |size| {
                             let shadow_distance = rounded_box_sdf(
@@ -151,6 +177,7 @@ impl Engine {
                     )
                 })
                 .collect();
+            self.shadow_px += computed;
 
             if let Some(pixmap) = tiny_skia::IntSize::from_wh(width, height)
                 .and_then(|size| {

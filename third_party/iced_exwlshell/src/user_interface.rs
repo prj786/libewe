@@ -219,13 +219,34 @@ where
     }
 
     pub fn build(&mut self, id: Id, cache: Cache, renderer: &mut P::Renderer, size: Size) {
+        // ewe: frame tracing (`EWE_SHELL_TRACE=frames`) — what a window's view
+        // and layout cost, per rebuild (the frame trace's draw line starts
+        // after this, so a slow view showed nowhere)
+        let traced = exwlshellev::frames_traced();
+        let t0 = std::time::Instant::now();
         let view_span = iced_debug::view(id);
         let view = self.application.view(id);
         view_span.finish();
+        let t1 = std::time::Instant::now();
 
         let layout_span = iced_debug::layout(id);
         let ui = IcedUserInterface::build(view, size, cache, renderer);
         layout_span.finish();
+        if traced {
+            let ms = |a: std::time::Instant, b: std::time::Instant| (b - a).as_secs_f64() * 1000.0;
+            let t2 = std::time::Instant::now();
+            exwlshellev::trace_line(|b| {
+                use std::fmt::Write;
+                let _ = write!(
+                    b,
+                    "{{\"frame\":\"build\",\"t\":{:.3},\"win\":\"{:?}\",\"view_ms\":{:.2},\"layout_ms\":{:.2}}}",
+                    exwlshellev::trace_now(),
+                    id,
+                    ms(t0, t1),
+                    ms(t1, t2)
+                );
+            });
+        }
         // SAFETY ui won't outlive application.
         let ui: IcedUserInterface<'static, _, _, _> = unsafe { mem::transmute(ui) };
         self.uis.insert(id, ui);
