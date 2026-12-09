@@ -274,4 +274,27 @@ mod tests {
         assert_eq!(icon_name("libewe-test-no-such-app").as_deref(), Some("libewe-test-no-such-app"));
         assert_eq!(icon_name("libewe-test-no-such-app.desktop"), None);
     }
+
+    #[test]
+    fn raster_handle_renders_svg_and_raster_and_clears_cache() {
+        let dir = tempfile::tempdir().unwrap();
+        let svg_path = dir.path().join("dot.svg");
+        std::fs::write(&svg_path, r#"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16" fill="red"/></svg>"#).unwrap();
+        assert!(raster_handle(&svg_path, 32.0).is_some(), "SVG rasterises to RGBA");
+
+        let png_path = dir.path().join("dot.png");
+        let img = image::RgbaImage::from_pixel(4, 4, image::Rgba([0, 255, 0, 255]));
+        img.save(&png_path).unwrap();
+        assert!(raster_handle(&png_path, 32.0).is_some(), "PNG decodes to RGBA");
+
+        let bad_svg = dir.path().join("bad.svg");
+        std::fs::write(&bad_svg, b"<not-svg").unwrap();
+        assert!(raster_handle(&bad_svg, 32.0).is_none());
+
+        // removing the file after caching still hits the cache until clear_cache
+        std::fs::remove_file(&svg_path).unwrap();
+        assert!(raster_handle(&svg_path, 32.0).is_some());
+        clear_cache();
+        assert!(raster_handle(&svg_path, 32.0).is_none());
+    }
 }
