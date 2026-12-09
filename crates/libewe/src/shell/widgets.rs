@@ -160,8 +160,11 @@ pass_through!(InputMask);
 /// ```
 pub struct KeyArea<'a, Message> {
     content: Element<'a, Message>,
-    on_key: Box<dyn Fn(&keyboard::Key, keyboard::Modifiers) -> Option<Message> + 'a>,
+    on_key: OnKey<'a, Message>,
 }
+
+/// A [`KeyArea`]'s answer to a key: a message, or `None` to let it pass.
+type OnKey<'a, Message> = Box<dyn Fn(&keyboard::Key, keyboard::Modifiers) -> Option<Message> + 'a>;
 
 /// See [`KeyArea`].
 pub fn key_area<'a, Message>(
