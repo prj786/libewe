@@ -59,6 +59,9 @@ pub struct TextField<'a, Message> {
     borderless: bool,
     padding_x: Option<f32>,
     bare: bool,
+    active: bool,
+    over_wallpaper: bool,
+    typed_elsewhere: bool,
     id: Option<iced::widget::Id>,
     width: Length,
     props: FieldProps,
@@ -88,6 +91,9 @@ pub fn text_field<'a, Message>(placeholder: impl Into<String>, value: impl Into<
         borderless: false,
         padding_x: None,
         bare: false,
+        active: false,
+        over_wallpaper: false,
+        typed_elsewhere: false,
         id: None,
         width: Length::Fill,
         props: FieldProps::default(),
@@ -204,6 +210,28 @@ impl<'a, Message: Clone + 'a> TextField<'a, Message> {
         self.bare = bare;
         self
     }
+    /// Drawn focused (`focus-ring`) whatever the keyboard does: a field whose
+    /// keys come from elsewhere — the lock screen's password, typed on any
+    /// output and shown on every one.
+    pub fn active(mut self, active: bool) -> Self {
+        self.active = active;
+        self
+    }
+    /// The well at 70 % so the picture behind shows through
+    /// (`.ewe-lock__login .ewe-input`: the lock screen, over the wallpaper).
+    pub fn over_wallpaper(mut self, over: bool) -> Self {
+        self.over_wallpaper = over;
+        self
+    }
+    /// Its keys come from elsewhere — the lock screen's one key subscription
+    /// for every output: no click or key ever reaches it, so it is never
+    /// focused and never asks for the input method — yet it is drawn as a
+    /// live field: at rest, [`TextField::active`] (focused) or in error,
+    /// never the read-only look.
+    pub fn typed_elsewhere(mut self, elsewhere: bool) -> Self {
+        self.typed_elsewhere = elsewhere;
+        self
+    }
     pub fn id(mut self, id: impl Into<iced::widget::Id>) -> Self {
         self.id = Some(id.into());
         self
@@ -219,7 +247,8 @@ impl<'a, Message: Clone + 'a> From<TextField<'a, Message>> for Element<'a, Messa
         let t = theme::tokens();
         let s = &t.size;
         let m = f.size.field();
-        let disabled = f.disabled || (f.on_input.is_none() && !f.read_only);
+        let display_only = f.read_only || f.typed_elsewhere;
+        let disabled = f.disabled || (f.on_input.is_none() && !display_only);
         let face = if f.mono { font::MONO } else { font::SANS };
         let muted = if disabled { TextClass::Disabled } else { TextClass::Muted };
 
@@ -247,7 +276,14 @@ impl<'a, Message: Clone + 'a> From<TextField<'a, Message>> for Element<'a, Messa
             content = content.push(words);
         } else {
             let look = InputLook { m, face, secure: f.secure, id: f.id.clone() };
-            let input: Element<'a, Message> = if f.read_only {
+            let input: Element<'a, Message> = if f.typed_elsewhere {
+                // nothing reaches it — not a click, not a key — so it is never
+                // focused and never asks for the input method (an engine would
+                // take the keys the lock's one subscription is waiting for)
+                Element::new(super::look_presets::Inert {
+                    content: look.apply(text_input(&f.placeholder, &f.value)).on_input(|_| ()).into(),
+                })
+            } else if display_only {
                 filter_map(look.apply(text_input(&f.placeholder, &f.value)).on_input(|_| ()), |()| None::<Message>)
             } else {
                 let mut input = look.apply(text_input(&f.placeholder, &f.value)).on_submit_maybe(f.on_submit.clone());
@@ -275,7 +311,7 @@ impl<'a, Message: Clone + 'a> From<TextField<'a, Message>> for Element<'a, Messa
         let mut button_at_end = false;
         // a hint shown always (the launcher's Esc) stands in for the clear button
         let always_hint = matches!(f.shortcut, Some((_, true)));
-        if let (Some(clear), false, false, false) = (f.clear, f.value.is_empty(), disabled || f.read_only, always_hint)
+        if let (Some(clear), false, false, false) = (f.clear, f.value.is_empty(), disabled || display_only, always_hint)
         {
             content = content.push(icon_button("x", crate::tr!("libewe-clear")).size(ControlSize::Sm).on_press(clear));
             button_at_end = true;
@@ -292,6 +328,8 @@ impl<'a, Message: Clone + 'a> From<TextField<'a, Message>> for Element<'a, Messa
             disabled,
             borderless: f.borderless,
             bare: f.bare,
+            active: f.active,
+            over_wallpaper: f.over_wallpaper,
             ..Look::default()
         });
         let side = f.padding_x.unwrap_or(m.padding_x);

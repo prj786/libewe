@@ -174,6 +174,7 @@ pub const KEYS: &[Key] = &[
     key("desktop.layout.border_size", Ty::Int, "Window border (px)").d("1"),
     key("desktop.layout.rounding", Ty::Int, "Window corner radius (px)").d("12"),
     key("desktop.layout.mode", Ty::Choice(&["dwindle", "master", "scrolling", "monocle"]), "The tiling style; dwindle is hyprland.lua's own").d("\"dwindle\""),
+    key("desktop.lock.widgets", Ty::StrList, "Plugins allowed to draw on THIS machine's lock screen, by id (RFC-016 §5.4, the lock plugin contract); absent = none. Never synced"),
     key("desktop.place", Ty::Table, "ewe-shell's module placement: { slot, order } per module id (quoted), written by `ewe-shell modules place|reset`; absent = the module's default place"),
     key("desktop.layout.column_width", Ty::Number, "The scrolling layout's column width, 0.2-1").d("0.5"),
     key("desktop.keybinds", Ty::Records(&["combo", "exec"]), "Your own launch bindings, e.g. {combo = \"SUPER + T\", exec = \"kitty\"} → generated/keybinds.lua"),
@@ -342,6 +343,7 @@ pub const LOCAL_ONLY: &[&[&str]] = &[
     &["plugins", "sources"],
     &["plugins", "removed"],
     &["plugins", "widgets"],
+    &["desktop", "lock", "widgets"],
     &["remote"],
 ];
 

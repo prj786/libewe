@@ -89,6 +89,10 @@ pub(crate) struct Look {
     /// No fill and no outline in any state (`TextField::bare`: the
     /// launcher's search row).
     pub bare: bool,
+    /// The well at 70 % over a picture (`.ewe-lock__login .ewe-input`:
+    /// `color-mix(in oklab, surface-sunken 70%, transparent)`, the lock
+    /// screen's password field over the wallpaper).
+    pub over_wallpaper: bool,
 }
 
 /// The fill and outline of the box, in the order the CSS cascade applies them
@@ -131,6 +135,9 @@ pub(crate) fn paint(
     }
     if look.bare {
         return (None, ewe_tokens::Rgba::TRANSPARENT);
+    }
+    if look.over_wallpaper {
+        fill = fill.map(|f| f.with_alpha(0.7 * f.a));
     }
     (fill, line)
 }

@@ -47,3 +47,16 @@ pub fn builtin_tokens_json(slug: &str) -> Option<String> {
     cfg.scheme = slug.to_string();
     Some(artefacts::gen_json(&tokens(&cfg)))
 }
+
+/// `theme-tokens.json` for the surfaces that are always Ewe Dark — the lock
+/// screen and the power menu ("always use Ewe Dark roles, whatever scheme is
+/// active", the brand book) — in the person's own look: the accent the
+/// active scheme wears, the corner, density and stroke presets, the text
+/// size and the accessibility modes of `cfg`. Someone on Ewe Dark gets what
+/// their own `theme-tokens.json` says.
+pub fn ewe_dark_look_json(cfg: &Config) -> String {
+    let mut dark = cfg.clone();
+    dark.accent = cfg.scheme_accent(cfg.active_scheme());
+    dark.scheme = "ewe-dark".to_string();
+    artefacts::gen_json(&tokens(&dark))
+}
