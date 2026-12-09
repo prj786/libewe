@@ -12,6 +12,30 @@ use std::sync::Arc;
 
 pub type Stack = layer::Stack<Layer>;
 
+/// ewe: two frames' texts are the same when they draw the same thing. A
+/// `Text::Raw` (a `cosmic_text::Buffer` a widget shaped itself — libewe's
+/// `typeset`, the bar's clock and workspace numbers, the dock's labels) never
+/// compares equal upstream ("no proper way to compare raw buffers"), so every
+/// frame of a bar was damage: a redraw asked for anything on it rasterised
+/// the text again and committed. The widget keeps its buffer in an `Arc` and
+/// shapes a new one only when its content or font changes, so the same
+/// buffer at the same place, in the same colour, IS the same text.
+fn same_text(a: &Text, b: &Text) -> bool {
+    match (a, b) {
+        (
+            Text::Raw { raw: ra, transformation: ta },
+            Text::Raw { raw: rb, transformation: tb },
+        ) => {
+            ra.buffer.ptr_eq(&rb.buffer)
+                && ra.position == rb.position
+                && ra.color == rb.color
+                && ra.clip_bounds == rb.clip_bounds
+                && ta == tb
+        }
+        _ => a == b,
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct Layer {
     pub bounds: Rectangle,
@@ -255,7 +279,7 @@ impl Layer {
                             .map(|bounds| bounds * text_a.transformation())
                             .collect()
                     },
-                    |text_a, text_b| text_a == text_b,
+                    same_text,
                 )
             },
         );
@@ -287,6 +311,10 @@ impl Layer {
                         && bounds_a == bounds_b
                         && transformation_a == transformation_b
                 }
+                // ewe: a path drawn live each frame (an icon's strokes, a
+                // spinner's arc) is the same path when its points and paint
+                // are — before, every frame with one on it was damage
+                (Item::Live(a), Item::Live(b)) => a == b,
                 _ => false,
             },
         );
