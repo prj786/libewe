@@ -14,16 +14,27 @@
 //! - [`dock_window`]: a window tile, 36 × 32 (normal size), the app's 20px
 //!   icon, `secondary` radius; solid `accent` behind the icon for the focused
 //!   window.
+//! - [`dock_app_tile`]: a tile of the apps panel (`Launcher panel` card #4–5):
+//!   the app's `control-xl` icon over its name in `caption`, `primary` radius,
+//!   `surface-hover` under the pointer; its pin badge (a round `icon-lg +
+//!   space-xxs` button at the top right) while hovered — always, in `accent`,
+//!   for a pinned app while searching.
+//!
+//! A launcher and a window tile also answer a right click (`on_menu`: the
+//! tile's menu) and a middle click (`on_middle`: a new window, or close the
+//! window), as the `ewe.dock` plugin's tiles did.
 
-use iced::widget::{button as iced_button, container, row};
-use iced::{Alignment, Length, Size};
+use iced::widget::{button as iced_button, column, container, hover, mouse_area, row, stack};
+use iced::{Alignment, Length, Padding, Size};
 
 use crate::Element;
 use crate::focus::{Ring, focusable};
 use crate::icon::{IconSize, icon};
-use crate::theme::{self, Button as BtnClass, Container};
+use crate::theme::{self, Button as BtnClass, Container, Text as TextClass};
+use crate::typography::Type;
 use crate::widget::app_icon::app_icon;
 use crate::widget::bar::Cell;
+use crate::widget::ellipsis::ellipsis;
 use crate::widget::tooltip::tooltip;
 
 /// The dock's size (`Dock` card, "Sizes").
@@ -92,11 +103,21 @@ pub struct DockItem<'a, Message> {
     open: bool,
     size: DockSize,
     on_press: Option<Message>,
+    on_menu: Option<Message>,
+    on_middle: Option<Message>,
 }
 
 /// A launcher with a glyph, named `label`.
 pub fn dock_item<'a, Message>(glyph: &'a str, label: impl Into<String>) -> DockItem<'a, Message> {
-    DockItem { icon: DockIcon::Glyph(glyph), label: label.into(), open: false, size: DockSize::Normal, on_press: None }
+    DockItem {
+        icon: DockIcon::Glyph(glyph),
+        label: label.into(),
+        open: false,
+        size: DockSize::Normal,
+        on_press: None,
+        on_menu: None,
+        on_middle: None,
+    }
 }
 
 /// A pinned app: its icon (an Icon name), named by the app.
@@ -107,6 +128,8 @@ pub fn dock_app<'a, Message>(icon_name: impl Into<String>, label: impl Into<Stri
         open: false,
         size: DockSize::Normal,
         on_press: None,
+        on_menu: None,
+        on_middle: None,
     }
 }
 
@@ -128,6 +151,37 @@ impl<'a, Message: Clone + 'a> DockItem<'a, Message> {
         self.on_press = Some(message);
         self
     }
+
+    /// What a right click sends (its menu).
+    pub fn on_menu(mut self, message: Message) -> Self {
+        self.on_menu = Some(message);
+        self
+    }
+
+    /// What a middle click sends (a new window).
+    pub fn on_middle(mut self, message: Message) -> Self {
+        self.on_middle = Some(message);
+        self
+    }
+}
+
+/// `content` answering a right and a middle click too, when asked.
+fn with_buttons<'a, Message: Clone + 'a>(
+    content: impl Into<Element<'a, Message>>,
+    on_menu: Option<Message>,
+    on_middle: Option<Message>,
+) -> Element<'a, Message> {
+    if on_menu.is_none() && on_middle.is_none() {
+        return content.into();
+    }
+    let mut area = mouse_area(content);
+    if let Some(m) = on_menu {
+        area = area.on_right_press(m);
+    }
+    if let Some(m) = on_middle {
+        area = area.on_middle_press(m);
+    }
+    area.into()
 }
 
 impl<'a, Message: Clone + 'a> From<DockItem<'a, Message>> for Element<'a, Message> {
@@ -149,7 +203,7 @@ impl<'a, Message: Clone + 'a> From<DockItem<'a, Message>> for Element<'a, Messag
             .on_press_maybe(d.on_press.clone())
             .class(BtnClass::DockItem { open: d.open });
         let btn = focusable(btn).on_activate_maybe(d.on_press).ring(Ring::Inside).radius(theme::tokens().shape.primary);
-        tooltip(btn, d.label).into()
+        tooltip(with_buttons(btn, d.on_menu, d.on_middle), d.label).into()
     }
 }
 
@@ -170,11 +224,21 @@ pub struct DockWindow<Message> {
     focused: bool,
     size: DockSize,
     on_press: Option<Message>,
+    on_menu: Option<Message>,
+    on_middle: Option<Message>,
 }
 
-/// A window of the app whose Icon name is `icon`, named "App: window title".
+/// A window of the app whose Icon name is `icon`, named by its title.
 pub fn dock_window<Message>(icon: impl Into<String>, label: impl Into<String>) -> DockWindow<Message> {
-    DockWindow { icon: icon.into(), label: label.into(), focused: false, size: DockSize::Normal, on_press: None }
+    DockWindow {
+        icon: icon.into(),
+        label: label.into(),
+        focused: false,
+        size: DockSize::Normal,
+        on_press: None,
+        on_menu: None,
+        on_middle: None,
+    }
 }
 
 impl<Message> DockWindow<Message> {
@@ -195,6 +259,18 @@ impl<Message> DockWindow<Message> {
         self.on_press = Some(message);
         self
     }
+
+    /// What a right click sends (the window's menu).
+    pub fn on_menu(mut self, message: Message) -> Self {
+        self.on_menu = Some(message);
+        self
+    }
+
+    /// What a middle click sends (close the window).
+    pub fn on_middle(mut self, message: Message) -> Self {
+        self.on_middle = Some(message);
+        self
+    }
 }
 
 impl<'a, Message: Clone + 'a> From<DockWindow<Message>> for Element<'a, Message> {
@@ -208,7 +284,7 @@ impl<'a, Message: Clone + 'a> From<DockWindow<Message>> for Element<'a, Message>
             .class(BtnClass::DockWindow { focused: w.focused });
         let btn =
             focusable(btn).on_activate_maybe(w.on_press).ring(Ring::Inside).radius(theme::tokens().shape.secondary);
-        tooltip(btn, w.label).into()
+        tooltip(with_buttons(btn, w.on_menu, w.on_middle), w.label).into()
     }
 }
 
@@ -289,5 +365,121 @@ impl<'a, Message: Clone + 'a> From<DockBox<'a, Message>> for Element<'a, Message
             .on_press_maybe(b.on_press)
             .class(BtnClass::DockBox { focused: b.focused })
             .into()
+    }
+}
+
+/// A tile of the apps panel. Build with [`dock_app_tile`].
+pub struct DockAppTile<Message> {
+    icon: String,
+    name: String,
+    pinned: bool,
+    badge: bool,
+    on_press: Option<Message>,
+    on_middle: Option<Message>,
+    on_menu: Option<Message>,
+    on_pin: Option<Message>,
+}
+
+/// An app in the dock's apps panel (`Launcher panel` card): its icon (an Icon
+/// name) over its name; the pin badge at its top right while the pointer is
+/// over it.
+pub fn dock_app_tile<Message>(icon: impl Into<String>, name: impl Into<String>) -> DockAppTile<Message> {
+    DockAppTile {
+        icon: icon.into(),
+        name: name.into(),
+        pinned: false,
+        badge: false,
+        on_press: None,
+        on_middle: None,
+        on_menu: None,
+        on_pin: None,
+    }
+}
+
+impl<Message> DockAppTile<Message> {
+    /// The app is pinned (the badge is `accent`, its glyph `on-accent`).
+    pub fn pinned(mut self, pinned: bool) -> Self {
+        self.pinned = pinned;
+        self
+    }
+
+    /// Show the badge whether hovered or not (a pinned app while searching).
+    pub fn badge(mut self, always: bool) -> Self {
+        self.badge = always;
+        self
+    }
+
+    /// What a click sends (open the app, or bring it forward).
+    pub fn on_press(mut self, message: Message) -> Self {
+        self.on_press = Some(message);
+        self
+    }
+
+    /// What a middle click sends (a new window).
+    pub fn on_middle(mut self, message: Message) -> Self {
+        self.on_middle = Some(message);
+        self
+    }
+
+    /// What a right click sends (its menu).
+    pub fn on_menu(mut self, message: Message) -> Self {
+        self.on_menu = Some(message);
+        self
+    }
+
+    /// What the pin badge sends (pin or unpin); without it there is no badge.
+    pub fn on_pin(mut self, message: Message) -> Self {
+        self.on_pin = Some(message);
+        self
+    }
+}
+
+/// A tile's height: the icon, its name's line, `space-s` above and below
+/// and `space-xs` between (`PinnedApps.qml`'s `tileH`).
+pub fn dock_app_tile_height() -> f32 {
+    let s = theme::tokens().size;
+    s.control_xl + s.line_xs + 2.0 * s.space_s + s.space_xs
+}
+
+impl<'a, Message: Clone + 'a> From<DockAppTile<Message>> for Element<'a, Message> {
+    fn from(a: DockAppTile<Message>) -> Self {
+        let t = theme::tokens();
+        let s = &t.size;
+        let body = column![
+            app_icon(a.icon).px(s.control_xl).fallback("app-window"),
+            ellipsis(a.name.clone())
+                .style(Type::Caption)
+                .class(TextClass::Secondary)
+                .width(Length::Fill)
+                .align_x(iced::alignment::Horizontal::Center),
+        ]
+        .spacing(s.space_xs)
+        .align_x(Alignment::Center);
+        let tile = iced_button(container(body).center_x(Length::Fill).center_y(Length::Fill))
+            .padding(Padding::from([s.space_s, s.space_xs]))
+            .width(Length::Fill)
+            .height(dock_app_tile_height())
+            .on_press_maybe(a.on_press.clone())
+            .class(BtnClass::GridItem { selected: false, drop: false });
+        let tile = focusable(tile).on_activate_maybe(a.on_press).ring(Ring::Inside).radius(t.shape.primary);
+        let tile: Element<'a, Message> = match a.on_pin {
+            None => tile.into(),
+            Some(pin) => {
+                let d = s.icon_lg + s.space_xxs;
+                let badge = iced_button(container(icon("pin").px(s.icon_xs)).center(Length::Fill))
+                    .padding(0)
+                    .width(d)
+                    .height(d)
+                    .on_press(pin)
+                    .class(BtnClass::PinBadge { pinned: a.pinned });
+                let badge = tooltip(badge, if a.pinned { "Unpin" } else { "Pin" });
+                let corner = container(badge)
+                    .padding(Padding { top: s.space_xxs, right: s.space_s, ..Padding::ZERO })
+                    .align_right(Length::Fill)
+                    .width(Length::Fill);
+                if a.badge { stack![tile, corner].into() } else { hover(tile, corner) }
+            }
+        };
+        with_buttons(tile, a.on_menu, a.on_middle)
     }
 }

@@ -185,6 +185,10 @@ pub enum Placement {
     Above,
     /// Above the anchor, end-aligned.
     AboveEnd,
+    /// Under the anchor, centred on it.
+    BelowCenter,
+    /// Above the anchor, centred on it (the dock's apps panel over the sheep).
+    AboveCenter,
 }
 
 /// A surface the shell wants on screen. Build one with [`Surface::bar`],

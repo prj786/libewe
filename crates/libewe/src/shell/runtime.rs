@@ -677,6 +677,8 @@ fn popup_settings(parent: window::Id, p: &PopupProps) -> IcedNewPopupSettings {
         Placement::BelowEnd => (PopupAnchor::BottomRight, PopupGravity::BottomLeft, y),
         Placement::Above => (PopupAnchor::TopLeft, PopupGravity::TopRight, y - gap),
         Placement::AboveEnd => (PopupAnchor::TopRight, PopupGravity::TopLeft, y - gap),
+        Placement::BelowCenter => (PopupAnchor::Bottom, PopupGravity::Bottom, y),
+        Placement::AboveCenter => (PopupAnchor::Top, PopupGravity::Top, y - gap),
     };
     IcedNewPopupSettings::new(
         parent,

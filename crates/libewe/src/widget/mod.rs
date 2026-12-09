@@ -178,7 +178,8 @@ pub use datetime::{DatePicker, HourCycle, TimeField, TimeSegment, date_picker, t
 pub use desktop_widget::{DesktopWidget, desktop_widget};
 pub use dialog::{Dialog, DialogSize, Sheet, SheetSide, alert_dialog, dialog, modal, sheet, with_sheet};
 pub use dock::{
-    DockBox, DockIcon, DockItem, DockSize, DockWindow, dock, dock_app, dock_box, dock_item, dock_separator, dock_window,
+    DockAppTile, DockBox, DockIcon, DockItem, DockSize, DockWindow, dock, dock_app, dock_app_tile,
+    dock_app_tile_height, dock_box, dock_item, dock_separator, dock_window,
 };
 pub use drop_zone::{
     DropState, FileDrop, FileDropEvent, FileDropZone, FileRow, file_drop_events, file_drop_zone, file_row,
