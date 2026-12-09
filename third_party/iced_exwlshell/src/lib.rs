@@ -6,6 +6,7 @@ mod clipboard;
 mod conversion;
 pub mod error;
 mod event;
+pub mod frame;
 pub mod gesture;
 mod proxy;
 pub mod redraw;
@@ -54,6 +55,12 @@ mod ime_preedit;
 pub use iced_exwlshell_macros::{to_exwlshell_message, to_layer_message, to_sessionlock_message};
 
 pub use error::Error;
+pub use frame::{FrameHook, FrameOutcome, FrameReport};
+/// ewe: the frame trace's helpers (`EWE_SHELL_TRACE=frames`), for the
+/// consumer of the frame report that prints it.
+pub mod trace {
+    pub use exwlshellev::{Ms, frames_traced, trace_line, trace_now};
+}
 pub use iced_wayland_subscriber::shell;
 
 /// Hook invoked for every surface the runtime materializes

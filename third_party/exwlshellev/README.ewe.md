@@ -35,5 +35,24 @@ Changes (search for `ewe:`):
   and no frame callback follow it; a "next frame" refresh a widget asked for
   during that draw becomes a refresh 16 ms later (`iced_exwlshell` calls
   this) instead of drawing again at once in a loop.
+- **Frame timing** (`src/lib.rs`): `enable_frame_timing` / `frame_timing`
+  (an atomic the runtime sets at start when a frame report has a consumer —
+  `iced_exwlshell`'s `ExWlSettings::on_frame`, which libewe registers for a
+  `Shell::SLOW_FRAME` handler or the trace); while on, a unit keeps the
+  earliest pointer/keyboard/touch message it has not presented yet
+  (`input_at`, stamped in the event loop's `Targeted` arm of `run`, and
+  forgotten right after `call_normal_dispatch` when the update asked for no
+  frame — the arm only queues the event), stamps the commit
+  (`request_next_present`), and answers `input_age` / `clear_input` (an
+  unpresented draw that asked for no other frame) / `set_frame_label` (the
+  runtime's window id, so the trace's shown line is keyed like its draw
+  line). A frame callback that never comes is overwritten by the next
+  commit's stamp. Off, none of it runs and nothing is kept.
+- **The frame trace** (`frames_traced`, `EWE_SHELL_TRACE=frames` in the
+  comma list): the `WlCallback` handler prints one JSON line per frame the
+  compositor took (`"frame":"shown"`: `unit`, `win`, ms since the commit and
+  since that input) — through `trace_line`, one `write(2)` per line from a
+  thread-local buffer, a failed write ignored, `Ms` formatting a field as
+  `null` or two decimals. The draw lines come from the report's consumer.
 - `Cargo.toml`: the `simpleshell` example and its dev-dependency are gone.
 - `LICENSE`: MIT, as the manifest says (the tarball ships no licence file).

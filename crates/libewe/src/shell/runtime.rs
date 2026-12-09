@@ -1,6 +1,8 @@
 //! The shell runtime: iced_exwlshell's daemon, driven by [`Shell`].
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
+use std::rc::Rc;
 use std::sync::{Arc, OnceLock};
 use std::time::Instant;
 
@@ -17,9 +19,14 @@ use iced_wayland_subscriber::shell::{ShellEvent, ShellInfo, ShellReceiver, Shell
 use super::plan::{self, LayerProps, Live, Op, PopupProps, Resolved, Role};
 use super::widgets::{anchor_bounds, as_surface, forget_anchors, root};
 use super::{
-    Core, Edges, Keyboard, Kind, Layer, LockEvent, LockState, Mapped, Output, OutputId, Placement, Shell, Surface,
-    SurfaceId, grab, measure,
+    Core, Edges, FrameOutcome, FrameReport, Keyboard, Kind, Layer, LockEvent, LockState, Mapped, Output, OutputId,
+    Placement, Shell, Surface, SurfaceId, grab, measure,
 };
+
+/// The surface each mapped window is, shared by the runtime (which fills
+/// it on map and empties it on close) and the frame hook (which names the
+/// surface a frame was drawn for); both run on the UI thread.
+type Names = Rc<RefCell<HashMap<window::Id, SurfaceId>>>;
 use crate::app::Args;
 use crate::{Element, font, theme};
 
@@ -30,15 +37,85 @@ fn since_start() -> f64 {
     START.get().map(|s| s.elapsed().as_secs_f64() * 1000.0).unwrap_or(0.0)
 }
 
-/// `EWE_SHELL_TRACE=1`: one JSON line on stderr per surface opened, mapped
-/// and closed, with the time since start (what the nest measurements read).
-fn trace(event: &str, surface: &str, extra: serde_json::Value) {
+/// `EWE_SHELL_TRACE` set to anything: one JSON line on stderr per surface
+/// opened, mapped and closed, with the time since start (what the nest
+/// measurements read). `extra` is built only when the trace is on; the line
+/// goes out in one write.
+fn trace(event: &str, surface: &str, extra: impl FnOnce() -> serde_json::Value) {
     static ON: OnceLock<bool> = OnceLock::new();
     if *ON.get_or_init(|| std::env::var_os("EWE_SHELL_TRACE").is_some()) {
-        eprintln!(
-            "{}",
-            serde_json::json!({ "shell": event, "surface": surface, "ms": (since_start() * 10.0).round() / 10.0, "extra": extra })
-        );
+        // `t`: the wall clock, as the frame trace's lines (`EWE_SHELL_TRACE=frames`) carry it
+        let t = (iced_exwlshell::trace::trace_now() * 1000.0).round() / 1000.0;
+        let line = serde_json::json!({ "shell": event, "surface": surface, "ms": (since_start() * 10.0).round() / 10.0, "t": t, "extra": extra() });
+        iced_exwlshell::trace::trace_line(|b| {
+            use std::fmt::Write;
+            let _ = write!(b, "{line}");
+        });
+    }
+}
+
+/// Milliseconds, for the frame trace.
+fn ms(d: std::time::Duration) -> f64 {
+    d.as_secs_f64() * 1000.0
+}
+
+/// Every frame the runtime draws (`iced_exwlshell`'s report, named by
+/// `names`): the trace's draw line when `EWE_SHELL_TRACE=frames`, and the
+/// shell's [`Shell::slow_frame`] for a frame at or over
+/// [`Shell::SLOW_FRAME`] — presented or not. Registered only when one of
+/// the two wants it.
+fn report<S: Shell>(names: &Names, r: &iced_exwlshell::FrameReport) {
+    use iced_exwlshell::trace::{Ms, frames_traced, trace_line, trace_now};
+    let report = FrameReport {
+        surface: names.borrow().get(&r.window).cloned(),
+        window: r.window,
+        size: Size::new(r.width, r.height),
+        events: r.events,
+        update: r.update,
+        draw: r.draw,
+        present: r.present,
+        outcome: match r.outcome {
+            iced_exwlshell::FrameOutcome::Presented => FrameOutcome::Presented,
+            iced_exwlshell::FrameOutcome::Unchanged => FrameOutcome::Unchanged,
+            iced_exwlshell::FrameOutcome::Failed => FrameOutcome::Failed,
+        },
+        input_age: r.input_age,
+    };
+    if frames_traced() {
+        trace_line(|b| {
+            use std::fmt::Write;
+            let _ = write!(
+                b,
+                "{{\"frame\":\"draw\",\"t\":{:.3},\"unit\":\"{:?}\",\"win\":\"{:?}\",\"surface\":",
+                trace_now(),
+                r.unit,
+                r.window,
+            );
+            match &report.surface {
+                Some(s) => {
+                    let _ = write!(b, "\"{}\"", s.name);
+                }
+                None => b.push_str("null"),
+            }
+            let _ = write!(
+                b,
+                ",\"w\":{},\"h\":{},\"events\":{},\"update_ms\":{:.2},\"draw_ms\":{:.2},\"present_ms\":{:.2},\"presented\":{},\"error\":{},\"input_ms\":{}}}",
+                r.width,
+                r.height,
+                r.events,
+                ms(r.update),
+                ms(r.draw),
+                ms(r.present),
+                report.outcome == FrameOutcome::Presented,
+                report.outcome == FrameOutcome::Failed,
+                Ms(r.input_age.map(ms)),
+            );
+        });
+    }
+    if let Some(threshold) = S::SLOW_FRAME
+        && report.cost() >= threshold
+    {
+        S::slow_frame(&report);
     }
 }
 
@@ -89,6 +166,8 @@ struct Runtime<S: Shell> {
     shell: S,
     core: Core,
     live: BTreeMap<SurfaceId, LiveSurface>,
+    /// The surface of each mapped window, shared with the frame hook.
+    names: Names,
     /// The specs of the last reconcile (`on_close`, grabs, kinds).
     specs: Vec<Surface<S::Message>>,
     /// Session-lock surfaces and the output each is on.
@@ -154,8 +233,11 @@ pub fn run<S: Shell>() -> super::Result {
     measure::load_fonts();
 
     let (broadcast, events) = iced_wayland_subscriber::shell::channel();
+    // the surface of each window, for the frame hook (the runtime fills it)
+    let names: Names = Rc::new(RefCell::new(HashMap::new()));
+    let hook_names = names.clone();
     iced_exwlshell::daemon(
-        move || boot::<S>(args.clone(), events.clone()),
+        move || boot::<S>(args.clone(), events.clone(), names.clone()),
         || S::ID.to_string(),
         update::<S>,
         view::<S>,
@@ -174,6 +256,9 @@ pub fn run<S: Shell>() -> super::Result {
         // no surface of its own: the shell's come from `surfaces()`
         layer_settings: LayerShellSettings { start_mode: StartMode::Background, ..Default::default() },
         shell_broadcast: broadcast,
+        // frames are timed only for a consumer: the trace, or a slow-frame threshold
+        on_frame: (iced_exwlshell::trace::frames_traced() || S::SLOW_FRAME.is_some())
+            .then(|| iced_exwlshell::FrameHook::new(move |r| report::<S>(&hook_names, r))),
         ..Default::default()
     })
     .run()
@@ -212,8 +297,8 @@ impl iced::Executor for Executor {
     }
 }
 
-fn boot<S: Shell>(args: Args, events: ShellReceiver) -> (Runtime<S>, Task<Msg<S::Message>>) {
-    trace("boot", "", serde_json::Value::Null);
+fn boot<S: Shell>(args: Args, events: ShellReceiver, names: Names) -> (Runtime<S>, Task<Msg<S::Message>>) {
+    trace("boot", "", || serde_json::Value::Null);
     let core = Core {
         id: S::ID,
         name: S::NAME,
@@ -228,6 +313,7 @@ fn boot<S: Shell>(args: Args, events: ShellReceiver) -> (Runtime<S>, Task<Msg<S:
         shell,
         core,
         live: BTreeMap::new(),
+        names,
         specs: Vec::new(),
         locks: HashMap::new(),
         handles: HashMap::new(),
@@ -269,7 +355,7 @@ fn handle<S: Shell>(r: &mut Runtime<S>, message: Msg<S::Message>) -> Task<Msg<S:
         Msg::NewShell(info) => {
             if info.shell == ShellType::SessionLock {
                 r.locks.entry(info.window).or_insert(None);
-                trace("lock-surface", "lock", serde_json::Value::Null);
+                trace("lock-surface", "lock", || serde_json::Value::Null);
             }
             Task::none()
         }
@@ -277,12 +363,15 @@ fn handle<S: Shell>(r: &mut Runtime<S>, message: Msg<S::Message>) -> Task<Msg<S:
             // ask the compositor about focus grabs before a panel needs one
             grab::start(|| Some(iced_exwlshell::get_wlconnection()));
             if let Some(sid) = r.id_of(id).cloned() {
-                if !r.first_mapped {
-                    r.first_mapped = true;
-                    trace("first-mapped", &sid.name, serde_json::json!({ "w": size.width, "h": size.height }));
-                } else {
-                    trace("mapped", &sid.name, serde_json::json!({ "w": size.width, "h": size.height }));
-                }
+                r.names.borrow_mut().insert(id, sid.clone());
+                // `win` is the iced window the frame trace names (`EWE_SHELL_TRACE=frames`)
+                let event = if r.first_mapped { "mapped" } else { "first-mapped" };
+                r.first_mapped = true;
+                trace(
+                    event,
+                    &sid.name,
+                    || serde_json::json!({ "w": size.width, "h": size.height, "win": format!("{id:?}") }),
+                );
                 if let Some(l) = r.live.get_mut(&sid) {
                     l.mapped = true;
                     l.size = Some(size);
@@ -310,7 +399,7 @@ fn handle<S: Shell>(r: &mut Runtime<S>, message: Msg<S::Message>) -> Task<Msg<S:
                 r.handles.insert(id, p);
             }
             if r.spec_of(id).is_some_and(|s| s.close_on_outside_click && s.on_close.is_some()) {
-                trace("grab", &r.id_of(id).map(|s| s.name.clone()).unwrap_or_default(), serde_json::Value::Null);
+                trace("grab", &r.id_of(id).map(|s| s.name.clone()).unwrap_or_default(), || serde_json::Value::Null);
                 start_grab(r, id);
             }
             Task::none()
@@ -329,7 +418,7 @@ fn handle<S: Shell>(r: &mut Runtime<S>, message: Msg<S::Message>) -> Task<Msg<S:
             // no focus grab on this compositor: losing the keyboard to
             // something else is the outside click
             if let Some(sid) = r.id_of(id) {
-                trace("unfocused", &sid.name.clone(), serde_json::Value::Null);
+                trace("unfocused", &sid.name.clone(), || serde_json::Value::Null);
             }
             if grab::available() != Some(false) {
                 // the grab says what "outside" is; focus moves for other
@@ -346,7 +435,7 @@ fn handle<S: Shell>(r: &mut Runtime<S>, message: Msg<S::Message>) -> Task<Msg<S:
         }
         Msg::GrabCleared(id) => match r
             .spec_of(id)
-            .inspect(|s| trace("grab-cleared", &s.id.name, serde_json::Value::Null))
+            .inspect(|s| trace("grab-cleared", &s.id.name, || serde_json::Value::Null))
             .and_then(|s| s.on_close.clone())
         {
             Some(m) => app(r, m),
@@ -378,7 +467,7 @@ fn shell_event<S: Shell>(r: &mut Runtime<S>, event: ShellEvent) -> Task<Msg<S::M
             trace(
                 "output",
                 &o.name,
-                serde_json::json!({ "id": o.id.0, "w": o.size.width, "h": o.size.height, "scale": o.scale }),
+                || serde_json::json!({ "id": o.id.0, "w": o.size.width, "h": o.size.height, "scale": o.scale }),
             );
             match r.core.outputs.iter_mut().find(|x| x.id == o.id) {
                 Some(x) if *x == o => return Task::none(),
@@ -405,7 +494,7 @@ fn shell_event<S: Shell>(r: &mut Runtime<S>, event: ShellEvent) -> Task<Msg<S::M
         }
         ShellEvent::Locked => {
             r.core.lock = LockState::Locked;
-            trace("locked", "lock", serde_json::Value::Null);
+            trace("locked", "lock", || serde_json::Value::Null);
             r.shell.lock_changed(&r.core, LockEvent::Locked).map(Msg::App)
         }
         ShellEvent::LockDenied => {
@@ -423,6 +512,7 @@ fn shell_event<S: Shell>(r: &mut Runtime<S>, event: ShellEvent) -> Task<Msg<S::M
 
 fn closed<S: Shell>(r: &mut Runtime<S>, id: window::Id) -> Task<Msg<S::Message>> {
     forget_anchors(id);
+    r.names.borrow_mut().remove(&id);
     r.handles.remove(&id);
     grab::send(|| None, grab::Command::Release(id));
     if r.locks.remove(&id).is_some() {
@@ -432,7 +522,7 @@ fn closed<S: Shell>(r: &mut Runtime<S>, id: window::Id) -> Task<Msg<S::Message>>
     let on_close = r.specs.iter().find(|s| s.id == sid).and_then(|s| s.on_close.clone());
     let kind = r.specs.iter().find(|s| s.id == sid).map(|s| s.kind);
     let Some(l) = r.live.remove(&sid) else { return Task::none() };
-    trace("closed", &sid.name, serde_json::json!({ "asked": l.plan.closing }));
+    trace("closed", &sid.name, || serde_json::json!({ "asked": l.plan.closing }));
     r.sync_mapped();
     if l.plan.closing {
         return Task::none();
@@ -517,7 +607,7 @@ fn reconcile<S: Shell>(r: &mut Runtime<S>) -> Task<Msg<S::Message>> {
             Op::Close(id) => {
                 if let Some(l) = r.live.get_mut(&id) {
                     l.plan.closing = true;
-                    trace("close", &id.name, serde_json::Value::Null);
+                    trace("close", &id.name, || serde_json::Value::Null);
                     tasks.push(window::close(l.window));
                 }
             }
@@ -554,7 +644,7 @@ fn reconcile<S: Shell>(r: &mut Runtime<S>) -> Task<Msg<S::Message>> {
                 if let Some(l) = r.live.get_mut(&id) {
                     l.plan.applied = res.clone();
                 }
-                trace("change", &id.name, serde_json::json!(format!("{change:?}")));
+                trace("change", &id.name, || serde_json::json!(format!("{change:?}")));
                 tasks.push(Task::done(Msg::Wl(ExWlShellCustomActionWithId::new(Some(window), action))));
             }
         }
@@ -568,12 +658,12 @@ fn reconcile<S: Shell>(r: &mut Runtime<S>) -> Task<Msg<S::Message>> {
         r.lock_asked = want_lock;
         let action = if want_lock {
             r.core.lock = LockState::Locking;
-            trace("lock", "lock", serde_json::Value::Null);
+            trace("lock", "lock", || serde_json::Value::Null);
             ExWlShellCustomAction::Lock
         } else {
             r.core.lock = LockState::Unlocked;
             r.locks.clear();
-            trace("unlock", "lock", serde_json::Value::Null);
+            trace("unlock", "lock", || serde_json::Value::Null);
             ExWlShellCustomAction::UnLock
         };
         tasks.push(Task::done(Msg::Wl(ExWlShellCustomActionWithId::new(None, action))));
@@ -607,7 +697,7 @@ fn open<S: Shell>(r: &mut Runtime<S>, id: &SurfaceId, res: &Resolved) -> Option<
             ExWlShellCustomAction::NewPopUp { settings: popup_settings(parent, p), id: window }
         }
     };
-    trace("open", &id.name, serde_json::json!(format!("{:?}", res.role)));
+    trace("open", &id.name, || serde_json::json!(format!("{:?}", res.role)));
     r.live.insert(
         id.clone(),
         LiveSurface {
