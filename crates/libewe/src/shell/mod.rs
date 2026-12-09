@@ -70,6 +70,8 @@ mod runtime;
 mod surface;
 mod widgets;
 
+use std::time::Duration;
+
 use iced::{Size, Subscription, Task, window};
 
 pub use clock::minutes;
@@ -107,6 +109,56 @@ pub enum LockEvent {
     Denied,
     /// The compositor ended the lock itself.
     Finished,
+}
+
+/// Whether a drawn frame went out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FrameOutcome {
+    /// Committed to the compositor; a frame callback follows.
+    Presented,
+    /// The renderer found it the same as the frame on screen: no buffer,
+    /// no commit.
+    Unchanged,
+    /// The compositor refused the present; the runtime draws again.
+    Failed,
+}
+
+/// A frame the runtime drew and what it cost the UI thread —
+/// [`Shell::slow_frame`] and the frame trace (`EWE_SHELL_TRACE=frames`)
+/// read it.
+#[derive(Debug, Clone)]
+pub struct FrameReport {
+    /// The surface, once it is mapped: `None` for a draw before its first
+    /// map, or after it closed.
+    pub surface: Option<SurfaceId>,
+    /// Its iced window.
+    pub window: window::Id,
+    /// Its size in physical pixels.
+    pub size: Size<u32>,
+    /// How many events the draw handled with its redraw request.
+    pub events: usize,
+    /// iced's `UserInterface::update`: the draw's events and the relayout
+    /// they ask for.
+    pub update: Duration,
+    /// `UserInterface::draw`: the widget tree into the renderer's
+    /// primitives, and the input method's preedit.
+    pub draw: Duration,
+    /// `Compositor::present`: on the software renderer the damage diff, the
+    /// raster and the commit; on wgpu the command encoding, the submit and
+    /// the swapchain present — never the GPU's own time.
+    pub present: Duration,
+    /// Whether the frame went out.
+    pub outcome: FrameOutcome,
+    /// How long before the draw the surface's earliest unanswered input
+    /// arrived, when there was one.
+    pub input_age: Option<Duration>,
+}
+
+impl FrameReport {
+    /// What the frame cost the UI thread: update + draw + present.
+    pub fn cost(&self) -> Duration {
+        self.update + self.draw + self.present
+    }
 }
 
 /// One of the shell's surfaces as it is on screen.
@@ -202,6 +254,17 @@ pub trait Shell: Sized + 'static {
     fn lock_changed(&mut self, _core: &Core, _event: LockEvent) -> Task<Self::Message> {
         Task::none()
     }
+
+    /// A frame that costs this long or more on the UI thread (its update,
+    /// draw and present — [`FrameReport::cost`]) goes to
+    /// [`Shell::slow_frame`], whether it was presented or not. `None` (the
+    /// default) times no frame at all, unless `EWE_SHELL_TRACE=frames` asks
+    /// for the frame trace.
+    const SLOW_FRAME: Option<Duration> = None;
+
+    /// A frame at or over [`Shell::SLOW_FRAME`]. Runs on the UI thread right
+    /// after that frame: keep it to a log line.
+    fn slow_frame(_report: &FrameReport) {}
 
     /// An output came, changed or went ([`Core::outputs`] has the new set).
     fn outputs_changed(&mut self, _core: &Core) -> Task<Self::Message> {
