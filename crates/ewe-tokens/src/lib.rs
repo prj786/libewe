@@ -711,10 +711,12 @@ impl Tokens {
     /// power menu are drawn with, whatever the scheme. A missing or broken
     /// file gives the defaults' (plain Ewe Dark).
     pub fn ewe_dark_look(conf: &Path) -> Tokens {
+        // never a panic: this runs while the screen locks
         let (cfg, _) = ewe_theme::read_conf(&conf.to_string_lossy());
-        let v: Value =
-            serde_json::from_str(&ewe_theme::ewe_dark_look_json(&cfg)).expect("the engine writes valid JSON");
-        Tokens::from_value_onto(&v, Tokens::ewe_dark()).expect("the engine writes a v3 token file")
+        serde_json::from_str::<Value>(&ewe_theme::ewe_dark_look_json(&cfg))
+            .ok()
+            .and_then(|v| Tokens::from_value_onto(&v, Tokens::ewe_dark()))
+            .unwrap_or_else(|| Tokens::ewe_dark().clone())
     }
 
     /// Read a token file; `None` when it is missing, unreadable or not version 3.

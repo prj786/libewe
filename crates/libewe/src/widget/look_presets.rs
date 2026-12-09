@@ -310,9 +310,13 @@ pub fn look_preview<'a, Message: 'a>(look: Look) -> Element<'a, Message> {
     theme::with_theme(theme, Element::new(Inert { content: card }))
 }
 
-/// Draws its content and lets nothing through: a picture of controls.
-struct Inert<'a> {
-    content: Element<'a, ()>,
+/// Draws its content and lets nothing through: a picture of controls (and
+/// the lock screen's password field, [`TextField::typed_elsewhere`]: never
+/// focused, so it never asks for the input method).
+///
+/// [`TextField::typed_elsewhere`]: crate::widget::text_field::TextField::typed_elsewhere
+pub(crate) struct Inert<'a> {
+    pub(crate) content: Element<'a, ()>,
 }
 
 impl<'a, Message> Widget<Message, Theme, Renderer> for Inert<'a> {
