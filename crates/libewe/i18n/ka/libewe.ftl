@@ -467,6 +467,10 @@ libewe-widget-unlock = განბლოკვა
 libewe-widget-pin = ფანჯრების ზემოთ მიმაგრება
 # TODO: native review
 libewe-widget-unpin = მოხსნა
+# TODO: native review
+libewe-widget-arrange-hint = გადაათრიეთ გადასატანად · მიმაგრებული რჩება ფანჯრების ზემოთ · ჩაკეტვა აჩერებს გადათრევას ·
+# TODO: native review
+libewe-widget-done = მზადაა
 
 ## Authentication prompt (the polkit agent)
 # TODO: native review

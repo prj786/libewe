@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{Operation, Tree, tree};
 use iced::advanced::{Clipboard, Shell as WidgetShell, Widget, mouse, overlay, renderer};
-use iced::{Event, Length, Rectangle, Size, Vector, window};
+use iced::{Event, Length, Rectangle, Size, Vector, keyboard, window};
 use iced_exwlshell::{InputRegionActions, IntoRegionAction};
 
 use crate::{Element, Renderer, Theme};
@@ -139,6 +139,54 @@ impl<Message> InputMask<'_, Message> {
 }
 
 pass_through!(InputMask);
+
+// ---------------------------------------------------------------------------
+// Key area
+// ---------------------------------------------------------------------------
+
+/// Keys the surface receives that no control inside took — QML's
+/// `Keys.onPressed` on a focused Item: arrange mode's Tab and arrows on the
+/// desktop layer. `on_key` answers a key with a message or `None`; a key it
+/// answers is captured, so the runtime's own Tab (the focus order) and the
+/// shell's shortcuts stay out of it. Esc is not for this: it is the
+/// surface's ([`crate::shell::Surface::on_escape`]).
+///
+/// ```ignore
+/// key_area(layer, |key, mods| match key {
+///     Key::Named(Named::Tab) => Some(Msg::Next),
+///     Key::Named(Named::ArrowLeft) => Some(Msg::Nudge(-1.0, 0.0, mods.shift())),
+///     _ => None,
+/// })
+/// ```
+pub struct KeyArea<'a, Message> {
+    content: Element<'a, Message>,
+    on_key: Box<dyn Fn(&keyboard::Key, keyboard::Modifiers) -> Option<Message> + 'a>,
+}
+
+/// See [`KeyArea`].
+pub fn key_area<'a, Message>(
+    content: impl Into<Element<'a, Message>>,
+    on_key: impl Fn(&keyboard::Key, keyboard::Modifiers) -> Option<Message> + 'a,
+) -> KeyArea<'a, Message> {
+    KeyArea { content: content.into(), on_key: Box::new(on_key) }
+}
+
+impl<Message> KeyArea<'_, Message> {
+    fn before_operate(&self, _layout: Layout<'_>, _operation: &mut dyn Operation) {}
+    fn after_update(&self, event: &Event, _layout: Layout<'_>, shell: &mut WidgetShell<'_, Message>) {
+        if shell.is_event_captured() {
+            return;
+        }
+        if let Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, .. }) = event
+            && let Some(message) = (self.on_key)(key, *modifiers)
+        {
+            shell.publish(message);
+            shell.capture_event();
+        }
+    }
+}
+
+pass_through!(KeyArea);
 
 /// The room a floating surface keeps around its box so `shadow-float` is not
 /// cut off at the surface's edge: the shadow's blur plus its offset, per side.

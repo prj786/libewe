@@ -73,10 +73,11 @@ mod widgets;
 use iced::{Size, Subscription, Task, window};
 
 pub use clock::minutes;
+pub use measure::measure;
 pub use output::{Output, OutputId};
 pub use runtime::run;
 pub use surface::{Edges, Extent, Keyboard, Kind, Layer, Placement, Surface, SurfaceId, Zone};
-pub use widgets::{Anchor, InputMask, anchor, floating, input_mask, shadow_room};
+pub use widgets::{Anchor, InputMask, KeyArea, anchor, floating, input_mask, key_area, shadow_room};
 
 use crate::Element;
 use crate::app::Args;

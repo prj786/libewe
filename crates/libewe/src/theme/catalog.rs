@@ -847,8 +847,9 @@ pub enum Container<'a> {
     /// 1px `glass-border`, `rounded`.
     Glass,
     /// Arrange mode's outline around a desktop widget, `space-xs` outside it:
-    /// 1px `accent`; the card lifts (`shadow-float`) while `dragging`. (The
-    /// card's line is dashed; iced draws solid lines.)
+    /// 1px `accent`, solid; the card lifts (`shadow-float`) while `dragging`.
+    /// The frame itself (`desktop_widget`) no longer uses it: it draws the
+    /// card's dashed line with a path, solid only while dragged.
     Arranging {
         /// Being dragged.
         dragging: bool,

@@ -281,6 +281,8 @@ libewe-widget-move = Move
 libewe-widget-unlock = Unlock
 libewe-widget-pin = Pin above windows
 libewe-widget-unpin = Unpin
+libewe-widget-arrange-hint = Drag to move · Pinned stays above windows · Lock stops dragging ·
+libewe-widget-done = Done
 
 ## Authentication prompt (the polkit agent)
 libewe-auth-title = Authentication required

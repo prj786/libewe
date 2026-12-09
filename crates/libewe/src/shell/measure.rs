@@ -35,8 +35,10 @@ pub(crate) fn load_fonts() {
 }
 
 /// The size `element` lays out at within `max` — its natural size when its
-/// root is `Shrink`, `max` along a `Fill` axis.
-pub(crate) fn measure<M>(mut element: Element<'_, M>, max: Size) -> Size {
+/// root is `Shrink`, `max` along a `Fill` axis. A shell measures with it too:
+/// the desktop host keeps a dragged widget inside its output by the card's
+/// size, which only a layout knows.
+pub fn measure<M>(mut element: Element<'_, M>, max: Size) -> Size {
     RENDERER.with(|cell| {
         let mut slot = cell.borrow_mut();
         let renderer = slot.get_or_insert_with(|| {

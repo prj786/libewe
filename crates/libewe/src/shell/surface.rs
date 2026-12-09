@@ -447,4 +447,10 @@ impl<Message> Surface<Message> {
     pub fn kind(&self) -> Kind {
         self.kind
     }
+
+    /// Who gets the keyboard, as [`Surface::keyboard`] set it (the kind's
+    /// default otherwise).
+    pub fn keyboard_mode(&self) -> Keyboard {
+        self.keyboard
+    }
 }
