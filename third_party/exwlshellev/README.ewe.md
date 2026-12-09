@@ -18,6 +18,16 @@ Changes (search for `ewe:`):
   until a new locker takes over (Hyprland: `misc.allow_session_lock_restore`;
   ewe's `Lock.qml` retakes it today). A crash was already safe (the process
   dies without unlocking). Unlocking is only ever an explicit request.
+- **A refused lock never kills the shell** (`src/lib.rs`,
+  `ExWlShellState::role_unbound`, `Shell::forget`, `remove_lock_units`).
+  Hyprland 0.57 (`protocols/SessionLock.cpp`) marks a lock it refuses inert
+  (`finished` before `locked`: another locker, or a dead one without
+  `misc.allow_session_lock_restore`) and answers `get_lock_surface` on it by
+  binding nothing. Upstream sent those lock surfaces' `destroy` anyway —
+  "invalid object" — and the connection died with the shell (ewe-shell
+  restarting under logind's LockedHint, 3 of 3 times in a nest). Now the
+  surfaces of a refused lock are dropped without a request; their
+  `wl_surface`s, which do exist, are destroyed as before.
 - **The input method gets the caret and the text around it** (`src/lib.rs`,
   `ime_cursor_rect`, `ime_surrounding`, `resend_ime_state`,
   `set_ime_surrounding_text`). Hyprland sends text-input-v3 `enter` only once

@@ -455,6 +455,16 @@ impl Shell {
         }
     }
 
+    /// ewe: drop the role proxy client-side WITHOUT a request: the
+    /// compositor never bound it (`ExWlShellState::role_unbound`).
+    fn forget(&self) {
+        if let Self::SessionLock(lock) = self
+            && let Some(backend) = lock.backend().upgrade()
+        {
+            let _ = backend.destroy_object(&lock.id());
+        }
+    }
+
     fn is_lock(&self) -> bool {
         matches!(self, Self::SessionLock(_))
     }
@@ -523,6 +533,7 @@ impl<T> ExWlShellStateBuilder<T> {
                 request_flag: Default::default(),
                 present_available_state: Default::default(),
                 frame_callback: None,
+                role_unbound: false,
             },
         }
     }
@@ -660,6 +671,14 @@ pub struct ExWlShellState<T> {
     request_flag: WindowStateUnitRequestFlag,
     present_available_state: PresentAvailableState,
     frame_callback: Option<WlCallback>,
+
+    /// ewe: the compositor never created this unit's role object, so no
+    /// request may name it. A lock surface asked for on a lock the
+    /// compositor refused: Hyprland (`protocols/SessionLock.cpp`, 0.57)
+    /// marks a refused lock inert, and `get_lock_surface` on it returns
+    /// without binding the new id, so its `destroy` was "invalid object" and
+    /// killed the connection (and with it the shell).
+    role_unbound: bool,
 }
 
 /// wayland-rs sends nothing on drop.
@@ -679,7 +698,12 @@ impl<T> Drop for ExWlShellState<T> {
         if let Some(export) = self.export.take() {
             export.destroy();
         }
-        self.shell.destroy();
+        if self.role_unbound {
+            // ewe: forget the proxy without a request (see `role_unbound`)
+            self.shell.forget();
+        } else {
+            self.shell.destroy();
+        }
 
         if let Some(scale) = &self.fractional_scale {
             scale.destroy();
@@ -2900,11 +2924,19 @@ impl<T: 'static, W: ExWlShellHandler<T>> ExWlEventLoop<T, W> {
         let mut event_queue_origin = self.state.event_queue.take().unwrap();
         let qh = self.state.queue_handle.clone();
 
-        fn remove_lock_units<T>(window_state: &mut ExWlGlobalShellState<T>) {
-            for removed in window_state.shells.extract_if(.., |unit| unit.is_lock()) {
+        /// `refused`: the lock these surfaces were asked for was refused
+        /// (`finished` before `locked`). Those the compositor never
+        /// configured were never created (Hyprland) — dropped without a
+        /// request (ewe, see `ExWlShellState::role_unbound`); one it did
+        /// configure is destroyed as usual (a compositor that made it first).
+        fn remove_lock_units<T>(window_state: &mut ExWlGlobalShellState<T>, refused: bool) {
+            for mut removed in window_state.shells.extract_if(.., |unit| unit.is_lock()) {
                 if window_state.keyboard_focus.as_ref() == Some(&removed.window.wl_surface) {
                     window_state.keyboard_focus = None;
                 }
+                // a lock surface the compositor configured exists (its role is
+                // live): only one it never answered is unbound
+                removed.role_unbound = refused && !removed.configured;
                 window_state.closed_ids.push(removed.id);
             }
         }
@@ -3042,7 +3074,7 @@ impl<T: 'static, W: ExWlShellHandler<T>> ExWlEventLoop<T, W> {
                         DispatchMessage::Locked => match context.state.lock.take() {
                             LockLifecycle::Pending { lock: l_lock, teardown: Some(goal) } => {
                                 l_lock.unlock_and_destroy();
-                                remove_lock_units(&mut context.state);
+                                remove_lock_units(&mut context.state, false);
                                 match goal {
                                     LockTeardown::Exit => {
                                         let _ = connection.roundtrip();
@@ -3065,9 +3097,11 @@ impl<T: 'static, W: ExWlShellHandler<T>> ExWlEventLoop<T, W> {
                         },
                         DispatchMessage::LockFinished => match context.state.lock.take() {
                             LockLifecycle::Pending { lock: l_lock, teardown } => {
+                                // ewe: refused — its lock surfaces were never
+                                // created; destroying them killed the shell
+                                remove_lock_units(&mut context.state, true);
                                 l_lock.destroy();
                                 let _ = connection.flush();
-                                remove_lock_units(&mut context.state);
                                 context.handle_broadcast(ExWlShellBroadcast::LockDenied);
                                 if matches!(teardown, Some(LockTeardown::Exit)) {
                                     context.signal.stop();
@@ -3077,7 +3111,7 @@ impl<T: 'static, W: ExWlShellHandler<T>> ExWlEventLoop<T, W> {
                             LockLifecycle::Locked { lock: l_lock } => {
                                 l_lock.unlock_and_destroy();
                                 let _ = connection.flush();
-                                remove_lock_units(&mut context.state);
+                                remove_lock_units(&mut context.state, false);
                                 context.handle_broadcast(ExWlShellBroadcast::LockFinished);
                             }
                             LockLifecycle::Unlocked => {
@@ -3178,7 +3212,7 @@ impl<T: 'static, W: ExWlShellHandler<T>> ExWlEventLoop<T, W> {
                             LockLifecycle::Locked { lock: l_lock } => {
                                 l_lock.unlock_and_destroy();
                                 let _ = connection.flush();
-                                remove_lock_units(&mut context.state);
+                                remove_lock_units(&mut context.state, false);
                             }
                             LockLifecycle::Pending { lock: l_lock, teardown } => {
                                 context.state.lock = LockLifecycle::Pending {
