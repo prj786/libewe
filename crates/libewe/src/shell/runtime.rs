@@ -779,6 +779,7 @@ fn popup_settings(parent: window::Id, p: &PopupProps) -> IcedNewPopupSettings {
     )
     .anchor(anchor)
     .gravity(gravity)
+    .grab(p.grab || grab::available() == Some(false))
 }
 
 // ---------------------------------------------------------------------------

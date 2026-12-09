@@ -152,6 +152,12 @@ impl<'a, Message: Clone + 'a> DockItem<'a, Message> {
         self
     }
 
+    /// [`DockItem::on_press`] from an `Option` (`None`: disabled).
+    pub fn on_press_maybe(mut self, message: Option<Message>) -> Self {
+        self.on_press = message;
+        self
+    }
+
     /// What a right click sends (its menu).
     pub fn on_menu(mut self, message: Message) -> Self {
         self.on_menu = Some(message);
@@ -257,6 +263,12 @@ impl<Message> DockWindow<Message> {
     /// What a click sends (focus that window).
     pub fn on_press(mut self, message: Message) -> Self {
         self.on_press = Some(message);
+        self
+    }
+
+    /// [`DockWindow::on_press`] from an `Option` (`None`: disabled).
+    pub fn on_press_maybe(mut self, message: Option<Message>) -> Self {
+        self.on_press = message;
         self
     }
 
@@ -415,6 +427,12 @@ impl<Message> DockAppTile<Message> {
         self
     }
 
+    /// [`DockAppTile::on_press`] from an `Option` (`None`: disabled).
+    pub fn on_press_maybe(mut self, message: Option<Message>) -> Self {
+        self.on_press = message;
+        self
+    }
+
     /// What a middle click sends (a new window).
     pub fn on_middle(mut self, message: Message) -> Self {
         self.on_middle = Some(message);
@@ -434,11 +452,12 @@ impl<Message> DockAppTile<Message> {
     }
 }
 
-/// A tile's height: the icon, its name's line, `space-s` above and below
-/// and `space-xs` between (`PinnedApps.qml`'s `tileH`).
+/// A tile's height: the icon, its caption's line height, `space-s` above
+/// and below and `space-xs` between (`PinnedApps.qml`'s `tileH`).
 pub fn dock_app_tile_height() -> f32 {
-    let s = theme::tokens().size;
-    s.control_xl + s.line_xs + 2.0 * s.space_s + s.space_xs
+    let t = theme::tokens();
+    let s = &t.size;
+    s.control_xl + t.typography.styles.caption.line_height + 2.0 * s.space_s + s.space_xs
 }
 
 impl<'a, Message: Clone + 'a> From<DockAppTile<Message>> for Element<'a, Message> {
