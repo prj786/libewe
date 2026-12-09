@@ -1,6 +1,8 @@
 //! The shell runtime: iced_exwlshell's daemon, driven by [`Shell`].
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
+use std::rc::Rc;
 use std::sync::{Arc, OnceLock};
 use std::time::Instant;
 
@@ -17,9 +19,14 @@ use iced_wayland_subscriber::shell::{ShellEvent, ShellInfo, ShellReceiver, Shell
 use super::plan::{self, LayerProps, Live, Op, PopupProps, Resolved, Role};
 use super::widgets::{anchor_bounds, as_surface, forget_anchors, root};
 use super::{
-    Core, Edges, Keyboard, Kind, Layer, LockEvent, LockState, Mapped, Output, OutputId, Placement, Shell, Surface,
-    SurfaceId, grab, measure,
+    Core, Edges, FrameOutcome, FrameReport, Keyboard, Kind, Layer, LockEvent, LockState, Mapped, Output, OutputId,
+    Placement, Shell, Surface, SurfaceId, grab, measure,
 };
+
+/// The surface each mapped window is, shared by the runtime (which fills
+/// it on map and empties it on close) and the frame hook (which names the
+/// surface a frame was drawn for); both run on the UI thread.
+type Names = Rc<RefCell<HashMap<window::Id, SurfaceId>>>;
 use crate::app::Args;
 use crate::{Element, font, theme};
 
@@ -52,38 +59,63 @@ fn ms(d: std::time::Duration) -> f64 {
     d.as_secs_f64() * 1000.0
 }
 
-/// Every frame the runtime draws (`iced_exwlshell`'s `FrameReport`): the
-/// trace's draw line when `EWE_SHELL_TRACE=frames`, and the shell's
-/// [`Shell::slow_frame`] for a frame at or over [`Shell::SLOW_FRAME`] —
-/// presented or not. Registered only when one of the two wants it.
-fn report<S: Shell>(r: &iced_exwlshell::FrameReport) {
-    use iced_exwlshell::FrameOutcome;
+/// Every frame the runtime draws (`iced_exwlshell`'s report, named by
+/// `names`): the trace's draw line when `EWE_SHELL_TRACE=frames`, and the
+/// shell's [`Shell::slow_frame`] for a frame at or over
+/// [`Shell::SLOW_FRAME`] — presented or not. Registered only when one of
+/// the two wants it.
+fn report<S: Shell>(names: &Names, r: &iced_exwlshell::FrameReport) {
     use iced_exwlshell::trace::{Ms, frames_traced, trace_line, trace_now};
+    let report = FrameReport {
+        surface: names.borrow().get(&r.window).cloned(),
+        window: r.window,
+        size: Size::new(r.width, r.height),
+        events: r.events,
+        update: r.update,
+        draw: r.draw,
+        present: r.present,
+        outcome: match r.outcome {
+            iced_exwlshell::FrameOutcome::Presented => FrameOutcome::Presented,
+            iced_exwlshell::FrameOutcome::Unchanged => FrameOutcome::Unchanged,
+            iced_exwlshell::FrameOutcome::Failed => FrameOutcome::Failed,
+        },
+        input_age: r.input_age,
+    };
     if frames_traced() {
         trace_line(|b| {
             use std::fmt::Write;
             let _ = write!(
                 b,
-                "{{\"frame\":\"draw\",\"t\":{:.3},\"unit\":\"{:?}\",\"win\":\"{:?}\",\"w\":{},\"h\":{},\"events\":{},\"update_ms\":{:.2},\"draw_ms\":{:.2},\"present_ms\":{:.2},\"presented\":{},\"error\":{},\"input_ms\":{}}}",
+                "{{\"frame\":\"draw\",\"t\":{:.3},\"unit\":\"{:?}\",\"win\":\"{:?}\",\"surface\":",
                 trace_now(),
                 r.unit,
                 r.window,
+            );
+            match &report.surface {
+                Some(s) => {
+                    let _ = write!(b, "\"{}\"", s.name);
+                }
+                None => b.push_str("null"),
+            }
+            let _ = write!(
+                b,
+                ",\"w\":{},\"h\":{},\"events\":{},\"update_ms\":{:.2},\"draw_ms\":{:.2},\"present_ms\":{:.2},\"presented\":{},\"error\":{},\"input_ms\":{}}}",
                 r.width,
                 r.height,
                 r.events,
                 ms(r.update),
                 ms(r.draw),
                 ms(r.present),
-                r.outcome == FrameOutcome::Presented,
-                r.outcome == FrameOutcome::Failed,
+                report.outcome == FrameOutcome::Presented,
+                report.outcome == FrameOutcome::Failed,
                 Ms(r.input_age.map(ms)),
             );
         });
     }
     if let Some(threshold) = S::SLOW_FRAME
-        && r.cost() >= threshold
+        && report.cost() >= threshold
     {
-        S::slow_frame(r);
+        S::slow_frame(&report);
     }
 }
 
@@ -134,6 +166,8 @@ struct Runtime<S: Shell> {
     shell: S,
     core: Core,
     live: BTreeMap<SurfaceId, LiveSurface>,
+    /// The surface of each mapped window, shared with the frame hook.
+    names: Names,
     /// The specs of the last reconcile (`on_close`, grabs, kinds).
     specs: Vec<Surface<S::Message>>,
     /// Session-lock surfaces and the output each is on.
@@ -199,8 +233,11 @@ pub fn run<S: Shell>() -> super::Result {
     measure::load_fonts();
 
     let (broadcast, events) = iced_wayland_subscriber::shell::channel();
+    // the surface of each window, for the frame hook (the runtime fills it)
+    let names: Names = Rc::new(RefCell::new(HashMap::new()));
+    let hook_names = names.clone();
     iced_exwlshell::daemon(
-        move || boot::<S>(args.clone(), events.clone()),
+        move || boot::<S>(args.clone(), events.clone(), names.clone()),
         || S::ID.to_string(),
         update::<S>,
         view::<S>,
@@ -221,7 +258,7 @@ pub fn run<S: Shell>() -> super::Result {
         shell_broadcast: broadcast,
         // frames are timed only for a consumer: the trace, or a slow-frame threshold
         on_frame: (iced_exwlshell::trace::frames_traced() || S::SLOW_FRAME.is_some())
-            .then(|| iced_exwlshell::FrameHook::new(report::<S>)),
+            .then(|| iced_exwlshell::FrameHook::new(move |r| report::<S>(&hook_names, r))),
         ..Default::default()
     })
     .run()
@@ -260,7 +297,7 @@ impl iced::Executor for Executor {
     }
 }
 
-fn boot<S: Shell>(args: Args, events: ShellReceiver) -> (Runtime<S>, Task<Msg<S::Message>>) {
+fn boot<S: Shell>(args: Args, events: ShellReceiver, names: Names) -> (Runtime<S>, Task<Msg<S::Message>>) {
     trace("boot", "", || serde_json::Value::Null);
     let core = Core {
         id: S::ID,
@@ -276,6 +313,7 @@ fn boot<S: Shell>(args: Args, events: ShellReceiver) -> (Runtime<S>, Task<Msg<S:
         shell,
         core,
         live: BTreeMap::new(),
+        names,
         specs: Vec::new(),
         locks: HashMap::new(),
         handles: HashMap::new(),
@@ -325,6 +363,7 @@ fn handle<S: Shell>(r: &mut Runtime<S>, message: Msg<S::Message>) -> Task<Msg<S:
             // ask the compositor about focus grabs before a panel needs one
             grab::start(|| Some(iced_exwlshell::get_wlconnection()));
             if let Some(sid) = r.id_of(id).cloned() {
+                r.names.borrow_mut().insert(id, sid.clone());
                 // `win` is the iced window the frame trace names (`EWE_SHELL_TRACE=frames`)
                 let event = if r.first_mapped { "mapped" } else { "first-mapped" };
                 r.first_mapped = true;
@@ -473,6 +512,7 @@ fn shell_event<S: Shell>(r: &mut Runtime<S>, event: ShellEvent) -> Task<Msg<S::M
 
 fn closed<S: Shell>(r: &mut Runtime<S>, id: window::Id) -> Task<Msg<S::Message>> {
     forget_anchors(id);
+    r.names.borrow_mut().remove(&id);
     r.handles.remove(&id);
     grab::send(|| None, grab::Command::Release(id));
     if r.locks.remove(&id).is_some() {

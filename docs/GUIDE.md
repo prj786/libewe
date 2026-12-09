@@ -756,15 +756,22 @@ how long before the draw the surface's earliest unanswered input arrived — a
 motion that asked for no frame is forgotten once the update has decided. A
 shown line's `commit_ms` and `input_ms` count from the commit and from that
 input to the frame callback; a callback that never comes is overwritten by
-the next commit's stamp. ewe-shell's `tools/frames.py` reads a log into
-p50/p95/max per surface.
+the next commit's stamp. `surface` on a draw line is the surface's name once
+it is mapped. ewe-shell's `tools/frames.py` reads a log into p50/p95/max per
+surface. Two limits of `input_ms`: an input answered only by a `Task` that
+completes later (a click that starts a command whose result redraws the
+surface) is charged to no frame — the frame that shows the result reads
+`null`; and an input on surface A answered by a NEW surface B (a click on
+the dock that opens its popup) is not attributed to B's first frame — A's
+own redraw, if any, carries it.
 
 The same measurement feeds a shell's own **slow-frame warning**: set
 [`Shell::SLOW_FRAME`] to a duration and [`Shell::slow_frame`] runs, on the UI
 thread, for every frame whose update + draw + present is at or over it,
-presented or not (`FrameReport`: window, unit, physical size, events, the
-three times, the outcome, the input's age). Nothing is timed unless the
-threshold is set or the trace is on.
+presented or not (`ewe::shell::FrameReport`: the surface once mapped, the
+window, the physical size, the events, the three times, the outcome, the
+input's age). Nothing is timed unless the threshold is set or the trace is
+on.
 
 `examples/shell-demo` is the whole thing in
 400 lines: a bar per output, Quick settings, a tray menu, a dock, the merged
