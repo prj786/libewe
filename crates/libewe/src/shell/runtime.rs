@@ -35,9 +35,14 @@ fn since_start() -> f64 {
 fn trace(event: &str, surface: &str, extra: serde_json::Value) {
     static ON: OnceLock<bool> = OnceLock::new();
     if *ON.get_or_init(|| std::env::var_os("EWE_SHELL_TRACE").is_some()) {
+        // `t`: the wall clock, as the frame trace's lines (`EWE_SHELL_TRACE=frames`) carry it
+        let t = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| (d.as_secs_f64() * 1000.0).round() / 1000.0)
+            .unwrap_or(0.0);
         eprintln!(
             "{}",
-            serde_json::json!({ "shell": event, "surface": surface, "ms": (since_start() * 10.0).round() / 10.0, "extra": extra })
+            serde_json::json!({ "shell": event, "surface": surface, "ms": (since_start() * 10.0).round() / 10.0, "t": t, "extra": extra })
         );
     }
 }
@@ -277,11 +282,17 @@ fn handle<S: Shell>(r: &mut Runtime<S>, message: Msg<S::Message>) -> Task<Msg<S:
             // ask the compositor about focus grabs before a panel needs one
             grab::start(|| Some(iced_exwlshell::get_wlconnection()));
             if let Some(sid) = r.id_of(id).cloned() {
+                // `win` is the iced window the frame trace names (`EWE_SHELL_TRACE=frames`)
+                let win = format!("{id:?}");
                 if !r.first_mapped {
                     r.first_mapped = true;
-                    trace("first-mapped", &sid.name, serde_json::json!({ "w": size.width, "h": size.height }));
+                    trace(
+                        "first-mapped",
+                        &sid.name,
+                        serde_json::json!({ "w": size.width, "h": size.height, "win": win }),
+                    );
                 } else {
-                    trace("mapped", &sid.name, serde_json::json!({ "w": size.width, "h": size.height }));
+                    trace("mapped", &sid.name, serde_json::json!({ "w": size.width, "h": size.height, "win": win }));
                 }
                 if let Some(l) = r.live.get_mut(&sid) {
                     l.mapped = true;

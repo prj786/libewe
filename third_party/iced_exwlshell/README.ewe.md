@@ -31,6 +31,12 @@ What was changed in this crate:
   field's text and caret (libewe's text field reports them) through this
   action to text-input-v3's `set_surrounding_text`. The `#[to_exwlshell_message]`
   macro does not know it; only libewe's runtime sends it.
+- **The frame trace** (`src/window.rs`, `handle_refresh_event`): with
+  `frames` in `EWE_SHELL_TRACE` one JSON line per draw (`"frame":"draw"`:
+  the unit and iced window, the physical size, `update_ms`, `draw_ms`,
+  `present_ms`, `presented`, and `input_ms` since the unit's earliest
+  unanswered input — `exwlshellev` keeps it); a draw that was not presented
+  and asked for no other frame clears that input.
 - A frame the renderer did not present (`src/window.rs`, `draw`: libewe's
   `iced_tiny_skia` skips a frame that is the one on screen and does not call
   `on_pre_present`): no frame callback is requested, the present slot is

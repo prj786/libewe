@@ -35,5 +35,14 @@ Changes (search for `ewe:`):
   and no frame callback follow it; a "next frame" refresh a widget asked for
   during that draw becomes a refresh 16 ms later (`iced_exwlshell` calls
   this) instead of drawing again at once in a loop.
+- **The frame trace** (`src/lib.rs`, `frames_traced`, `trace_ms`,
+  `trace_now`; the unit's `input_at` / `committed_at` / `input_for_frame`,
+  `input_age_ms`, `clear_input`): with `frames` in `EWE_SHELL_TRACE`, a
+  unit remembers the earliest pointer/keyboard/touch message it has not
+  presented yet, stamps the commit (`request_next_present`), and prints one
+  JSON line per frame callback (`"frame":"shown"`: ms since the commit and
+  since that input). A draw that presents nothing and asks for no other
+  frame forgets the input (`clear_input`, called by `iced_exwlshell`).
+  Nothing is read or kept while the variable is unset.
 - `Cargo.toml`: the `simpleshell` example and its dev-dependency are gone.
 - `LICENSE`: MIT, as the manifest says (the tarball ships no licence file).

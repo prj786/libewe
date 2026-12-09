@@ -739,9 +739,17 @@ Setters: `.on(output)`, `.layer(..)`, `.anchor(Edges::TOP | Edges::RIGHT)`,
   sent to the IM; a password field sends no text).
 
 `EWE_SHELL_TRACE=1` prints one JSON line per surface opened, mapped, changed
-and closed, with milliseconds since start. `examples/shell-demo` is the
-whole thing in 400 lines: a bar per output, Quick settings, a tray menu, a
-dock, the merged taskbar and the lock.
+and closed, with milliseconds since start (`ms`), the wall clock (`t`) and,
+once mapped, the iced window (`win`). `EWE_SHELL_TRACE=frames` adds the
+**frame trace**: one line per frame a surface drew (`"frame":"draw"` —
+`update_ms`, `draw_ms`, `present_ms`, whether it was `presented`, and
+`input_ms`: how long after its earliest unanswered input) and one per frame
+the compositor took (`"frame":"shown"` — `commit_ms` since the commit,
+`input_ms` since that input). The `unit` is the Wayland-side id, `win` the
+iced window of the mapped line. ewe-shell's `tools/frames.py` reads a log
+into p50/p95/max per surface. `examples/shell-demo` is the whole thing in
+400 lines: a bar per output, Quick settings, a tray menu, a dock, the merged
+taskbar and the lock.
 
 ### The shell's parts
 
