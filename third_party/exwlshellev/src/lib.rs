@@ -275,26 +275,69 @@ use std::fmt::Formatter;
 use std::time::Duration;
 use std::time::Instant;
 
+/// ewe: frame timing. A unit stamps its input and its commits only while
+/// this is on; the runtime (`iced_exwlshell`) turns it on at start when a
+/// frame report has a consumer — a slow-frame handler, or the frame trace
+/// (`frames_traced`). Off, nothing here runs and nothing is kept.
+static FRAME_TIMING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// ewe: turn frame timing on (never off: a consumer registers at start).
+pub fn enable_frame_timing() {
+    FRAME_TIMING.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// ewe: whether units stamp their input and commits (`enable_frame_timing`).
+#[inline]
+pub fn frame_timing() -> bool {
+    FRAME_TIMING.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// ewe: `EWE_SHELL_TRACE=frames` (a comma-separated list; `frames` in it) —
-/// one JSON line on stderr per frame a surface drew (`iced_exwlshell`,
-/// `"frame":"draw"`) and per frame the compositor took (here,
-/// `"frame":"shown"`: how long after its earliest unanswered input the
-/// surface committed, and how long after the commit the frame callback came).
-/// Off unless the variable names it.
+/// the frame trace: one JSON line on stderr per frame a surface drew
+/// (`"frame":"draw"`, printed by the consumer of the runtime's frame
+/// report) and per frame the compositor took (here, `"frame":"shown"`:
+/// how long after its earliest unanswered input the surface committed, and
+/// how long after the commit the frame callback came). Off unless the
+/// variable names it.
 pub fn frames_traced() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| std::env::var("EWE_SHELL_TRACE").is_ok_and(|v| v.split(',').any(|p| p.trim() == "frames")))
 }
 
-/// ewe: a JSON number or `null`, for the frame trace.
-pub fn trace_ms(v: Option<f64>) -> String {
-    v.map(|v| format!("{v:.2}")).unwrap_or_else(|| "null".into())
+/// ewe: milliseconds with two decimals, or `null`, as a frame trace field.
+pub struct Ms(pub Option<f64>);
+
+impl std::fmt::Display for Ms {
+    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+        match self.0 {
+            Some(v) => write!(f, "{v:.2}"),
+            None => f.write_str("null"),
+        }
+    }
 }
 
 /// ewe: the wall clock (UNIX seconds) every frame trace line carries, so a
 /// line can be set beside what a harness did and when.
 pub fn trace_now() -> f64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0)
+}
+
+/// ewe: one trace line in one `write(2)`: `f` formats it into a thread-local
+/// buffer (no allocation after the first line), it goes to stderr in one
+/// call, and a failed write (EPIPE: nobody reads) is ignored — never a
+/// panic on the UI thread.
+pub fn trace_line(f: impl FnOnce(&mut String)) {
+    use std::io::Write;
+    thread_local! {
+        static BUF: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
+    }
+    BUF.with(|b| {
+        let mut b = b.borrow_mut();
+        b.clear();
+        f(&mut b);
+        b.push('\n');
+        let _ = std::io::stderr().lock().write_all(b.as_bytes());
+    });
 }
 
 use crate::blur::{BlurOption, BlurRegion};
@@ -548,6 +591,7 @@ impl<T> ExWlShellStateBuilder<T> {
                 input_at: None,
                 committed_at: None,
                 input_for_frame: None,
+                frame_label: None,
             },
         }
     }
@@ -685,12 +729,16 @@ pub struct ExWlShellState<T> {
     request_flag: WindowStateUnitRequestFlag,
     present_available_state: PresentAvailableState,
     frame_callback: Option<WlCallback>,
-    /// ewe: frame tracing (`frames_traced`) — the earliest input the unit has
+    /// ewe: frame timing (`frame_timing`) — the earliest input the unit has
     /// not presented yet, when it last committed, and the input that commit
-    /// answered (reported when the frame callback comes).
+    /// answered (reported when the frame callback comes; a callback that
+    /// never comes is simply overwritten by the next commit's stamp). The
+    /// label is the runtime's name for the unit (its window id), so the
+    /// trace's shown line is keyed like its draw line.
     input_at: Option<Instant>,
     committed_at: Option<Instant>,
     input_for_frame: Option<Instant>,
+    frame_label: Option<String>,
 }
 
 /// wayland-rs sends nothing on drop.
@@ -1198,8 +1246,8 @@ impl<T: 'static> ExWlShellState<T> {
                 self.present_available_state = PresentAvailableState::Requested;
                 self.frame_callback =
                     Some(self.window.wl_surface.frame(&self.qh, (self.id, PresentAvailableState::Available)));
-                // ewe: frame tracing — the renderer commits right after this
-                if frames_traced() {
+                // ewe: frame timing — the renderer commits right after this
+                if frame_timing() {
                     self.committed_at = Some(Instant::now());
                     self.input_for_frame = self.input_at.take();
                 }
@@ -1208,13 +1256,13 @@ impl<T: 'static> ExWlShellState<T> {
         }
     }
 
-    /// ewe: frame tracing — milliseconds since the earliest input this unit
-    /// has not presented yet.
-    pub fn input_age_ms(&self) -> Option<f64> {
-        self.input_at.map(|t| t.elapsed().as_secs_f64() * 1000.0)
+    /// ewe: frame timing — how long ago the earliest input this unit has
+    /// not presented yet arrived.
+    pub fn input_age(&self) -> Option<Duration> {
+        self.input_at.map(|t| t.elapsed())
     }
 
-    /// ewe: frame tracing — the input was handled and nothing on screen
+    /// ewe: frame timing — the input was handled and nothing on screen
     /// changed: no frame will carry it. Unless the draw asked for another
     /// frame (a hover settles its look on the redraw after the event): then
     /// that one answers the input.
@@ -1222,6 +1270,12 @@ impl<T: 'static> ExWlShellState<T> {
         if self.request_flag.refresh == RefreshRequest::Wait {
             self.input_at = None;
         }
+    }
+
+    /// ewe: frame timing — the runtime's name for this unit (its window id),
+    /// printed as `win` on the trace's shown line.
+    pub fn set_frame_label(&mut self, label: String) {
+        self.frame_label = Some(label);
     }
 }
 
@@ -2665,18 +2719,25 @@ impl<T> Dispatch<WlCallback, (id::Id, PresentAvailableState)> for ExWlGlobalShel
         {
             unit.frame_callback = None;
             unit.present_available_state = data.1;
-            // ewe: frame tracing — the compositor took the frame
-            if frames_traced() {
+            // ewe: frame timing — the compositor took the frame
+            if frame_timing() {
                 let now = Instant::now();
                 let commit = unit.committed_at.take().map(|t| (now - t).as_secs_f64() * 1000.0);
                 let input = unit.input_for_frame.take().map(|t| (now - t).as_secs_f64() * 1000.0);
-                eprintln!(
-                    "{{\"frame\":\"shown\",\"t\":{:.3},\"unit\":\"{:?}\",\"commit_ms\":{},\"input_ms\":{}}}",
-                    trace_now(),
-                    data.0,
-                    trace_ms(commit),
-                    trace_ms(input)
-                );
+                if frames_traced() {
+                    let (t, id, label) = (trace_now(), data.0, unit.frame_label.as_deref());
+                    trace_line(|b| {
+                        use std::fmt::Write;
+                        let _ = write!(b, "{{\"frame\":\"shown\",\"t\":{t:.3},\"unit\":\"{id:?}\",\"win\":");
+                        match label {
+                            Some(l) => {
+                                let _ = write!(b, "\"{l}\"");
+                            }
+                            None => b.push_str("null"),
+                        }
+                        let _ = write!(b, ",\"commit_ms\":{},\"input_ms\":{}}}", Ms(commit), Ms(input));
+                    });
+                }
             }
         }
     }
@@ -2977,6 +3038,8 @@ impl<T: 'static, W: ExWlShellHandler<T>> ExWlEventLoop<T, W> {
         let process_window_state = |context: &mut Self| {
             let mut messages = Vec::new();
             std::mem::swap(&mut messages, &mut context.state.messages);
+            // ewe: frame timing — the units that got input in this batch
+            let mut input_units: Vec<id::Id> = Vec::new();
 
             for msg in messages {
                 match msg {
@@ -3154,38 +3217,47 @@ impl<T: 'static, W: ExWlShellHandler<T>> ExWlEventLoop<T, W> {
                         }
                     },
                     QueuedMessage::Targeted(id, message) => {
-                        // ewe: frame tracing — when the unit's earliest
-                        // unanswered input arrived
-                        if frames_traced()
+                        // ewe: frame timing — when the unit's earliest
+                        // unanswered input arrived (forgotten after the
+                        // normal dispatch below when it asked for no frame)
+                        if frame_timing()
                             && matches!(
                                 message,
                                 DispatchMessage::MouseMotion { .. }
                                     | DispatchMessage::MouseButton { .. }
+                                    | DispatchMessage::MouseEnter { .. }
                                     | DispatchMessage::Axis { .. }
                                     | DispatchMessage::KeyboardInput { .. }
                                     | DispatchMessage::TouchDown { .. }
+                                    | DispatchMessage::TouchUp { .. }
                                     | DispatchMessage::TouchMotion { .. }
                             )
-                            && let Some(unit) = context.state.shell_state_mut(id)
                         {
-                            unit.input_at.get_or_insert_with(Instant::now);
+                            if let Some(unit) = context.state.shell_state_mut(id) {
+                                unit.input_at.get_or_insert_with(Instant::now);
+                            }
+                            if !input_units.contains(&id) {
+                                input_units.push(id);
+                            }
                         }
                         context.handle_window_event(message.into(), id);
-                        // ewe: frame tracing — an input that asked for no
-                        // frame (a motion inside the same item) changes
-                        // nothing on screen: forget it, or the next real
-                        // frame would be charged for it
-                        if frames_traced()
-                            && let Some(unit) = context.state.shell_state_mut(id)
-                            && unit.request_flag.refresh == RefreshRequest::Wait
-                        {
-                            unit.input_at = None;
-                        }
                     }
                 }
             }
 
             context.call_normal_dispatch();
+            // ewe: frame timing — the normal dispatch is where the runtime's
+            // update decides whether a surface redraws (an event above was
+            // only queued): an input that asked for no frame (a motion
+            // inside the same item) changes nothing on screen, so it is
+            // forgotten here, or the next real frame would be charged for it
+            for id in input_units {
+                if let Some(unit) = context.state.shell_state_mut(id)
+                    && unit.request_flag.refresh == RefreshRequest::Wait
+                {
+                    unit.input_at = None;
+                }
+            }
             loop {
                 let mut pending_requests = vec![];
                 std::mem::swap(&mut context.state.pending_requests, &mut pending_requests);
