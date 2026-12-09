@@ -28,6 +28,10 @@ jiff = "1"
 # image decoding off the UI thread (already in the tree through iced's `image`
 # feature; named here so the formats ewe decodes are explicit)
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp"] }
+# app icons rasterised once per process (`widget::app_icon`): the same resvg
+# and tiny-skia iced's software renderer draws with
+resvg = { version = "0.45", default-features = false }
+tiny-skia = { version = "0.11", default-features = false, features = ["std", "simd"] }
 # freedesktop thumbnail names are the MD5 of the file URI (digest and friends
 # are already in the tree through sha2)
 md-5 = "0.10"
