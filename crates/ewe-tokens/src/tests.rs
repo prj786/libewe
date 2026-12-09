@@ -197,3 +197,35 @@ fn builtins_are_the_engines_ewe_dark_and_ewe_light() {
         assert_eq!(Tokens::from_json(&json).as_ref(), Some(t), "{slug}");
     }
 }
+
+#[test]
+fn the_lock_look_is_ewe_dark_in_the_persons_look() {
+    let d = tempfile::tempdir().unwrap();
+    let conf = d.path().join("ewe.conf");
+    // someone on Ewe Light with a blue accent, larger text and more contrast
+    std::fs::write(
+        &conf,
+        "[desktop.theme]\nscheme = \"ewe-light\"\naccent = \"#2f7fe0\"\n\n[desktop.accessibility]\ntext_scale = 130\nincrease_contrast = true\n",
+    )
+    .unwrap();
+    let t = Tokens::ewe_dark_look(&conf);
+    assert_eq!(t.mode, Mode::Dark, "always dark");
+    assert_eq!(t.scheme.slug, "ewe-dark");
+    assert_ne!(t.color.accent, Tokens::ewe_dark().color.accent, "the person's accent, not Ewellow");
+    assert_eq!(t.accessibility.text_scale, 130.0, "their text size (percent)");
+    assert!(t.accessibility.increase_contrast, "their contrast");
+    assert_eq!(
+        t.color.surface_base,
+        {
+            let mut plain = d.path().join("plain.conf");
+            std::fs::write(&plain, "[desktop.theme]\naccent = \"#2f7fe0\"\n").unwrap();
+            plain = plain.canonicalize().unwrap();
+            Tokens::ewe_dark_look(&plain).color.surface_base
+        },
+        "Ewe Dark's surfaces, whatever the scheme"
+    );
+    // no ewe.conf at all: plain Ewe Dark
+    let none = Tokens::ewe_dark_look(&d.path().join("missing.conf"));
+    assert_eq!(none.color.accent, Tokens::ewe_dark().color.accent);
+    assert_eq!(none.mode, Mode::Dark);
+}

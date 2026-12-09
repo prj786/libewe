@@ -58,6 +58,24 @@ pub enum AuthResult {
     Error(String),
 }
 
+/// One check's answer with what PAM said on the way ([`Checker::reporting`]):
+/// `{"result": "locked", "said": ["The account is locked …", "(9 minutes left to unlock)"]}`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Answer {
+    /// The verdict.
+    #[serde(flatten)]
+    pub result: AuthResult,
+    /// PAM's info and error texts, as written; empty for most answers.
+    /// Never the password, never a prompt.
+    pub said: Vec<String>,
+}
+
+impl From<AuthResult> for Answer {
+    fn from(result: AuthResult) -> Answer {
+        Answer { result, said: Vec::new() }
+    }
+}
+
 /// `ewe-lock` when it is installed, else the system's `login`.
 pub fn service_name(ewe_lock_exists: bool) -> &'static str {
     if ewe_lock_exists { "ewe-lock" } else { "login" }

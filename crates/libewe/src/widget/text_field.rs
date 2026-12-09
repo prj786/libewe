@@ -59,6 +59,8 @@ pub struct TextField<'a, Message> {
     borderless: bool,
     padding_x: Option<f32>,
     bare: bool,
+    active: bool,
+    over_wallpaper: bool,
     id: Option<iced::widget::Id>,
     width: Length,
     props: FieldProps,
@@ -88,6 +90,8 @@ pub fn text_field<'a, Message>(placeholder: impl Into<String>, value: impl Into<
         borderless: false,
         padding_x: None,
         bare: false,
+        active: false,
+        over_wallpaper: false,
         id: None,
         width: Length::Fill,
         props: FieldProps::default(),
@@ -204,6 +208,19 @@ impl<'a, Message: Clone + 'a> TextField<'a, Message> {
         self.bare = bare;
         self
     }
+    /// Drawn focused (`focus-ring`) whatever the keyboard does: a field whose
+    /// keys come from elsewhere — the lock screen's password, typed on any
+    /// output and shown on every one.
+    pub fn active(mut self, active: bool) -> Self {
+        self.active = active;
+        self
+    }
+    /// The well at 70 % so the picture behind shows through
+    /// (`.ewe-lock__login .ewe-input`: the lock screen, over the wallpaper).
+    pub fn over_wallpaper(mut self, over: bool) -> Self {
+        self.over_wallpaper = over;
+        self
+    }
     pub fn id(mut self, id: impl Into<iced::widget::Id>) -> Self {
         self.id = Some(id.into());
         self
@@ -292,6 +309,8 @@ impl<'a, Message: Clone + 'a> From<TextField<'a, Message>> for Element<'a, Messa
             disabled,
             borderless: f.borderless,
             bare: f.bare,
+            active: f.active,
+            over_wallpaper: f.over_wallpaper,
             ..Look::default()
         });
         let side = f.padding_x.unwrap_or(m.padding_x);

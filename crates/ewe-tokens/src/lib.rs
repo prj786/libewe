@@ -706,6 +706,17 @@ impl Tokens {
         Tokens::read(&tokens_path()).unwrap_or_else(|| Tokens::ewe_dark().clone())
     }
 
+    /// Ewe Dark in the person's look, from `ewe.conf` at `conf`
+    /// ([`ewe_theme::ewe_dark_look_json`]): what the lock screen and the
+    /// power menu are drawn with, whatever the scheme. A missing or broken
+    /// file gives the defaults' (plain Ewe Dark).
+    pub fn ewe_dark_look(conf: &Path) -> Tokens {
+        let (cfg, _) = ewe_theme::read_conf(&conf.to_string_lossy());
+        let v: Value =
+            serde_json::from_str(&ewe_theme::ewe_dark_look_json(&cfg)).expect("the engine writes valid JSON");
+        Tokens::from_value_onto(&v, Tokens::ewe_dark()).expect("the engine writes a v3 token file")
+    }
+
     /// Read a token file; `None` when it is missing, unreadable or not version 3.
     pub fn read(path: &Path) -> Option<Tokens> {
         let text = std::fs::read_to_string(path).ok()?;

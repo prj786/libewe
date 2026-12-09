@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use zeroize::Zeroizing;
 
-use super::{AuthResult, Choice, choose, current_user, service_name};
+use super::{Answer, AuthResult, Choice, choose, current_user, service_name};
 
 /// How long a wrong answer is held back.
 pub const WRONG_DELAY: Duration = Duration::from_secs(1);
@@ -17,6 +17,14 @@ pub const WRONG_DELAY: Duration = Duration::from_secs(1);
 pub trait Authenticator: Send {
     /// Checks `password` for `user`. Never returns `Busy`.
     fn check(&mut self, user: &str, password: &[u8]) -> AuthResult;
+
+    /// What the stack said during the last check — PAM's info and error
+    /// texts, as written ("The account is locked due to 3 failed logins.",
+    /// "(9 minutes left to unlock)") — for the lock screen's message line.
+    /// Never the password, never a prompt.
+    fn said(&mut self) -> Vec<String> {
+        Vec::new()
+    }
 }
 
 /// The authenticator [`choose`] picks: the fake with `EWE_FAKE_DIR`, PAM
@@ -35,12 +43,13 @@ pub fn authenticator() -> Box<dyn Authenticator> {
 pub struct FakeAuthenticator {
     dir: PathBuf,
     wrong_in_a_row: u32,
+    locked: bool,
 }
 
 impl FakeAuthenticator {
     /// The fake in `dir` (`password`, `calls`).
     pub fn new(dir: PathBuf) -> Self {
-        FakeAuthenticator { dir, wrong_in_a_row: 0 }
+        FakeAuthenticator { dir, wrong_in_a_row: 0, locked: false }
     }
 
     fn record(&self, word: &str) {
@@ -66,7 +75,17 @@ impl Authenticator for FakeAuthenticator {
         if !locked {
             self.wrong_in_a_row += 1;
         }
-        if self.wrong_in_a_row >= 3 { AuthResult::Locked } else { AuthResult::Wrong }
+        self.locked = self.wrong_in_a_row >= 3;
+        if self.locked { AuthResult::Locked } else { AuthResult::Wrong }
+    }
+
+    /// faillock's two lines once it locked, as Arch's `system-auth` says them.
+    fn said(&mut self) -> Vec<String> {
+        if self.locked {
+            vec!["The account is locked due to 3 failed logins.".into(), "(10 minutes left to unlock)".into()]
+        } else {
+            Vec::new()
+        }
     }
 }
 
@@ -123,7 +142,10 @@ mod ffi {
 /// one check).
 struct ConvData<'a> {
     password: &'a [u8],
+    /// Lowercased, to spot faillock.
     texts: Vec<String>,
+    /// As written, for the person.
+    said: Vec<String>,
 }
 
 extern "C" fn converse(
@@ -172,7 +194,9 @@ extern "C" fn converse(
                 }
                 ffi::ERROR_MSG | ffi::TEXT_INFO => {
                     if !msg.msg.is_null() {
-                        data.texts.push(CStr::from_ptr(msg.msg).to_string_lossy().to_lowercase());
+                        let text = CStr::from_ptr(msg.msg).to_string_lossy();
+                        data.texts.push(text.to_lowercase());
+                        data.said.push(text.trim().to_owned());
                     }
                 }
                 // echo-on prompts and anything unknown: refuse, never guess an answer
@@ -190,13 +214,14 @@ extern "C" fn converse(
 /// Real PAM.
 pub struct PamAuthenticator {
     service: CString,
+    said: Vec<String>,
 }
 
 impl PamAuthenticator {
     /// Picks the service name; does not touch PAM.
     pub fn new() -> Self {
         let name = service_name(Path::new("/etc/pam.d/ewe-lock").exists());
-        PamAuthenticator { service: CString::new(name).unwrap_or_default() }
+        PamAuthenticator { service: CString::new(name).unwrap_or_default(), said: Vec::new() }
     }
 }
 
@@ -225,7 +250,8 @@ impl Authenticator for PamAuthenticator {
         if password.contains(&0) {
             return AuthResult::Wrong; // cannot be a C string, so cannot be the password
         }
-        let mut data = ConvData { password, texts: Vec::new() };
+        self.said.clear();
+        let mut data = ConvData { password, texts: Vec::new(), said: Vec::new() };
         let conv = ffi::PamConv { conv: converse, appdata: &mut data as *mut ConvData as *mut c_void };
         let mut handle: *mut c_void = std::ptr::null_mut();
         // SAFETY: plain libpam calls; `conv` and `data` outlive the handle (pam_end below).
@@ -248,8 +274,13 @@ impl Authenticator for PamAuthenticator {
                 }
             }
             ffi::pam_end(handle, rc);
+            self.said = std::mem::take(&mut data.said);
             result
         }
+    }
+
+    fn said(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.said)
     }
 }
 
@@ -262,7 +293,7 @@ type Job = Zeroizing<Vec<u8>>;
 pub struct Checker {
     tx: mpsc::Sender<Job>,
     busy: Arc<AtomicBool>,
-    on_result: Arc<dyn Fn(AuthResult) + Send + Sync>,
+    on_answer: Arc<dyn Fn(Answer) + Send + Sync>,
 }
 
 impl std::fmt::Debug for Checker {
@@ -279,14 +310,24 @@ impl Checker {
 
     /// With an authenticator and wrong-answer delay of your own (tests).
     pub fn with(
-        mut authenticator: Box<dyn Authenticator>,
+        authenticator: Box<dyn Authenticator>,
         wrong_delay: Duration,
         on_result: impl Fn(AuthResult) + Send + Sync + 'static,
     ) -> Checker {
+        Checker::reporting(authenticator, wrong_delay, move |a: Answer| on_result(a.result))
+    }
+
+    /// Like [`Checker::with`], answering with what PAM said too
+    /// ([`Answer::said`]: the lock screen's message line).
+    pub fn reporting(
+        mut authenticator: Box<dyn Authenticator>,
+        wrong_delay: Duration,
+        on_answer: impl Fn(Answer) + Send + Sync + 'static,
+    ) -> Checker {
         let (tx, rx) = mpsc::channel::<Job>();
         let busy = Arc::new(AtomicBool::new(false));
-        let on_result: Arc<dyn Fn(AuthResult) + Send + Sync> = Arc::new(on_result);
-        let (worker_busy, worker_emit) = (busy.clone(), on_result.clone());
+        let on_answer: Arc<dyn Fn(Answer) + Send + Sync> = Arc::new(on_answer);
+        let (worker_busy, worker_emit) = (busy.clone(), on_answer.clone());
         let _ = std::thread::Builder::new().name("ewe-pam".into()).spawn(move || {
             let user = current_user();
             while let Ok(password) = rx.recv() {
@@ -295,26 +336,27 @@ impl Checker {
                     None => AuthResult::Error("cannot find the current user".into()),
                 };
                 drop(password); // zeroized
+                let said = authenticator.said();
                 if result == AuthResult::Wrong {
                     std::thread::sleep(wrong_delay);
                 }
                 worker_busy.store(false, Ordering::SeqCst); // before the answer: the UI may retry at once
-                worker_emit(result);
+                worker_emit(Answer { result, said });
             }
         });
-        Checker { tx, busy, on_result }
+        Checker { tx, busy, on_answer }
     }
 
     /// Starts a check; the answer comes through the callback. While one is
     /// running it answers `Busy` at once and drops (wipes) the password.
     pub fn check(&self, password: Zeroizing<Vec<u8>>) {
         if self.busy.swap(true, Ordering::SeqCst) {
-            (self.on_result)(AuthResult::Busy);
+            (self.on_answer)(Answer::from(AuthResult::Busy));
             return;
         }
         if self.tx.send(password).is_err() {
             self.busy.store(false, Ordering::SeqCst);
-            (self.on_result)(AuthResult::Error("the check's thread is gone".into()));
+            (self.on_answer)(Answer::from(AuthResult::Error("the check's thread is gone".into())));
         }
     }
 
@@ -386,6 +428,34 @@ mod tests {
             c.check(pw(p));
             assert_eq!(next(&rx), want);
         }
+    }
+
+    #[test]
+    fn what_pam_said_comes_with_the_answer() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(d.path().join("password"), "x").unwrap();
+        let (tx, rx) = channel();
+        let c = Checker::reporting(Box::new(FakeAuthenticator::new(d.path().into())), Duration::ZERO, move |a| {
+            let _ = tx.send(a);
+        });
+        let next = || rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        for p in ["a", "b"] {
+            c.check(pw(p));
+            assert_eq!(next(), Answer::from(AuthResult::Wrong), "nothing said on a plain wrong answer");
+        }
+        c.check(pw("c"));
+        let a = next();
+        assert_eq!(a.result, AuthResult::Locked);
+        assert_eq!(a.said, ["The account is locked due to 3 failed logins.", "(10 minutes left to unlock)"]);
+        assert_eq!(
+            serde_json::to_value(&a).unwrap(),
+            serde_json::json!({"result": "locked", "said": ["The account is locked due to 3 failed logins.", "(10 minutes left to unlock)"]})
+        );
+        let e = Answer::from(AuthResult::Error("no such service".into()));
+        assert_eq!(
+            serde_json::to_value(&e).unwrap(),
+            serde_json::json!({"result": "error", "message": "no such service", "said": []})
+        );
     }
 
     #[test]
