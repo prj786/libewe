@@ -1428,6 +1428,9 @@ pub struct ExWlGlobalShellState<T = ()> {
     repeat_delay: Option<KeyboardTokenState>,
     to_remove_tokens: Vec<RegistrationToken>,
     closed_ids: Vec<id::Id>,
+    /// ewe: frame timing — the units that got input in the batch being
+    /// processed (kept across batches: no allocation per batch)
+    input_units: Vec<id::Id>,
 
     to_be_released_key: Option<VirtualKeyRelease>,
 
@@ -2162,6 +2165,7 @@ impl<T: 'static> ExWlGlobalShellState<T> {
                 to_remove_tokens: Vec::new(),
                 to_be_released_key: None,
                 closed_ids: Vec::new(),
+                input_units: Vec::new(),
 
                 last_wloutput: None,
                 last_unit_index: 0,
@@ -3039,7 +3043,7 @@ impl<T: 'static, W: ExWlShellHandler<T>> ExWlEventLoop<T, W> {
             let mut messages = Vec::new();
             std::mem::swap(&mut messages, &mut context.state.messages);
             // ewe: frame timing — the units that got input in this batch
-            let mut input_units: Vec<id::Id> = Vec::new();
+            context.state.input_units.clear();
 
             for msg in messages {
                 match msg {
@@ -3236,8 +3240,8 @@ impl<T: 'static, W: ExWlShellHandler<T>> ExWlEventLoop<T, W> {
                             if let Some(unit) = context.state.shell_state_mut(id) {
                                 unit.input_at.get_or_insert_with(Instant::now);
                             }
-                            if !input_units.contains(&id) {
-                                input_units.push(id);
+                            if !context.state.input_units.contains(&id) {
+                                context.state.input_units.push(id);
                             }
                         }
                         context.handle_window_event(message.into(), id);
@@ -3251,13 +3255,15 @@ impl<T: 'static, W: ExWlShellHandler<T>> ExWlEventLoop<T, W> {
             // only queued): an input that asked for no frame (a motion
             // inside the same item) changes nothing on screen, so it is
             // forgotten here, or the next real frame would be charged for it
-            for id in input_units {
+            for i in 0..context.state.input_units.len() {
+                let id = context.state.input_units[i];
                 if let Some(unit) = context.state.shell_state_mut(id)
                     && unit.request_flag.refresh == RefreshRequest::Wait
                 {
                     unit.input_at = None;
                 }
             }
+            context.state.input_units.clear();
             loop {
                 let mut pending_requests = vec![];
                 std::mem::swap(&mut context.state.pending_requests, &mut pending_requests);
