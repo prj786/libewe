@@ -2925,15 +2925,18 @@ impl<T: 'static, W: ExWlShellHandler<T>> ExWlEventLoop<T, W> {
         let qh = self.state.queue_handle.clone();
 
         /// `refused`: the lock these surfaces were asked for was refused
-        /// (`finished` before `locked`), so the compositor never created
-        /// them — they are dropped without a request (ewe, see
-        /// `ExWlShellState::role_unbound`).
+        /// (`finished` before `locked`). Those the compositor never
+        /// configured were never created (Hyprland) — dropped without a
+        /// request (ewe, see `ExWlShellState::role_unbound`); one it did
+        /// configure is destroyed as usual (a compositor that made it first).
         fn remove_lock_units<T>(window_state: &mut ExWlGlobalShellState<T>, refused: bool) {
             for mut removed in window_state.shells.extract_if(.., |unit| unit.is_lock()) {
                 if window_state.keyboard_focus.as_ref() == Some(&removed.window.wl_surface) {
                     window_state.keyboard_focus = None;
                 }
-                removed.role_unbound = refused;
+                // a lock surface the compositor configured exists (its role is
+                // live): only one it never answered is unbound
+                removed.role_unbound = refused && !removed.configured;
                 window_state.closed_ids.push(removed.id);
             }
         }
