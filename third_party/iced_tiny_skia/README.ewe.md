@@ -57,7 +57,9 @@ The crates.io release of iced's software renderer with these changes:
   its content or font changes — the buffer is never mutated) at the same
   place, colour and clip; a group of live primitives is the same when its
   clip, transformation and primitives (path, paint, stroke; they derive
-  `PartialEq`) are. Unit tests at the end of `layer.rs` pin both.
+  `PartialEq`) are. libewe's `crates/libewe/tests/damage.rs` pins both (this
+  crate is outside the workspace, so its own tests would not run in CI);
+  `Item` is exported for it.
 
 Search for `ewe:` to see the changes. libewe's workspace and the apps built on
 it patch crates.io with this copy (`[patch.crates-io]`) until iced ships the
