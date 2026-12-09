@@ -668,9 +668,10 @@ fn margin_of(p: &LayerProps) -> Margin {
     Margin { top, right, bottom, left }
 }
 
-/// A popup `space-xs` off its anchor, on the side `placement` says.
+/// A popup `p.gap` off its anchor (`space-xs` unless the surface said), on
+/// the side `placement` says.
 fn popup_settings(parent: window::Id, p: &PopupProps) -> IcedNewPopupSettings {
-    let gap = theme::tokens().size.space_xs.round() as i32;
+    let gap = p.gap;
     let [x, y, w, h] = p.anchor;
     let (anchor, gravity, rect_y) = match p.placement {
         Placement::Below => (PopupAnchor::BottomLeft, PopupGravity::BottomRight, y),

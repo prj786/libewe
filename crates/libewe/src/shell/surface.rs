@@ -217,6 +217,7 @@ pub struct Surface<Message> {
     pub(crate) parent: Option<SurfaceId>,
     pub(crate) anchor: Option<String>,
     pub(crate) placement: Placement,
+    pub(crate) gap: Option<f32>,
 }
 
 impl<Message> Surface<Message> {
@@ -274,6 +275,7 @@ impl<Message> Surface<Message> {
             parent: None,
             anchor: None,
             placement: Placement::Below,
+            gap: None,
         }
     }
 
@@ -439,6 +441,14 @@ impl<Message> Surface<Message> {
     /// Where a popup opens against its anchor.
     pub fn placement(mut self, placement: Placement) -> Self {
         self.placement = placement;
+        self
+    }
+
+    /// How far a popup opens from its anchor, in logical pixels (`space-xs`
+    /// unless said: the dock's apps panel keeps `space-s + space-xs` above
+    /// the pill, whose padding its anchor sits inside).
+    pub fn gap(mut self, px: f32) -> Self {
+        self.gap = Some(px);
         self
     }
 
