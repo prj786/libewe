@@ -325,6 +325,10 @@ impl<Message> Widget<Message, Theme, Renderer> for Typeset<'_> {
         let version = font_system().read().expect("font system").version();
         if state.key.as_ref() != Some(&key) || state.version != Some(version) {
             let (buffer, size, version) = shape(&key);
+            // the renderer knows this buffer by its pointer (`Layer::damage`
+            // in iced_tiny_skia: the same `Arc` at the same place is the
+            // same text, no repaint): never mutate it — a change is a new
+            // `Arc`, as here
             state.buffer = Some(Arc::new(buffer));
             state.size = size;
             state.version = Some(version);

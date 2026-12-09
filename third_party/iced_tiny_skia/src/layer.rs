@@ -311,10 +311,20 @@ impl Layer {
                         && bounds_a == bounds_b
                         && transformation_a == transformation_b
                 }
-                // ewe: a path drawn live each frame (an icon's strokes, a
-                // spinner's arc) is the same path when its points and paint
-                // are — before, every frame with one on it was damage
-                (Item::Live(a), Item::Live(b)) => a == b,
+                // ewe: paths drawn live each frame (an icon's strokes, a
+                // spinner's arc, a progress ring — `draw_primitive_group`,
+                // what every live `Geometry` comes to; nothing pushes
+                // `Item::Live` here) are the same paths when their points,
+                // paint and clip are — before, every frame with one on it
+                // was damage
+                (
+                    Item::Group(a, bounds_a, transformation_a),
+                    Item::Group(b, bounds_b, transformation_b),
+                ) => {
+                    bounds_a == bounds_b
+                        && transformation_a == transformation_b
+                        && a == b
+                }
                 _ => false,
             },
         );
@@ -450,5 +460,90 @@ impl<T> Item<T> {
             Item::Group(group, _, _) => group.as_slice(),
             Item::Cached(cache, _, _) => cache,
         }
+    }
+}
+
+// ewe: the damage comparison, pinned (what `present` skips a frame on).
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::graphics::text::Raw;
+
+    fn layer() -> Layer {
+        Layer {
+            bounds: Rectangle::with_size(core::Size::new(400.0, 40.0)),
+            quads: Vec::new(),
+            primitives: Vec::new(),
+            images: Vec::new(),
+            text: Vec::new(),
+        }
+    }
+
+    fn raw(buffer: &Arc<cosmic_text::Buffer>, color: Color) -> Item<Text> {
+        Item::Live(Text::Raw {
+            raw: Raw {
+                buffer: Arc::downgrade(buffer),
+                position: Point::new(10.0, 5.0),
+                color,
+                clip_bounds: Rectangle::with_size(core::Size::new(
+                    100.0, 30.0,
+                )),
+            },
+            transformation: Transformation::IDENTITY,
+        })
+    }
+
+    fn buffer() -> Arc<cosmic_text::Buffer> {
+        Arc::new(cosmic_text::Buffer::new_empty(cosmic_text::Metrics::new(
+            13.0, 18.0,
+        )))
+    }
+
+    #[test]
+    fn the_same_raw_text_is_no_damage() {
+        let b = buffer();
+        let (mut a, mut c) = (layer(), layer());
+        a.text.push(raw(&b, Color::WHITE));
+        c.text.push(raw(&b, Color::WHITE));
+        assert!(Layer::damage(&a, &c).is_empty());
+    }
+
+    #[test]
+    fn another_buffer_or_colour_is_damage() {
+        let b = buffer();
+        let mut a = layer();
+        a.text.push(raw(&b, Color::WHITE));
+        let mut other = layer();
+        other.text.push(raw(&buffer(), Color::WHITE));
+        assert!(!Layer::damage(&a, &other).is_empty(), "another buffer");
+        let mut recoloured = layer();
+        recoloured.text.push(raw(&b, Color::BLACK));
+        assert!(!Layer::damage(&a, &recoloured).is_empty(), "another colour");
+    }
+
+    fn group(x: f32) -> Item<Primitive> {
+        let path = tiny_skia::PathBuilder::from_rect(
+            tiny_skia::Rect::from_xywh(x, 0.0, 20.0, 20.0).unwrap(),
+        );
+        Item::Group(
+            vec![Primitive::Fill {
+                path,
+                paint: tiny_skia::Paint::default(),
+                rule: tiny_skia::FillRule::Winding,
+            }],
+            Rectangle::with_size(core::Size::new(400.0, 40.0)),
+            Transformation::IDENTITY,
+        )
+    }
+
+    #[test]
+    fn equal_live_paths_are_no_damage_and_moved_ones_are() {
+        let (mut a, mut c) = (layer(), layer());
+        a.primitives.push(group(5.0));
+        c.primitives.push(group(5.0));
+        assert!(Layer::damage(&a, &c).is_empty());
+        let mut moved = layer();
+        moved.primitives.push(group(6.0));
+        assert!(!Layer::damage(&a, &moved).is_empty());
     }
 }
