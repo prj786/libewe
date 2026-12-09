@@ -33,6 +33,11 @@ pub(crate) struct PopupProps {
     pub anchor: [i32; 4],
     pub size: (u32, u32),
     pub placement: Placement,
+    /// Between the anchor and the popup, whole pixels.
+    pub gap: i32,
+    /// Whether `NewPopUp` requests an `xdg_popup` grab (skipped when
+    /// `hyprland-focus-grab-v1` manages `close_on_outside_click` instead).
+    pub grab: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -126,6 +131,8 @@ pub(crate) fn resolve<M>(
             anchor: [a.x.round() as i32, a.y.round() as i32, whole(a.width) as i32, whole(a.height) as i32],
             size: (w.unwrap_or(1), h.unwrap_or(1)),
             placement: spec.placement,
+            gap: spec.gap.unwrap_or_else(|| crate::theme::tokens().size.space_xs).round() as i32,
+            grab: !spec.close_on_outside_click,
         })
     } else {
         let mut edges = spec.edges;
