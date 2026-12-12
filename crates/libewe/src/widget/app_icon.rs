@@ -121,7 +121,7 @@ fn rendered() -> &'static Mutex<Rendered> {
 }
 
 /// The pixels of the icon file `path` for an icon `px` logical pixels wide
-/// (rendered at [`LOOKUP_SCALE`] times that, as the file was looked up),
+/// (rendered at 2× that, as the file was looked up),
 /// cached for the process; `None` for a file iced cannot draw.
 ///
 /// Every surface has a renderer of its own, and a surface is destroyed when
