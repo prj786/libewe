@@ -25,6 +25,12 @@ serde = { version = "1", features = ["derive"] }
 # ewe::test: the simulator, pinned schemes, screenshots and goldens (tests and examples only)
 libewe = {{libewe_test}}
 
+# Required by libewe: its copy of clipboard_wayland, through which libewe serves
+# iced's text clipboard itself — the app keeps ONE Wayland data device, which is
+# what Hyprland needs to offer it drops from other apps. Same source as libewe.
+[patch.crates-io]
+clipboard_wayland = {{clipboard_wayland}}
+
 [profile.release]
 lto = "thin"
 codegen-units = 1

@@ -25,6 +25,7 @@ exclude = [
     "third_party/exwlshellev",
     "third_party/iced_exwlshell_macros",
     "third_party/iced_wayland_subscriber",
+    "third_party/clipboard_wayland",
 ]
 
 [workspace.package]
@@ -60,3 +61,9 @@ iced_tiny_skia = { path = "third_party/iced_tiny_skia" }
 # surfaces (`ewe::shell`) can be see-through (third_party/softbuffer/README.ewe.md).
 # Apps built on libewe add the same line until softbuffer releases AlphaMode.
 softbuffer = { path = "third_party/softbuffer" }
+# iced's Wayland text clipboard served by libewe's transfer worker, so an app
+# has ONE wl_data_device: Hyprland offers drags (and the selection) to the
+# first data device of a client only, and smithay-clipboard's came first
+# (third_party/clipboard_wayland/README.ewe.md). Required: libewe calls its
+# `set_backend`, so an app without this line does not build.
+clipboard_wayland = { path = "third_party/clipboard_wayland" }

@@ -1,8 +1,9 @@
 //! The transfer worker: one thread on the app's own `wl_display` with its
-//! own event queue, seat bindings and `wl_data_device` (what
-//! smithay-clipboard does for iced's text clipboard). It serves drops in,
-//! drags out and the files clipboard, and never blocks on another client: every
-//! pipe is read or written non-blocking from the loop, reads time out.
+//! own event queue, seat bindings, `wl_data_device` and primary selection
+//! device — the app's only ones. It serves drops in, drags out, the files
+//! clipboard and iced's text clipboard (in smithay-clipboard's place, see
+//! `transfer::serve_text_clipboard`), and never blocks on another client:
+//! every pipe is read or written non-blocking from the loop, reads time out.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -10,6 +11,7 @@ use std::io::{ErrorKind, Read, Write};
 use std::os::fd::{AsRawFd, BorrowedFd};
 use std::path::PathBuf;
 use std::rc::Rc;
+use std::sync::mpsc;
 use std::time::Duration;
 
 use iced::futures::channel::oneshot;
@@ -20,6 +22,9 @@ use sctk::data_device_manager::data_offer::{DataOfferHandler, DragOffer, Selecti
 use sctk::data_device_manager::data_source::{CopyPasteSource, DataSourceHandler, DragSource};
 use sctk::data_device_manager::{DataDeviceManagerState, ReadPipe, WritePipe};
 use sctk::output::{OutputHandler, OutputState};
+use sctk::primary_selection::PrimarySelectionManagerState;
+use sctk::primary_selection::device::{PrimarySelectionDevice, PrimarySelectionDeviceHandler};
+use sctk::primary_selection::selection::{PrimarySelectionSource, PrimarySelectionSourceHandler};
 use sctk::reexports::calloop;
 use sctk::reexports::calloop::channel::{self, Channel};
 use sctk::reexports::calloop::timer::{TimeoutAction, Timer};
@@ -38,14 +43,16 @@ use sctk::reexports::client::protocol::wl_seat::WlSeat;
 use sctk::reexports::client::protocol::wl_shm;
 use sctk::reexports::client::protocol::wl_surface::WlSurface;
 use sctk::reexports::client::{Connection, Dispatch, Proxy, QueueHandle};
+use sctk::reexports::protocols::wp::primary_selection::zv1::client::zwp_primary_selection_device_v1::ZwpPrimarySelectionDeviceV1;
+use sctk::reexports::protocols::wp::primary_selection::zv1::client::zwp_primary_selection_source_v1::ZwpPrimarySelectionSourceV1;
 use sctk::registry::{ProvidesRegistryState, RegistryState};
 use sctk::seat::pointer::{PointerData, PointerEvent, PointerEventKind, PointerHandler};
 use sctk::seat::{Capability, SeatHandler, SeatState};
 use sctk::shm::slot::{Buffer, SlotPool};
 use sctk::shm::{Shm, ShmHandler};
 use sctk::{
-    delegate_compositor, delegate_data_device, delegate_output, delegate_pointer, delegate_registry, delegate_seat,
-    delegate_shm, registry_handlers,
+    delegate_compositor, delegate_data_device, delegate_output, delegate_pointer, delegate_primary_selection,
+    delegate_registry, delegate_seat, delegate_shm, registry_handlers,
 };
 use smithay_client_toolkit as sctk;
 
@@ -66,6 +73,12 @@ const MAX_READ: usize = 16 * 1024 * 1024;
 /// How long a `start_drag` gets to take effect (the compositor takes the
 /// pointer away from us the moment it does) before it counts as ignored.
 const START_TIMEOUT: Duration = Duration::from_millis(500);
+
+/// How long a source gets to deliver text for iced's clipboard. iced reads
+/// the clipboard on the UI thread and waits (`transfer::TEXT_WAIT` is this
+/// and a margin): a source that never writes freezes the window this long,
+/// not forever (smithay-clipboard waited without end).
+pub(crate) const TEXT_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// What the app asks the worker to do.
 pub(crate) enum Command {
@@ -89,6 +102,19 @@ pub(crate) enum Command {
     PasteFiles {
         reply: oneshot::Sender<Option<FilesClip>>,
     },
+    /// iced's clipboard: put text on the selection (`primary`: the primary
+    /// selection).
+    StoreText {
+        primary: bool,
+        text: String,
+    },
+    /// iced's clipboard: the selection's text, `None` when it holds none,
+    /// the app has no keyboard focus, or the source did not deliver in
+    /// [`TEXT_TIMEOUT`]. A std channel: the UI thread blocks on it.
+    LoadText {
+        primary: bool,
+        reply: mpsc::Sender<Option<String>>,
+    },
 }
 
 /// The handle the app side keeps.
@@ -100,6 +126,13 @@ pub(crate) struct Worker {
 impl Worker {
     pub(crate) fn send(&self, c: Command) {
         let _ = self.tx.send(c);
+    }
+
+    /// A worker that has gone (its thread ended): every command is dropped.
+    #[cfg(test)]
+    pub(crate) fn gone() -> Worker {
+        let (tx, _) = channel::channel();
+        Worker { tx }
     }
 }
 
@@ -152,6 +185,8 @@ struct Seat {
     keyboard: Option<WlKeyboard>,
     pointer: Option<WlPointer>,
     device: Option<DataDevice>,
+    /// The primary selection's device, when the compositor has the protocol.
+    primary_device: Option<PrimarySelectionDevice>,
     /// The latest input serial (a key, a modifier change, a press): what
     /// `set_selection` wants.
     serial: u32,
@@ -205,6 +240,10 @@ enum ReadKind {
         reply: oneshot::Sender<Option<FilesClip>>,
         paths: Vec<PathBuf>,
     },
+    /// Text for iced's clipboard.
+    Text {
+        reply: mpsc::Sender<Option<String>>,
+    },
 }
 
 /// Our drag out.
@@ -238,8 +277,46 @@ struct IconSurface {
 /// Our clipboard selection.
 struct Clip {
     source: CopyPasteSource,
-    paths: Vec<PathBuf>,
-    cut: bool,
+    content: Content,
+}
+
+/// What our selection holds.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Content {
+    /// Files (the files clipboard).
+    Files { paths: Vec<PathBuf>, cut: bool },
+    /// Text (iced's clipboard).
+    Text(String),
+}
+
+impl Content {
+    /// The types it is offered as.
+    fn mimes(&self) -> Vec<String> {
+        match self {
+            Content::Files { cut, .. } => formats::offered_mimes(*cut),
+            Content::Text(_) => formats::TEXT_ORDER.iter().map(|m| m.to_string()).collect(),
+        }
+    }
+
+    /// The bytes for a type it was offered as.
+    fn bytes(&self, mime: &str) -> Option<Vec<u8>> {
+        match self {
+            Content::Files { paths, cut } => formats::write_by_mime(mime, paths, *cut),
+            Content::Text(t) => formats::TEXT_ORDER.contains(&mime).then(|| t.clone().into_bytes()),
+        }
+    }
+
+    /// What a text field pasting it gets — what another app reading its
+    /// text would (files: their paths, one per line).
+    fn text(&self) -> Option<String> {
+        self.bytes(formats::TEXT_UTF8).map(|b| formats::text_from_bytes(formats::TEXT_UTF8, &b))
+    }
+}
+
+/// Our primary selection (iced's `Kind::Primary`).
+struct PrimaryClip {
+    source: PrimarySelectionSource,
+    text: String,
 }
 
 struct State {
@@ -249,6 +326,8 @@ struct State {
     compositor: CompositorState,
     shm: Shm,
     ddm: DataDeviceManagerState,
+    /// `zwp_primary_selection_device_manager_v1`, when the compositor has it.
+    psm: Option<PrimarySelectionManagerState>,
     qh: QueueHandle<State>,
     conn: Connection,
     handle: LoopHandle<'static, State>,
@@ -258,6 +337,7 @@ struct State {
     hover: Option<Hover>,
     out: Option<OutDrag>,
     clip: Option<Clip>,
+    primary_clip: Option<PrimaryClip>,
     exit: bool,
 }
 
@@ -525,6 +605,7 @@ impl State {
         handle: LoopHandle<'static, State>,
     ) -> Option<State> {
         let ddm = DataDeviceManagerState::bind(globals, qh).ok()?;
+        let psm = PrimarySelectionManagerState::bind(globals, qh).ok();
         let compositor = CompositorState::bind(globals, qh).ok()?;
         let shm = Shm::bind(globals, qh).ok()?;
         let seat_state = SeatState::new(globals, qh);
@@ -537,6 +618,7 @@ impl State {
             compositor,
             shm,
             ddm,
+            psm,
             qh: qh.clone(),
             conn,
             handle,
@@ -546,6 +628,7 @@ impl State {
             hover: None,
             out: None,
             clip: None,
+            primary_clip: None,
             exit: false,
         })
     }
@@ -571,6 +654,10 @@ impl State {
                 let _ = reply.send(ok);
             }
             Command::PasteFiles { reply } => self.paste_files(reply),
+            Command::StoreText { primary, text } => {
+                self.store_text(primary, text);
+            }
+            Command::LoadText { primary, reply } => self.load_text(primary, reply),
         }
     }
 
@@ -625,8 +712,10 @@ impl State {
     /// Read `pipe` on the loop and finish `kind` with the bytes (with `None`
     /// at once when the read cannot even start).
     fn start_read(&mut self, pipe: ReadPipe, mime: String, kind: ReadKind) {
+        // iced waits on the UI thread for text: a shorter leash
+        let timeout = if matches!(kind, ReadKind::Text { .. }) { TEXT_TIMEOUT } else { READ_TIMEOUT };
         let done = move |state: &mut State, bytes| state.finish_read(mime, kind, bytes);
-        if let Err(done) = read_on_loop(&self.handle, pipe, MAX_READ, READ_TIMEOUT, done) {
+        if let Err(done) = read_on_loop(&self.handle, pipe, MAX_READ, timeout, done) {
             done(self, None);
         }
     }
@@ -674,6 +763,9 @@ impl State {
             ReadKind::PasteKde { reply, paths } => {
                 let cut = bytes.is_some_and(|b| formats::parse_kde_cut(&String::from_utf8_lossy(&b)));
                 let _ = reply.send(Some(FilesClip { paths, cut }));
+            }
+            ReadKind::Text { reply } => {
+                let _ = reply.send(bytes.map(|b| formats::text_from_bytes(&mime, &b)));
             }
         }
     }
@@ -813,10 +905,73 @@ impl State {
         if seat.serial == 0 {
             return false;
         }
-        let source = self.ddm.create_copy_paste_source(&self.qh, formats::offered_mimes(cut));
+        let content = Content::Files { paths, cut };
+        let source = self.ddm.create_copy_paste_source(&self.qh, content.mimes());
         source.set_selection(device, seat.serial);
-        self.clip = Some(Clip { source, paths, cut });
+        self.clip = Some(Clip { source, content });
         true
+    }
+
+    /// iced's clipboard: our text becomes the selection (or the primary
+    /// selection), with the serial of the latest input on the latest seat.
+    fn store_text(&mut self, primary: bool, text: String) -> bool {
+        let Some(seat) = self.latest_seat.as_ref().and_then(|s| self.seats.get(s)) else { return false };
+        if seat.serial == 0 {
+            return false;
+        }
+        if primary {
+            let (Some(psm), Some(device)) = (self.psm.as_ref(), seat.primary_device.as_ref()) else { return false };
+            let source = psm.create_selection_source(&self.qh, formats::TEXT_ORDER.iter());
+            source.set_selection(device, seat.serial);
+            self.primary_clip = Some(PrimaryClip { source, text });
+        } else {
+            let Some(device) = seat.device.as_ref() else { return false };
+            let content = Content::Text(text);
+            let source = self.ddm.create_copy_paste_source(&self.qh, content.mimes());
+            source.set_selection(device, seat.serial);
+            self.clip = Some(Clip { source, content });
+        }
+        true
+    }
+
+    /// iced's clipboard: the text on the selection (or the primary one).
+    fn load_text(&mut self, primary: bool, reply: mpsc::Sender<Option<String>>) {
+        // ours: no trip through the compositor (whose offer for a selection
+        // set a moment ago may not be here yet)
+        let own = if primary {
+            self.primary_clip.as_ref().map(|c| c.text.clone())
+        } else {
+            self.clip.as_ref().and_then(|c| c.content.text())
+        };
+        if own.is_some() {
+            let _ = reply.send(own);
+            return;
+        }
+        // the selection is offered to the client with keyboard focus: without
+        // it the offer we hold is stale (smithay-clipboard's rule too)
+        let focused = self
+            .latest_seat
+            .as_ref()
+            .and_then(|s| self.seats.get(s))
+            .filter(|s| s.kb_focus)
+            .or_else(|| self.seats.values().find(|s| s.kb_focus));
+        let pipe = focused.and_then(|seat| {
+            if primary {
+                let offer = seat.primary_device.as_ref()?.data().selection_offer()?;
+                let mime = offer.with_mime_types(|m| formats::pick_text_mime(m).map(str::to_string))?;
+                offer.receive(mime.clone()).ok().map(|p| (p, mime))
+            } else {
+                let offer = seat.device.as_ref()?.data().selection_offer()?;
+                let mime = offer.with_mime_types(|m| formats::pick_text_mime(m).map(str::to_string))?;
+                offer.receive(mime.clone()).ok().map(|p| (p, mime))
+            }
+        });
+        match pipe {
+            Some((pipe, mime)) => self.start_read(pipe, mime, ReadKind::Text { reply }),
+            None => {
+                let _ = reply.send(None);
+            }
+        }
     }
 
     fn paste_files(&mut self, reply: oneshot::Sender<Option<FilesClip>>) {
@@ -865,19 +1020,22 @@ impl SeatHandler for State {
                 if s.keyboard.is_none() {
                     s.keyboard = Some(seat.get_keyboard(qh, seat.id()));
                 }
-                if s.device.is_none() {
-                    s.device = Some(self.ddm.get_data_device(qh, &seat));
-                }
             }
             Capability::Pointer => {
                 if s.pointer.is_none() {
                     s.pointer = self.seat_state.get_pointer(qh, &seat).ok();
                 }
-                if s.device.is_none() {
-                    s.device = Some(self.ddm.get_data_device(qh, &seat));
-                }
             }
-            _ => {}
+            _ => return,
+        }
+        // the app's one data device (and primary selection device) per seat
+        if s.device.is_none() {
+            s.device = Some(self.ddm.get_data_device(qh, &seat));
+        }
+        if s.primary_device.is_none()
+            && let Some(psm) = self.psm.as_ref()
+        {
+            s.primary_device = Some(psm.get_selection_device(qh, &seat));
         }
     }
 
@@ -1114,12 +1272,10 @@ impl DataSourceHandler for State {
         mime: String,
         pipe: WritePipe,
     ) {
-        let content = if self.out.as_ref().is_some_and(|o| o.source.inner() == source) {
-            let o = self.out.as_ref().expect("checked");
+        let content = if let Some(o) = self.out.as_ref().filter(|o| o.source.inner() == source) {
             formats::write_by_mime(&mime, &o.paths, false)
-        } else if self.clip.as_ref().is_some_and(|c| c.source.inner() == source) {
-            let c = self.clip.as_ref().expect("checked");
-            formats::write_by_mime(&mime, &c.paths, c.cut)
+        } else if let Some(c) = self.clip.as_ref().filter(|c| c.source.inner() == source) {
+            c.content.bytes(&mime)
         } else {
             None
         };
@@ -1161,6 +1317,32 @@ impl DataSourceHandler for State {
             if let Some(o) = self.out.as_mut() {
                 o.action = heard(action, o.action);
             }
+        }
+    }
+}
+
+impl PrimarySelectionDeviceHandler for State {
+    fn selection(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &ZwpPrimarySelectionDeviceV1) {}
+}
+
+impl PrimarySelectionSourceHandler for State {
+    fn send_request(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        source: &ZwpPrimarySelectionSourceV1,
+        mime: String,
+        pipe: WritePipe,
+    ) {
+        let text = self.primary_clip.as_ref().filter(|c| c.source.inner() == source).map(|c| c.text.clone());
+        if let Some(text) = text.filter(|_| formats::TEXT_ORDER.contains(&mime.as_str())) {
+            let _ = write_on_loop(&self.handle, pipe, text.into_bytes(), READ_TIMEOUT, |_: &mut State, _| {});
+        }
+    }
+
+    fn cancelled(&mut self, _: &Connection, _: &QueueHandle<Self>, source: &ZwpPrimarySelectionSourceV1) {
+        if self.primary_clip.as_ref().is_some_and(|c| c.source.inner() == source) {
+            self.primary_clip = None;
         }
     }
 }
@@ -1210,6 +1392,7 @@ delegate_output!(State);
 delegate_compositor!(State);
 delegate_shm!(State);
 delegate_data_device!(State);
+delegate_primary_selection!(State);
 
 #[cfg(test)]
 mod tests {
@@ -1229,6 +1412,19 @@ mod tests {
         assert_eq!(heard(DndAction::Ask, None), None);
         assert_eq!(dnd_actions(Actions::CopyOrMove), DndAction::Copy | DndAction::Move);
         assert_eq!(dnd(Action::Move), DndAction::Move);
+    }
+
+    #[test]
+    fn our_selection_is_offered_and_read_back_as_what_it_holds() {
+        let text = Content::Text("a\r\nb".into());
+        assert_eq!(text.mimes(), [formats::TEXT_UTF8, formats::UTF8_STRING, formats::TEXT_PLAIN]);
+        assert_eq!(text.bytes(formats::UTF8_STRING).as_deref(), Some(&b"a\r\nb"[..]), "sent as it was copied");
+        assert_eq!(text.bytes(formats::URI_LIST), None, "only as what it was offered as");
+        assert_eq!(text.text().as_deref(), Some("a\nb"), "pasted back as another app would read it");
+        let files = Content::Files { paths: vec![PathBuf::from("/a b"), PathBuf::from("/c")], cut: true };
+        assert!(files.mimes().iter().any(|m| m == formats::KDE_CUT_SELECTION));
+        assert_eq!(files.bytes(formats::KDE_CUT_SELECTION).as_deref(), Some(&b"1"[..]));
+        assert_eq!(files.text().as_deref(), Some("/a b\n/c"), "a text field gets the paths");
     }
 
     fn icon(width: u32, height: u32, scale: u32, pixels: usize) -> DragIcon {

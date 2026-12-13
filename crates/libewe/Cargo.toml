@@ -37,6 +37,11 @@ md-5 = "0.10"
 smithay-client-toolkit = { version = "0.20", default-features = false, features = ["calloop"] }
 wayland-backend = { version = "0.3", features = ["client_system"] }
 raw-window-handle = "0.6"
+# iced's text clipboard on Wayland, served by the transfer worker
+# (`transfer::serve_text_clipboard`): the patched copy in
+# third_party/clipboard_wayland, which every app patches crates.io with —
+# crates.io's 0.2.2 has no `set_backend`, so a missing patch fails the build
+clipboard_wayland = "0.2.2"
 # `fs`: transfer's files; `time`: the shell's wall-clock minute (`shell::minutes`, a timerfd)
 rustix = { version = "1", features = ["fs", "time"] }
 # ewe::test (feature test-utils): the simulator, PNG decoding and pixel hashes

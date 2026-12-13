@@ -89,6 +89,25 @@ impl Source {
         }
     }
 
+    /// The `[patch.crates-io]` entry for one of libewe's vendored crates
+    /// (`third_party/<name>`) from the same source: the same git pin (cargo
+    /// finds the package in the repository), or the checkout's own copy.
+    fn vendored(&self, name: &str) -> String {
+        match self {
+            Source::Git { .. } => self.dependency(false),
+            Source::Path(crate_dir) => {
+                let rel = Path::new("third_party").join(name);
+                // the checkout's root: the crate dir is <root>/crates/libewe
+                let dir = crate_dir
+                    .ancestors()
+                    .map(|d| d.join(&rel))
+                    .find(|d| d.join("Cargo.toml").is_file())
+                    .unwrap_or_else(|| crate_dir.join("../..").join(&rel));
+                format!("{{ path = {} }}", toml_str(&dir.display().to_string()))
+            }
+        }
+    }
+
     fn json(&self) -> Value {
         match self {
             Source::Git { url, pin } => {
@@ -261,6 +280,7 @@ fn vars(spec: &Spec) -> Vec<(&'static str, String)> {
         ("slug", slug(&spec.id)),
         ("libewe", spec.libewe.dependency(false)),
         ("libewe_test", spec.libewe.dependency(true)),
+        ("clipboard_wayland", spec.libewe.vendored("clipboard_wayland")),
     ]
 }
 
@@ -419,6 +439,16 @@ mod tests {
         assert_eq!(git.dependency(false), "{ git = \"https://github.com/prj786/libewe\", branch = \"main\" }");
         let path = Source::Path(PathBuf::from("/src/libewe/crates/libewe"));
         assert_eq!(path.dependency(true), "{ path = \"/src/libewe/crates/libewe\", features = [\"test-utils\"] }");
+        // a vendored crate's patch: the same git pin, or the checkout's own copy
+        assert_eq!(git.vendored("clipboard_wayland"), git.dependency(false));
+        assert_eq!(
+            path.vendored("clipboard_wayland"),
+            "{ path = \"/src/libewe/crates/libewe/../../third_party/clipboard_wayland\" }",
+            "a checkout that is not there: its usual place"
+        );
+        let here = Source::Path(Path::new(env!("CARGO_MANIFEST_DIR")).join("../libewe"));
+        let patch = here.vendored("clipboard_wayland");
+        assert!(patch.ends_with("third_party/clipboard_wayland\" }") && !patch.contains("crates/libewe"), "{patch}");
     }
 
     #[test]
@@ -437,7 +467,9 @@ mod tests {
             assert!(files.contains(&"data/icons/ewe-demo.svg".to_string()));
             for f in &files {
                 let text = std::fs::read_to_string(out.join(f)).unwrap();
-                for marker in ["{{app_id", "{{name", "{{crate", "{{Type", "{{slug", "{{libewe", "{{#", "{{/"] {
+                for marker in
+                    ["{{app_id", "{{name", "{{crate", "{{Type", "{{slug", "{{libewe", "{{clipboard", "{{#", "{{/"]
+                {
                     assert!(!text.contains(marker), "{f} keeps {marker}");
                 }
             }

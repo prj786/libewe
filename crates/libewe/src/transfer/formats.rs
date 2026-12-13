@@ -287,6 +287,27 @@ pub fn write_by_mime(mime: &str, paths: &[PathBuf], cut: bool) -> Option<Vec<u8>
     }
 }
 
+// ---------------------------------------------------------------------------
+// Text (iced's clipboard)
+// ---------------------------------------------------------------------------
+
+/// What text travels as on the clipboard, best first — what iced's clipboard
+/// offered and read before libewe served it (smithay-clipboard's three).
+pub const TEXT_ORDER: &[&str] = &[TEXT_UTF8, UTF8_STRING, TEXT_PLAIN];
+
+/// The first type of [`TEXT_ORDER`] an offer has.
+pub fn pick_text_mime(offered: &[String]) -> Option<&str> {
+    TEXT_ORDER.iter().find_map(|want| offered.iter().find(|m| m == want).map(String::as_str))
+}
+
+/// Text that arrived as `mime`: UTF-8 (a stray byte becomes U+FFFD), and
+/// for the `text/plain` types lines end in LF — RFC 2046 puts CRLF on the
+/// wire, every editor wants LF. `UTF8_STRING` (X11's) is taken as it is.
+pub fn text_from_bytes(mime: &str, bytes: &[u8]) -> String {
+    let text = String::from_utf8_lossy(bytes);
+    if mime == UTF8_STRING { text.into_owned() } else { text.replace("\r\n", "\n").replace('\r', "\n") }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -378,5 +399,22 @@ mod tests {
         assert!(!copy.iter().any(|m| m == KDE_CUT_SELECTION));
         assert!(offered_mimes(true).iter().any(|m| m == KDE_CUT_SELECTION));
         assert!(carries_files(URI_LIST) && !carries_files(TEXT_PLAIN));
+    }
+
+    #[test]
+    fn text_is_read_in_the_clipboards_order_with_lf_line_ends() {
+        let offer = |m: &[&str]| m.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        // UTF-8 first, whatever order the source lists them in
+        assert_eq!(pick_text_mime(&offer(&[TEXT_PLAIN, UTF8_STRING, TEXT_UTF8])), Some(TEXT_UTF8));
+        assert_eq!(pick_text_mime(&offer(&["TEXT", TEXT_PLAIN, UTF8_STRING])), Some(UTF8_STRING));
+        // a charset-less text/plain only as the fallback
+        assert_eq!(pick_text_mime(&offer(&[URI_LIST, TEXT_PLAIN])), Some(TEXT_PLAIN));
+        // files alone, an image: no text
+        assert_eq!(pick_text_mime(&offer(&[URI_LIST, GNOME_COPIED_FILES])), None);
+        assert_eq!(pick_text_mime(&offer(&["image/png"])), None);
+        assert_eq!(text_from_bytes(TEXT_UTF8, b"a\r\nb\rc\nd"), "a\nb\nc\nd");
+        assert_eq!(text_from_bytes(TEXT_PLAIN, "ს\r\n".as_bytes()), "ს\n");
+        assert_eq!(text_from_bytes(UTF8_STRING, b"a\r\nb"), "a\r\nb", "X11's type is taken as it is");
+        assert_eq!(text_from_bytes(TEXT_UTF8, b"a\xffb"), "a\u{fffd}b");
     }
 }
