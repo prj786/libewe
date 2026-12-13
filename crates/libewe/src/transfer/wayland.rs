@@ -356,20 +356,38 @@ fn dnd_actions(a: Actions) -> DndAction {
     }
 }
 
-/// The action the compositor settled on, if it is one a drop can be taken
-/// as. `None` when it settled on nothing (or on ask, which no one here
-/// answers): `wl_data_offer.finish` would then be a protocol error
-/// (`invalid_finish`) and the connection would be gone. Below version 3
-/// there are no actions at all; `fallback` is the destination's own idea.
-fn settled(selected: DndAction, version: u32, fallback: Action) -> Option<Action> {
+/// The action a drop is taken as: the one the compositor settled on, if it
+/// is one a drop can be taken as. `None` when it settled on ask (which no
+/// one here answers) or on nothing: `wl_data_offer.finish` would then be a
+/// protocol error (`invalid_finish`) and the connection would be gone.
+/// Below version 3 there are no actions at all; `preferred` is the
+/// destination's own idea.
+///
+/// A compositor that never settles is Hyprland (0.57): it sends the offer
+/// its one `action` before `enter` — sctk drops an action that arrives
+/// before the offer is a drag — and answers no `set_actions`. Compositors
+/// that negotiate (wlroots, mutter, KWin) send a drop only once an action
+/// is settled, so `selected` is empty at a drop only where no one checks a
+/// finish against it: the drop is taken as the negotiation would have it —
+/// `preferred` when the source allows it, else what the source allows.
+fn settled(selected: DndAction, source: DndAction, version: u32, preferred: Action) -> Option<Action> {
+    let pick = |a: DndAction| {
+        if a.contains(DndAction::Move) {
+            Some(Action::Move)
+        } else if a.contains(DndAction::Copy) {
+            Some(Action::Copy)
+        } else {
+            None
+        }
+    };
     if version < 3 {
-        Some(fallback)
-    } else if selected.contains(DndAction::Move) {
-        Some(Action::Move)
-    } else if selected.contains(DndAction::Copy) {
-        Some(Action::Copy)
+        Some(preferred)
+    } else if !selected.is_empty() {
+        pick(selected)
+    } else if source.contains(dnd(preferred)) {
+        Some(preferred)
     } else {
-        None
+        pick(source)
     }
 }
 
@@ -1214,9 +1232,11 @@ impl DataDeviceHandler for State {
             offer.destroy();
             return self.end_hover(window);
         };
-        // only an action the compositor settled on can be finished; with none
+        // only an action the compositor settled on can be finished (or, where
+        // it settles none, one the source allows — see `settled`); with none
         // the drop is refused (the source hears `cancelled` from the compositor)
-        let Some(action) = settled(offer.selected_action, offer.inner().version(), h.response.preferred) else {
+        let version = offer.inner().version();
+        let Some(action) = settled(offer.selected_action, offer.source_actions, version, h.response.preferred) else {
             offer.destroy();
             return self.end_hover(window);
         };
@@ -1400,13 +1420,21 @@ mod tests {
 
     #[test]
     fn the_settled_action_prefers_move_then_copy_and_refuses_the_rest() {
-        assert_eq!(settled(DndAction::Move | DndAction::Copy, 3, Action::Copy), Some(Action::Move));
-        assert_eq!(settled(DndAction::Copy, 3, Action::Move), Some(Action::Copy));
-        // nothing (or ask) settled on: finishing would be a protocol error — refuse
-        assert_eq!(settled(DndAction::empty(), 3, Action::Copy), None);
-        assert_eq!(settled(DndAction::Ask, 3, Action::Copy), None);
+        let both = DndAction::Move | DndAction::Copy;
+        assert_eq!(settled(both, both, 3, Action::Copy), Some(Action::Move));
+        assert_eq!(settled(DndAction::Copy, both, 3, Action::Move), Some(Action::Copy));
+        // ask settled on: finishing would be a protocol error — refuse
+        assert_eq!(settled(DndAction::Ask, both, 3, Action::Copy), None);
+        // nothing settled (Hyprland never does): as the negotiation would
+        // have it — the destination's preference when the source allows it…
+        assert_eq!(settled(DndAction::empty(), both, 3, Action::Copy), Some(Action::Copy));
+        assert_eq!(settled(DndAction::empty(), both, 3, Action::Move), Some(Action::Move));
+        // …else what the source allows; a source that allows neither: refuse
+        assert_eq!(settled(DndAction::empty(), DndAction::Copy, 3, Action::Move), Some(Action::Copy));
+        assert_eq!(settled(DndAction::empty(), DndAction::Ask, 3, Action::Copy), None);
+        assert_eq!(settled(DndAction::empty(), DndAction::empty(), 3, Action::Copy), None);
         // before version 3 there are no actions: the destination's own idea
-        assert_eq!(settled(DndAction::empty(), 2, Action::Copy), Some(Action::Copy));
+        assert_eq!(settled(DndAction::empty(), DndAction::empty(), 2, Action::Copy), Some(Action::Copy));
         assert_eq!(heard(DndAction::Copy, None), Some(Action::Copy));
         assert_eq!(heard(DndAction::empty(), Some(Action::Move)), Some(Action::Move));
         assert_eq!(heard(DndAction::Ask, None), None);

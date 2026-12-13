@@ -146,6 +146,11 @@ it (`one_tooltip_takes_a_plain_label_or_a_rich_tip`).
   patched `third_party/clipboard_wayland`; never make a second data device
   on the app's connection. Prove drops in the nested Hyprland, not only in
   cage.
+- **Hyprland (0.57) settles no drag-and-drop action**: its one
+  `wl_data_offer.action` comes before `enter` (sctk drops an action that
+  arrives then) and `set_actions` gets no answer, so a drop arrives with no
+  selected action — `transfer::wayland::settled` takes it as the source
+  allows, never refusing it for that alone.
 - The bundled Lucide font mixes old and new names; `icon::codepoint` resolves
   both through `ALIASES`. A missing name draws `circle-help` and logs in debug.
 - Animate with `crate::motion`. Loops, small tweens and timers are
