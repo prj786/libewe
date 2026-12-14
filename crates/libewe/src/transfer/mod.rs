@@ -97,7 +97,9 @@ pub use formats::{GNOME_COPIED_FILES, KDE_CUT_SELECTION, TEXT_PLAIN, TEXT_UTF8, 
 pub struct Payload {
     /// Local files, in the source's order.
     pub paths: Vec<PathBuf>,
-    /// Text, when the source offered no files.
+    /// Text, when the source offered no files: what it offered as text, or
+    /// the links (the non-`file:` URIs) of a `text/uri-list` without files —
+    /// a link dragged out of a browser — one per line.
     pub text: Option<String>,
 }
 

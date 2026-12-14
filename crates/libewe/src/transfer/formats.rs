@@ -166,6 +166,22 @@ pub fn parse_uri_list(text: &str) -> Vec<PathBuf> {
     out
 }
 
+/// The URIs of a `text/uri-list` that are not `file:` URIs (http(s) links,
+/// say), one per line in the list's order, each once; `None` when there are
+/// none. Comment lines (`#`, RFC 2483) are skipped.
+fn uri_list_links(text: &str) -> Option<String> {
+    let mut out: Vec<&str> = Vec::new();
+    for line in lines(text) {
+        let l = line.trim();
+        let file = l.get(..5).is_some_and(|s| s.eq_ignore_ascii_case("file:"));
+        if l.is_empty() || l.starts_with('#') || file || out.contains(&l) {
+            continue;
+        }
+        out.push(l);
+    }
+    (!out.is_empty()).then(|| out.join("\n"))
+}
+
 /// A GNOME copied-files list: whether it was a cut, and the files.
 pub fn parse_gnome_list(text: &str) -> Option<(bool, Vec<PathBuf>)> {
     let mut it = lines(text);
@@ -217,7 +233,13 @@ pub fn parse_by_mime(mime: &str, bytes: &[u8]) -> Parsed {
             Some((cut, paths)) => Parsed { paths, cut, text: None },
             None => Parsed::default(),
         },
-        URI_LIST => Parsed { paths: parse_uri_list(&text), cut: false, text: None },
+        URI_LIST => {
+            let paths = parse_uri_list(&text);
+            // no files: the links it carries (one dragged out of a browser) as
+            // text, for an app that takes links; a file list stays a file list
+            let text = if paths.is_empty() { uri_list_links(&text) } else { None };
+            Parsed { paths, cut: false, text }
+        }
         _ => match parse_path_text(&text) {
             Some(paths) => Parsed { paths, cut: false, text: None },
             None => Parsed { paths: Vec::new(), cut: false, text: Some(text.into_owned()) },
@@ -352,6 +374,29 @@ mod tests {
         assert_eq!(parse_path_text("/a\nfile:///b%20c\r\n"), Some(vec![p("/a"), p("/b c")]));
         assert_eq!(parse_path_text("/a\nhello world"), None, "a sentence is not a file");
         assert_eq!(parse_path_text(""), None);
+    }
+
+    #[test]
+    fn a_uri_list_without_files_gives_its_links_as_text() {
+        // a link dragged out of a browser: its URIs, one per line, each once
+        let l = parse_by_mime(
+            URI_LIST,
+            b"# dragged from a browser\r\nhttps://www.youtube.com/watch?v=x\r\nhttps://example.org/a.mp4\r\nhttps://www.youtube.com/watch?v=x\r\n",
+        );
+        assert_eq!(
+            l,
+            Parsed {
+                paths: vec![],
+                cut: false,
+                text: Some("https://www.youtube.com/watch?v=x\nhttps://example.org/a.mp4".into())
+            }
+        );
+        // a list with files is a file list, as before: its links are not text
+        let mixed = parse_by_mime(URI_LIST, b"file:///a\r\nhttps://example.org/\r\n");
+        assert_eq!(mixed, Parsed { paths: vec![p("/a")], cut: false, text: None });
+        // another host's file is neither a file here nor a link; a comment is nothing
+        assert_eq!(parse_by_mime(URI_LIST, b"file://nas/film.mkv\r\n"), Parsed::default());
+        assert_eq!(parse_by_mime(URI_LIST, b"# only a comment\r\n"), Parsed::default());
     }
 
     #[test]
