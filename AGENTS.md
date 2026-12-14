@@ -144,8 +144,11 @@ it (`one_tooltip_takes_a_plain_label_or_a_rich_tip`).
   every device, so cage hides it). A libewe app has exactly one — the
   transfer worker's, which also serves iced's text clipboard through the
   patched `third_party/clipboard_wayland`; never make a second data device
-  on the app's connection. Prove drops in the nested Hyprland, not only in
-  cage.
+  on the app's connection. An app with a runtime of its own (ewe Player's,
+  for its transparent window) calls `transfer::serve_text_clipboard()` in
+  `main` and `transfer::attach` / `detach` per window, as `ewe::app::run`
+  does — the worker refuses drags over a surface it was not told about.
+  Prove drops in the nested Hyprland, not only in cage.
 - **Hyprland (0.57) settles no drag-and-drop action**: its one
   `wl_data_offer.action` comes before `enter` (sctk drops an action that
   arrives then) and `set_actions` gets no answer, so a drop arrives with no

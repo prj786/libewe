@@ -22,7 +22,10 @@
 //! lights its [`crate::widget::drop_target`]s under a system drag and reports
 //! the drop with the target's key (`on_drop_files`), hands a [`crate::widget::drag_source`]
 //! that carries files over to a system drag when it leaves the window, and
-//! [`crate::widget::file_drop_events`] uses this on Wayland.
+//! [`crate::widget::file_drop_events`] uses this on Wayland. An app that
+//! runs its own runtime instead of [`crate::app::run`] calls
+//! [`serve_text_clipboard`] in `main` and [`attach`] / [`detach`] for each
+//! window, which the runtime otherwise does.
 //!
 //! **How it works.** One *transfer worker* thread per process, started when
 //! iced connects its clipboard to the first window (or the first time
@@ -94,7 +97,9 @@ pub use formats::{GNOME_COPIED_FILES, KDE_CUT_SELECTION, TEXT_PLAIN, TEXT_UTF8, 
 pub struct Payload {
     /// Local files, in the source's order.
     pub paths: Vec<PathBuf>,
-    /// Text, when the source offered no files.
+    /// Text, when the source offered no files: what it offered as text, or
+    /// the links (the non-`file:` URIs) of a `text/uri-list` without files —
+    /// a link dragged out of a browser — one per line.
     pub text: Option<String>,
 }
 
@@ -350,9 +355,39 @@ fn start(slot: &mut Option<wayland::Worker>, display: usize) {
     }
 }
 
-/// The runtime attaches each window as it opens: its raw handles go to the
-/// registry (and to the worker when it runs).
-pub(crate) fn attach(id: window::Id) -> Task<()> {
+/// Make a window known to the transfer worker: its raw Wayland handles go to
+/// the registry (and to the worker when it runs), so drags over it reach
+/// [`drops`] / [`events`] and a drag out of it can start. The worker serves
+/// only the surfaces it knows and refuses a drag over any other.
+///
+/// [`crate::app::run`] attaches every window it opens (and [`detach`]es it
+/// when it closes): apps on it never call this. **An app with a runtime of
+/// its own** (one that runs `iced::daemon` itself, say for a window libewe's
+/// runtime cannot open yet) calls it once each window has opened, [`detach`]
+/// when the window closes, and [`serve_text_clipboard`] first thing in
+/// `main` — so the worker's data device is the app's only one and Hyprland
+/// hands it the drags. Attaching a window again replaces its entry; a window
+/// that is not a Wayland surface (X11) is not attached.
+///
+/// ```no_run
+/// use ewe::iced::{Task, window};
+///
+/// enum Msg {
+///     Opened(window::Id),
+///     Closed(window::Id),
+/// }
+///
+/// fn update(msg: Msg) -> Task<Msg> {
+///     match msg {
+///         Msg::Opened(id) => ewe::transfer::attach(id).discard(),
+///         Msg::Closed(id) => {
+///             ewe::transfer::detach(id);
+///             Task::none()
+///         }
+///     }
+/// }
+/// ```
+pub fn attach(id: window::Id) -> Task<()> {
     window::run(id, move |w| {
         use raw_window_handle::{RawDisplayHandle, RawWindowHandle};
         let display = match w.display_handle().map(|h| h.as_raw()) {
@@ -374,8 +409,10 @@ pub(crate) fn attach(id: window::Id) -> Task<()> {
     })
 }
 
-/// A window closed: forget its surface.
-pub(crate) fn detach(id: window::Id) {
+/// A window closed: forget its surface (and its scale). The other half of
+/// [`attach`], for an app with a runtime of its own; [`crate::app::run`]
+/// calls it for its windows.
+pub fn detach(id: window::Id) {
     if let Ok(mut ws) = WINDOWS.lock() {
         ws.retain(|w| w.window != id);
     }

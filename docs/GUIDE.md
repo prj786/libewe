@@ -420,7 +420,10 @@ app's only data device: the worker also serves iced's text clipboard (text
 fields' copy and paste, `iced::clipboard::*`), because Hyprland offers a
 drag, and the selection, to the first data device of a client only. The
 runtime arranges it (`transfer::serve_text_clipboard`, before the first
-window; an app with a runtime of its own calls it first in `main`); never
+window, and `transfer::attach` / `detach` for each window; an app with a
+runtime of its own calls the first in `main` and the others as its windows
+open and close — the worker refuses drags over a window it was not told
+about); never
 create a `wl_data_device` of your own on the app's connection, or drops stop
 on Hyprland. A file manager wires it like this:
 
