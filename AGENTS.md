@@ -21,7 +21,7 @@ what is specific to this repo.
 | `crates/cargo-ewe/` | `cargo ewe new / check / shot / lint`; the app templates are in `templates/` |
 | `crates/libewe/src/test*` | `ewe::test` (feature `test-utils`): simulator helpers, pinned schemes, goldens, the shot runner |
 | `crates/libewe/src/shell/` | `ewe::shell` (feature `shell`): layer-shell surfaces declared by the shell and reconciled by the runtime (`plan.rs`, pure and tested), measured before they open (`measure.rs`), input masks and popup anchors (`widgets.rs`), the focus grab (`grab.rs`, `protocols/`), the session lock; `examples/shell-demo` runs it |
-| `third_party/` | vendored and patched crates, each with a `README.ewe.md`: `iced_tiny_skia` (damage, clip-mask cache, shadows inside the damage), `softbuffer` (ARGB8888), and iced_exwlshell 0.21.4's stack (`iced_exwlshell`, `exwlshellev`, `iced_wayland_subscriber`, `iced_exwlshell_macros`) |
+| `third_party/` | vendored and patched crates, each with a `README.ewe.md`: `iced_tiny_skia` (damage, clip-mask cache, shadows inside the damage), `softbuffer` (ARGB8888), `clipboard_wayland` (iced's text clipboard served by the transfer worker — one data device per app, which Hyprland needs for drops; every app patches it, `cargo ewe new` writes the line), and iced_exwlshell 0.21.4's stack (`iced_exwlshell`, `exwlshellev`, `iced_wayland_subscriber`, `iced_exwlshell_macros`) |
 | `tools/transfer-peer`, `tools/im-peer` | test peers for a nested compositor: drops, drags, a virtual pointer and keyboard; a stand-in input method |
 | `docs/GUIDE.md` | the developer guide |
 | `assets/fonts/` | Geist/Geist Mono static instances + Lucide.ttf (generated, see `tools/`) |
@@ -139,6 +139,18 @@ it (`one_tooltip_takes_a_plain_label_or_a_rich_tip`).
   default font explicitly; never rely on generic families.
 - Hyprland draws no title bars (it answers server-side and draws only
   borders): apps draw their own header (`widget::shell::header_bar`).
+- **Hyprland (0.57) gives a drag and the selection to a client's FIRST
+  `wl_data_device` only** (`dataDeviceForClient`; wlroots gives them to
+  every device, so cage hides it). A libewe app has exactly one — the
+  transfer worker's, which also serves iced's text clipboard through the
+  patched `third_party/clipboard_wayland`; never make a second data device
+  on the app's connection. Prove drops in the nested Hyprland, not only in
+  cage.
+- **Hyprland (0.57) settles no drag-and-drop action**: its one
+  `wl_data_offer.action` comes before `enter` (sctk drops an action that
+  arrives then) and `set_actions` gets no answer, so a drop arrives with no
+  selected action — `transfer::wayland::settled` takes it as the source
+  allows, never refusing it for that alone.
 - The bundled Lucide font mixes old and new names; `icon::codepoint` resolves
   both through `ALIASES`. A missing name draws `circle-help` and logs in debug.
 - Animate with `crate::motion`. Loops, small tweens and timers are

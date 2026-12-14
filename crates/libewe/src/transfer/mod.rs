@@ -24,15 +24,19 @@
 //! that carries files over to a system drag when it leaves the window, and
 //! [`crate::widget::file_drop_events`] uses this on Wayland.
 //!
-//! **How it works.** One *transfer worker* thread per process, started the
-//! first time something here is used. It joins the app's own Wayland
-//! connection (the `wl_display` winit opened, taken from the window's raw
-//! handle) with its own event queue, its own seat bindings (a pointer and a
-//! keyboard, for the input serials the protocol wants) and its own
-//! `wl_data_device` — the same arrangement smithay-clipboard uses for iced's
-//! text clipboard, which keeps working untouched. The compositor delivers
-//! drag-and-drop enters, motions and drops for every window of the app to
-//! that device; the worker reads the offer (`text/uri-list` or GNOME's list;
+//! **How it works.** One *transfer worker* thread per process, started when
+//! iced connects its clipboard to the first window (or the first time
+//! something here is used). It joins the app's own Wayland connection (the
+//! `wl_display` winit opened) with its own event queue, its own seat
+//! bindings (a pointer and a keyboard, for the input serials the protocol
+//! wants) and the app's **only** `wl_data_device`: it also serves iced's
+//! text clipboard ([`serve_text_clipboard`]) in smithay-clipboard's place.
+//! One device per client is what Hyprland needs — it offers a drag, and the
+//! selection, to the first data device of a client only
+//! (`dataDeviceForClient` in its `DataDevice.cpp`), so with
+//! smithay-clipboard's device made first no drag ever reached the app. The
+//! compositor delivers drag-and-drop enters, motions and drops for every
+//! window of the app to that device; the worker reads the offer (`text/uri-list` or GNOME's list;
 //! plain text when that is all there is) on its own loop with a timeout,
 //! finishes and destroys it, and publishes the result. Positions are
 //! surface-local logical pixels, which are iced's coordinates (no scale
@@ -50,13 +54,24 @@
 //! pays: the selection lives as long as the app does (ewe's clipboard manager
 //! keeps it after that, as it does for text).
 //!
+//! **Text.** iced's clipboard (text fields' Ctrl+C / Ctrl+V,
+//! `iced::clipboard::{read, write}` and their primary-selection twins) goes
+//! through window_clipboard and `clipboard_wayland`, which libewe patches
+//! (`third_party/clipboard_wayland`): [`serve_text_clipboard`] — the
+//! runtime calls it before iced starts — hands it to the worker, which owns
+//! the selection with `text/plain;charset=utf-8`, `UTF8_STRING` and
+//! `text/plain` and reads another app's within [`TEXT_WAIT`] (iced waits on
+//! the UI thread). Every app on libewe patches crates.io with that copy, as
+//! the workspace's `Cargo.toml` does; without the patch it does not build.
+//!
 //! **Out of scope:** dragging anything but files and text (an image, a
 //! colour); X11, where winit's own `FileDropped` keeps working for drops and
 //! nothing starts a drag; touch-started drags.
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{LazyLock, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
+use std::time::Duration;
 
 use iced::futures::SinkExt;
 use iced::futures::channel::oneshot;
@@ -308,14 +323,31 @@ fn worker() -> Option<wayland::Worker> {
     let mut w = WORKER.lock().ok()?;
     if w.is_none() {
         let display = WINDOWS.lock().ok()?.first().map(|a| a.display)?;
-        *w = wayland::spawn(display);
-        if let Some(worker) = w.as_ref() {
-            for a in WINDOWS.lock().ok()?.iter() {
-                worker.send(wayland::Command::Attach(*a));
-            }
-        }
+        start(&mut w, display);
     }
     w.clone()
+}
+
+/// The worker, started on `display` if it is not running: the text
+/// clipboard needs it whether or not anything asked for transfers.
+fn worker_on(display: usize) -> Option<wayland::Worker> {
+    let mut w = WORKER.lock().ok()?;
+    if w.is_none() {
+        start(&mut w, display);
+    }
+    w.clone()
+}
+
+/// Start the worker into `slot` and tell it the windows known so far.
+fn start(slot: &mut Option<wayland::Worker>, display: usize) {
+    *slot = wayland::spawn(display);
+    if let Some(worker) = slot.as_ref()
+        && let Ok(windows) = WINDOWS.lock()
+    {
+        for a in windows.iter() {
+            worker.send(wayland::Command::Attach(*a));
+        }
+    }
 }
 
 /// The runtime attaches each window as it opens: its raw handles go to the
@@ -585,6 +617,54 @@ pub fn paste_files() -> Task<Option<FilesClip>> {
     Task::future(async move { rx.await.unwrap_or(None) })
 }
 
+// ---------------------------------------------------------------------------
+// iced's text clipboard
+// ---------------------------------------------------------------------------
+
+/// The longest iced's clipboard waits for text (it reads on the UI thread):
+/// the worker's own limit for a source, and a margin.
+pub const TEXT_WAIT: Duration = Duration::from_millis(wayland::TEXT_TIMEOUT.as_millis() as u64 + 500);
+
+/// Serve iced's Wayland text clipboard from the transfer worker, so the app
+/// has one `wl_data_device` and drags from other apps reach it on Hyprland
+/// too. Call it before iced opens the first window: [`crate::app::run`]
+/// does; an app with a runtime of its own calls it first thing in `main`.
+/// Once per process; later calls change nothing. Returns whether libewe
+/// serves the clipboard. X11 is not affected.
+pub fn serve_text_clipboard() -> bool {
+    clipboard_wayland::set_backend(text_clipboard) || clipboard_wayland::has_backend()
+}
+
+/// The backend `clipboard_wayland` asks for when iced connects a window's
+/// clipboard: the worker on that display (started if it is not running).
+fn text_clipboard(display: *mut std::ffi::c_void) -> Option<Arc<dyn clipboard_wayland::Backend>> {
+    let worker = worker_on(display as usize)?;
+    Some(Arc::new(TextClipboard { worker }))
+}
+
+/// iced's text clipboard, through the worker.
+struct TextClipboard {
+    worker: wayland::Worker,
+}
+
+impl clipboard_wayland::Backend for TextClipboard {
+    fn load(&self, primary: bool) -> Result<String, Box<dyn std::error::Error>> {
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.worker.send(wayland::Command::LoadText { primary, reply: tx });
+        match rx.recv_timeout(TEXT_WAIT) {
+            Ok(Some(text)) => Ok(text),
+            Ok(None) => Err("the clipboard holds no text".into()),
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => Err("the clipboard did not answer in time".into()),
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => Err("the transfer worker is gone".into()),
+        }
+    }
+
+    fn store(&self, primary: bool, contents: String) -> Result<(), Box<dyn std::error::Error>> {
+        self.worker.send(wayland::Command::StoreText { primary, text: contents });
+        Ok(())
+    }
+}
+
 /// The system drag hovering `window` right now (any window when `None`), for
 /// a widget to light what is under it. Read it on `RedrawRequested`: the
 /// runtime redraws after every transfer event.
@@ -707,5 +787,23 @@ mod tests {
             (20, 10)
         );
         assert_eq!(Response::reject(), Response { accept: false, preferred: Action::Copy });
+    }
+
+    #[test]
+    fn libewe_serves_the_text_clipboard_and_a_gone_worker_answers_at_once() {
+        use clipboard_wayland::Backend;
+        assert!(serve_text_clipboard());
+        assert!(serve_text_clipboard(), "once per process, and it stays served");
+        assert!(clipboard_wayland::has_backend());
+        // no display: no worker, so no backend (and smithay-clipboard is not
+        // asked for one either — iced only connects with a live display)
+        assert!(text_clipboard(std::ptr::null_mut()).is_none());
+        // a worker whose thread ended: a paste fails now, not after TEXT_WAIT
+        let clip = TextClipboard { worker: wayland::Worker::gone() };
+        let t = std::time::Instant::now();
+        assert!(clip.load(false).is_err());
+        assert!(clip.load(true).is_err());
+        assert!(t.elapsed() < TEXT_WAIT, "it did not wait for an answer that cannot come");
+        assert!(clip.store(false, "x".into()).is_ok(), "a copy is fire and forget, as smithay-clipboard's");
     }
 }

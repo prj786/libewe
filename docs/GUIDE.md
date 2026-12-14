@@ -47,11 +47,26 @@ comes from git (`github.com/prj786/libewe`; `--branch`, `--tag` or `--rev`
 pin it). `--path` is for working on libewe and the app together; switch back
 to git before you push the app.
 
+Every app on libewe carries one `[patch.crates-io]` line, and `cargo ewe
+new` writes it — from the same source as libewe, the same rev when libewe is
+pinned:
+
+```toml
+[patch.crates-io]
+clipboard_wayland = { git = "https://github.com/prj786/libewe", rev = "…" }
+```
+
+It is libewe's copy of iced's Wayland clipboard backend, through which libewe
+serves the text clipboard itself, so the app has one Wayland data device —
+on Hyprland a second one meant no drag from another app ever reached it
+(see *Files between apps*). Without the line the app does not build
+(`set_backend` is missing from crates.io's `clipboard_wayland`).
+
 What you get:
 
 ```text
 ewe-notes/
-├── Cargo.toml              libewe from git; libewe + test-utils for tests
+├── Cargo.toml              libewe from git; libewe + test-utils for tests; the clipboard patch
 ├── src/main.rs             starts it: ewe::app::run
 ├── src/lib.rs              the catalogues; the app is a library so tests can build its views
 ├── src/app.rs              the App: state, Message, update, view
@@ -400,8 +415,14 @@ ewe::dialog::save_file(SaveRequest::new(tr!("save-as"))).map(Message::SaveTo)
 ### Files between apps: drops, drags, the files clipboard
 
 On Wayland iced has none of this (winit 0.30 has no data device there);
-`ewe::transfer` adds it with a worker on the app's own connection. A file
-manager wires it like this:
+`ewe::transfer` adds it with a worker on the app's own connection — the
+app's only data device: the worker also serves iced's text clipboard (text
+fields' copy and paste, `iced::clipboard::*`), because Hyprland offers a
+drag, and the selection, to the first data device of a client only. The
+runtime arranges it (`transfer::serve_text_clipboard`, before the first
+window; an app with a runtime of its own calls it first in `main`); never
+create a `wl_data_device` of your own on the app's connection, or drops stop
+on Hyprland. A file manager wires it like this:
 
 ```rust
 // view: one area around the pane; rows are sources that carry files,
@@ -643,6 +664,7 @@ libewe = { git = "https://github.com/prj786/libewe", features = ["shell"] }
 [patch.crates-io]
 iced_tiny_skia = { git = "https://github.com/prj786/libewe" }
 softbuffer = { git = "https://github.com/prj786/libewe" }
+clipboard_wayland = { git = "https://github.com/prj786/libewe" }
 ```
 
 The layer-shell runtime is iced_exwlshell 0.21.4 and its event loop,

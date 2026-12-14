@@ -646,6 +646,10 @@ pub fn run<A: App>() -> iced::Result {
         }
     }
 
+    // iced's text clipboard from the transfer worker, before the first window
+    // connects one: the app's one data device (drops reach it on Hyprland)
+    crate::transfer::serve_text_clipboard();
+
     let mut daemon = iced::daemon(move || boot::<A>(args.clone(), settings.clone()), update::<A>, view::<A>)
         .title(title::<A>)
         .theme(|_: &Runtime<A>, _: window::Id| theme::current())
