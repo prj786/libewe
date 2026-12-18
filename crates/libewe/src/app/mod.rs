@@ -336,6 +336,11 @@ fn state_name(kind: &str) -> String {
 /// Windows asked for with [`Core::open_window`], until iced reports them open.
 static PENDING: Mutex<Vec<(window::Id, WindowSpec)>> = Mutex::new(Vec::new());
 
+/// Whether a window of the main kind is asked for and not open yet.
+fn main_opening() -> bool {
+    PENDING.lock().map(|p| p.iter().any(|(_, s)| s.kind == MAIN)).unwrap_or(false)
+}
+
 /// What the runtime knows that the app may need while it builds its view.
 #[derive(Debug, Clone)]
 pub struct Core {
@@ -388,7 +393,15 @@ impl Core {
     /// Open another window. The app gets [`App::window_opened`] when it is up
     /// and draws it in [`App::view_window`]; the task finishes when iced has
     /// opened it. Its remembered size applies when `spec.remember` is on.
+    ///
+    /// With no main window and one already opening — the runtime opens it for
+    /// a second launch before [`App::activate`] — another of the main kind is
+    /// that same window: nothing more opens (a second one drew the same view,
+    /// a dialog and all, twice).
     pub fn open_window<M: Send + 'static>(&self, spec: WindowSpec) -> Task<M> {
+        if spec.kind == MAIN && self.window.is_none() && main_opening() {
+            return Task::none();
+        }
         let remembered = (self.remember_windows && spec.remember).then(|| self.remembered(&spec.kind)).flatten();
         let (id, task) = window::open(spec.window_settings(self.id, remembered));
         if let Ok(mut pending) = PENDING.lock() {
@@ -412,10 +425,7 @@ impl Core {
         if let Some(id) = self.window {
             return window::gain_focus(id);
         }
-        let opening = PENDING.lock().map(|p| p.iter().any(|(_, s)| s.kind == MAIN)).unwrap_or(false);
-        if opening {
-            return Task::none();
-        }
+        // one already opening is the one (`open_window` returns nothing then)
         self.open_window(self.main_spec.clone())
     }
 
@@ -524,6 +534,10 @@ pub trait App: Sized + 'static {
     /// another) is [`App::view`]; every other window — a second one of the
     /// main kind too — is this, and an app with more kinds matches on
     /// `window.kind`. Every window's view sits in its own focus scope.
+    ///
+    /// What is over one window — a dialog, a menu, toasts — belongs to that
+    /// window: an app with more than one draws it in that window's view only,
+    /// or every window shows it.
     fn view_window<'a>(&'a self, core: &'a Core, _window: &'a Window) -> Element<'a, Self::Message> {
         self.view(core)
     }
@@ -1042,6 +1056,43 @@ mod tests {
         assert!(r.opening.iter().all(|w| w.id != id), "no longer opening");
         assert_eq!(r.core.window(id).map(|w| w.kind.as_str()), Some("viewer"));
         assert_eq!(title(&r, id), "viewer");
+    }
+
+    #[test]
+    fn a_second_launch_opens_one_main_window_when_the_app_opens_one_too() {
+        // a resident app with no window: the runtime opens the main window for
+        // a second launch, and the app's `activate` asks for one as well
+        let core = Core {
+            id: Kinds::ID,
+            name: Kinds::NAME,
+            version: Kinds::VERSION,
+            args: Args::parse(Vec::new(), PathBuf::from("/")),
+            window_size: Size::new(960.0, 640.0),
+            window: None,
+            windows: Vec::new(),
+            remember_windows: false,
+            main_spec: WindowSpec::main(&Settings { remember_windows: false, ..Settings::default() }),
+        };
+        let before: Vec<window::Id> = PENDING.lock().unwrap().iter().map(|(id, _)| *id).collect();
+        let fresh = || -> Vec<(window::Id, String)> {
+            PENDING
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|(id, _)| !before.contains(id))
+                .map(|(id, s)| (*id, s.kind.clone()))
+                .collect()
+        };
+        let _: Task<()> = core.open_main_window();
+        let _: Task<()> = core.open_window(WindowSpec::new(MAIN).remember(false));
+        let _: Task<()> = core.open_main_window();
+        let asked = fresh();
+        assert_eq!(asked.len(), 1, "one main window, not two drawing the same view: {asked:?}");
+        assert_eq!(asked[0].1, MAIN);
+        // another kind still opens beside it
+        let _: Task<()> = core.open_window(WindowSpec::new("viewer").remember(false));
+        assert_eq!(fresh().len(), 2);
+        PENDING.lock().unwrap().retain(|(id, _)| before.contains(id));
     }
 
     #[test]
