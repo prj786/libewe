@@ -180,10 +180,18 @@ pub fn present(
         return Ok(());
     }
 
+    // ewe: `EWE_TS_TRACE` — where a present's time goes: the wait for a free
+    // buffer (the compositor releases one a frame later), the damage diff,
+    // the draw and the commit, with the damage's regions and their area
+    static TRACE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    let traced = *TRACE.get_or_init(|| std::env::var_os("EWE_TS_TRACE").is_some());
+    let t0 = std::time::Instant::now();
+
     let mut buffer = surface
         .window
         .buffer_mut()
         .map_err(|_| compositor::SurfaceError::Lost)?;
+    let t_buffer = std::time::Instant::now();
 
     let last_layers = {
         let age = buffer.age();
@@ -210,6 +218,8 @@ pub fn present(
             })
         })
         .unwrap_or_else(|| vec![Rectangle::with_size(viewport.logical_size())]);
+    let t_diff = std::time::Instant::now();
+    let mut traced_damage = (0usize, 0.0f32);
 
     if damage.is_empty() {
         if let Some(last_layers) = last_layers {
@@ -223,6 +233,10 @@ pub fn present(
             damage,
             Rectangle::with_size(viewport.logical_size()),
         );
+        if traced {
+            traced_damage =
+                (damage.len(), damage.iter().map(|r| r.width * r.height).sum());
+        }
         // ewe: every damage region walks every layer again (and refills the
         // clip mask per layer it meets), so many small regions cost far more
         // than one that covers them: a scrolling grid of tiles damaged 47–89
@@ -253,8 +267,26 @@ pub fn present(
         );
     }
 
+    let t_draw = std::time::Instant::now();
     on_pre_present();
-    buffer.present().map_err(|_| compositor::SurfaceError::Lost)
+    let r = buffer.present().map_err(|_| compositor::SurfaceError::Lost);
+    if traced {
+        let ms = |a: std::time::Instant, b: std::time::Instant| {
+            (b - a).as_secs_f64() * 1000.0
+        };
+        eprintln!(
+            "{{\"ts\":\"present\",\"w\":{},\"h\":{},\"wait_ms\":{:.2},\"diff_ms\":{:.2},\"draw_ms\":{:.2},\"commit_ms\":{:.2},\"regions\":{},\"area\":{:.0}}}",
+            physical_size.width,
+            physical_size.height,
+            ms(t0, t_buffer),
+            ms(t_buffer, t_diff),
+            ms(t_diff, t_draw),
+            ms(t_draw, std::time::Instant::now()),
+            traced_damage.0,
+            traced_damage.1
+        );
+    }
+    r
 }
 
 pub fn screenshot(

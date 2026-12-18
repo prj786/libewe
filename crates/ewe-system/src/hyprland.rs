@@ -9,8 +9,13 @@
 //! expression: `dispatch hl.dsp.focus({ window = "address:0x…" })`.
 //!
 //! The watcher keeps one event connection, re-asks only what an event
-//! changed (after a 50 ms settle: a workspace switch is three events), and
-//! patches the front window's title from `windowtitlev2` without asking.
+//! changed, and patches the front window's title from `windowtitlev2`
+//! without asking. The first events of a change are applied the moment
+//! they are read (a workspace switch — three events Hyprland writes back to
+//! back — reaches the model in the time of its two queries, a few
+//! milliseconds); the events of the 50 ms after an applied batch are
+//! gathered and applied as one at its end, so a flood costs one look at
+//! Hyprland per 50 ms, never one per event.
 //! When the socket goes (Hyprland restarting) it says `available: false`
 //! and tries again after 0.5 s, then 1, 2 … 10 s — the one retry timer in
 //! this crate: a plain socket has no bus name to wait on.
