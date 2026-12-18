@@ -1085,6 +1085,7 @@ where
                     gravity,
                     constraint_adjustment,
                     blur_option,
+                    grab,
                 } = settings;
                 let parent_layer_id = match parent {
                     Some(parent) => self.window_manager.get(parent).map(|w| w.id),
@@ -1093,7 +1094,8 @@ where
                 let Some(parent_layer_id) = parent_layer_id else {
                     return;
                 };
-                let grab_serial = self.action_serial;
+                let serial = self.action_serial.take();
+                let grab_serial = grab.then_some(serial).flatten();
                 let popup_settings = NewPopUpSettings {
                     size,
                     id: parent_layer_id,

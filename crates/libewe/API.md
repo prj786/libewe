@@ -52,8 +52,11 @@ or Deny, and Enter / Esc), `on_duplicate` / `on_export` (a Scheme card's menu;
 its Remove is `on_remove`), `on_add` (a picker's "add" tile: Wallpaper
 picker's Add picture), `on_details` (a Quick settings tile's chevron, and a
 right click on the tile: open its page), `on_menu` also names a tray icon's
-right click (its menu), `on_pin` / `on_lock` (a desktop widget's pin and lock,
-each with the state asked for) and `on_hide` (its "Hide" chip).
+right click (its menu) and a dock launcher's, window tile's or apps-panel
+tile's, `on_middle` a dock tile's middle click (a new window; close the
+window), `on_pin` / `on_lock` (a desktop widget's pin and lock, each with the
+state asked for; an apps-panel tile's pin badge, with no value: the tile says
+whether it is `pinned`) and `on_hide` (its "Hide" chip).
 
 ### How the app-side cards map their "What a build provides"
 

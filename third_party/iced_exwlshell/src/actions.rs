@@ -124,6 +124,8 @@ pub struct IcedNewPopupSettings {
     pub gravity: PopupGravity,
     pub constraint_adjustment: PopupConstraintAdjustment,
     pub blur_option: BlurOption,
+    /// ewe: whether `NewPopUp` takes an `xdg_popup` grab (`action_serial`).
+    pub grab: bool,
 }
 
 impl IcedNewPopupSettings {
@@ -155,7 +157,14 @@ impl IcedNewPopupSettings {
                 | PopupConstraintAdjustment::FlipY
                 | PopupConstraintAdjustment::SlideX
                 | PopupConstraintAdjustment::SlideY,
+            grab: true,
         }
+    }
+
+    /// Set whether `NewPopUp` requests an `xdg_popup` grab (`true` by default).
+    pub fn grab(mut self, grab: bool) -> Self {
+        self.grab = grab;
+        self
     }
 
     /// set the blur option for the popup

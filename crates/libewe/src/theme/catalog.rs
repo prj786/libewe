@@ -204,6 +204,14 @@ pub enum Button<'a> {
         /// The focused window.
         focused: bool,
     },
+    /// The pin badge on an apps-panel tile (`Launcher panel` card #5): a
+    /// round `surface-overlay` button with a 1px `border-subtle` and a
+    /// `text-secondary` glyph, `border-strong` + `text-primary` hovered;
+    /// `pinned`: `accent` with an `on-accent` glyph.
+    PinBadge {
+        /// The app is pinned.
+        pinned: bool,
+    },
     /// A dock workspace box (`Dock` card): a 1px `border-subtle` outline,
     /// `surface-hover` hovered; the current workspace's `accent-subtle` with
     /// an `accent` outline; `primary` radius. Glass: `glass-hover`.
@@ -543,6 +551,15 @@ impl button::Catalog for Theme {
                 (false, Hovered) => base(Some(c.surface_hover), None, c.text_primary, s.secondary),
                 (false, Pressed) => base(Some(c.surface_pressed), None, c.text_primary, s.secondary),
                 (false, Active | Disabled) => base(None, None, c.text_primary, s.secondary),
+            },
+            Button::PinBadge { pinned } => match (pinned, status) {
+                (true, _) => base(Some(c.accent), Some(c.accent), c.on_accent, s.full),
+                (false, Hovered | Pressed) => {
+                    base(Some(c.surface_overlay), Some(c.border_strong), c.text_primary, s.full)
+                }
+                (false, Active | Disabled) => {
+                    base(Some(c.surface_overlay), Some(c.border_subtle), c.text_secondary, s.full)
+                }
             },
             Button::QuickTile { on, zone } => {
                 let r = s.rounded;
