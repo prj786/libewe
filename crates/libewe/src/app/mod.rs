@@ -524,6 +524,13 @@ pub trait App: Sized + 'static {
         Task::none()
     }
 
+    /// The icon theme changed (a new scheme or accent paints a new one, a moment
+    /// after [`App::theme_changed`]). Most apps need nothing here: libewe's
+    /// `app_icon` looks its files up again. Drop pictures made from icon files.
+    fn icons_changed(&mut self, _core: &Core) -> Task<Self::Message> {
+        Task::none()
+    }
+
     /// The app's keyboard shortcuts (see [`crate::shortcuts`]). The runtime
     /// sends the matching message for key presses no widget consumed.
     fn shortcuts(&self) -> Shortcuts<Self::Message> {
@@ -572,6 +579,8 @@ pub enum Message<M> {
     App(M),
     /// `theme-tokens.json` changed.
     Theme(Arc<ewe_tokens::Tokens>),
+    /// The icon theme changed.
+    Icons,
     /// A second launch handed over its arguments.
     Activate(Args),
     /// A window opened, with its size.
@@ -723,6 +732,10 @@ fn handle<A: App>(r: &mut Runtime<A>, message: Message<A::Message>) -> Task<Mess
         Message::Theme(tokens) => {
             theme::set((*tokens).clone());
             r.app.theme_changed(&r.core).map(Message::App)
+        }
+        Message::Icons => {
+            crate::widget::app_icon::clear_cache();
+            r.app.icons_changed(&r.core).map(Message::App)
         }
         Message::Activate(args) => {
             // raise the main window, or open it when there is none (a resident
@@ -876,6 +889,7 @@ fn subscription<A: App>(r: &Runtime<A>) -> Subscription<Message<A::Message>> {
     let mut subs = vec![
         r.app.subscription().map(Message::App),
         Subscription::run(theme_stream).map(Message::Theme),
+        Subscription::run(icons_stream).map(|()| Message::Icons),
         Subscription::run(activation_stream).map(Message::Activate),
         window::events().filter_map(|(id, e)| match e {
             window::Event::Opened { size, .. } => Some(Message::Opened(id, size)),
@@ -928,6 +942,27 @@ fn theme_stream() -> impl iced::futures::Stream<Item = Arc<ewe_tokens::Tokens>> 
         }
         while let Some(t) = rx.recv().await {
             if out.send(Arc::new(t)).await.is_err() {
+                break;
+            }
+        }
+    })
+}
+
+/// The icon theme, watched. Silent when `LIBEWE_SCHEME` pins a built-in.
+pub(crate) fn icons_stream() -> impl iced::futures::Stream<Item = ()> {
+    iced::stream::channel(4, async |mut out: iced::futures::channel::mpsc::Sender<()>| {
+        if std::env::var_os("LIBEWE_SCHEME").is_some() {
+            return std::future::pending().await;
+        }
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let _watch = ewe_desktop::icon::watch(move || {
+            let _ = tx.send(());
+        });
+        if _watch.is_none() {
+            return std::future::pending().await;
+        }
+        while rx.recv().await.is_some() {
+            if out.send(()).await.is_err() {
                 break;
             }
         }
@@ -1007,6 +1042,10 @@ mod tests {
         assert!(!w.compact());
     }
 
+    /// The windows asked for are one list per process ([`PENDING`]), so the
+    /// tests that read it take turns.
+    static PENDING_TURN: Mutex<()> = Mutex::new(());
+
     /// An app whose other windows are named by their kind.
     struct Kinds;
 
@@ -1031,6 +1070,7 @@ mod tests {
 
     #[test]
     fn a_window_still_opening_is_routed_by_its_kind() {
+        let _turn = PENDING_TURN.lock().unwrap_or_else(|e| e.into_inner());
         let main = window::Id::unique();
         let core = Core {
             id: Kinds::ID,
@@ -1060,6 +1100,7 @@ mod tests {
 
     #[test]
     fn a_second_launch_opens_one_main_window_when_the_app_opens_one_too() {
+        let _turn = PENDING_TURN.lock().unwrap_or_else(|e| e.into_inner());
         // a resident app with no window: the runtime opens the main window for
         // a second launch, and the app's `activate` asks for one as well
         let core = Core {

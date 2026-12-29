@@ -78,6 +78,11 @@ The crates.io release of iced's software renderer with these changes:
   the crate is outside the workspace, so CI doesn't).
 - **A new clip wipes only the clip before it** (`engine::adjust_clip_mask`),
   not the window-sized mask.
+- **A picture drawn bigger than it is sits in its bounds** (`raster.rs`).
+  Upstream places an image in whole pixels of the IMAGE: a 16 px one standing
+  in for a 64 px one landed up to 3 px left of and above its bounds, and those
+  pixels stayed on screen when the sharp one came (nothing repaints outside
+  the bounds). At its own size or smaller nothing changed.
 - **A glyph with nothing to draw is cached as such** (`text.rs`): upstream
   asked the font for every space again, in every frame.
 

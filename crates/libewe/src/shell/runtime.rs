@@ -133,6 +133,8 @@ pub(crate) enum Msg<M> {
     Resized(window::Id, Size),
     Unfocused(window::Id),
     Theme(Arc<ewe_tokens::Tokens>),
+    /// The icon theme changed.
+    Icons,
     Key(window::Id, Key, Modifiers, bool),
     /// A surface's raw `wl_surface` pointer (for focus grabs).
     Handle(window::Id, Option<usize>),
@@ -350,6 +352,10 @@ fn handle<S: Shell>(r: &mut Runtime<S>, message: Msg<S::Message>) -> Task<Msg<S:
         Msg::Theme(tokens) => {
             theme::set((*tokens).clone());
             r.shell.theme_changed(&r.core).map(Msg::App)
+        }
+        Msg::Icons => {
+            crate::widget::app_icon::clear_cache();
+            r.shell.icons_changed(&r.core).map(Msg::App)
         }
         Msg::Shell(event) => shell_event(r, event),
         Msg::NewShell(info) => {
@@ -799,6 +805,7 @@ fn subscription<S: Shell>(r: &Runtime<S>) -> Subscription<Msg<S::Message>> {
         r.shell.subscription().map(Msg::App),
         r.shell_events.listen().map(Msg::Shell),
         Subscription::run(theme_stream).map(Msg::Theme),
+        Subscription::run(crate::app::icons_stream).map(|()| Msg::Icons),
         window::events().filter_map(|(id, e)| match e {
             window::Event::Opened { size, .. } => Some(Msg::Opened(id, size)),
             window::Event::Closed => Some(Msg::Closed(id)),

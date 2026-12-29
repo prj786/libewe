@@ -281,6 +281,12 @@ pub trait Shell: Sized + 'static {
         Task::none()
     }
 
+    /// The icon theme changed (a new scheme or accent paints a new one, a moment
+    /// after [`Shell::theme_changed`]); `app_icon` looks its files up again.
+    fn icons_changed(&mut self, _core: &Core) -> Task<Self::Message> {
+        Task::none()
+    }
+
     /// Its shortcuts, for keys pressed in a surface that has the keyboard.
     fn shortcuts(&self) -> Shortcuts<Self::Message> {
         Shortcuts::default()

@@ -203,31 +203,30 @@ fn env_or(k: &str, d: &str) -> String {
     }
 }
 
-/// `reversal_color`: the Reversal icon variant nearest the accent (HSV, integers).
-fn reversal_color(r: i64, g: i64, b: i64) -> &'static str {
-    let max = r.max(g).max(b);
-    let min = r.min(g).min(b);
-    let d = max - min;
-    if d == 0 || d * 100 / (if max > 0 { max } else { 1 }) < 15 {
-        return "grey";
-    }
-    let hue = if max == r {
-        ((g - b) * 60 / d + 360) % 360
-    } else if max == g {
-        ((b - r) * 60 / d + 120 + 360) % 360
-    } else {
-        ((r - g) * 60 / d + 240 + 360) % 360
-    };
-    match hue {
-        h if h < 12 => "red",
-        h if h < 70 => "orange",
-        h if h < 160 => "green",
-        h if h < 195 => "cyan",
-        h if h < 235 => "blue",
-        h if h < 300 => "purple",
-        h if h < 352 => "pink",
-        _ => "red",
-    }
+/// The icons: Papirus in the scheme's own colours. ewe's `ewe-icons` (beside
+/// the scripts, else on PATH) writes them once per scheme + accent as the icon
+/// theme `Ewe-<hash>` and prints that name — a new NAME each time, which is what
+/// makes running GTK and Qt apps look again. `None` without it, or without
+/// papirus-icon-theme: the stock Papirus stands.
+fn painted_icons(env: &Env, run: &mut Run) -> Option<String> {
+    let beside = format!("{}/bin/ewe-icons", env.here);
+    let tool = if is_program(&beside) { beside } else { paths::which("ewe-icons")? };
+    let out = run.capture(&tool, &["build"]);
+    out.lines().find_map(|l| last_match(l, "theme", quoted_ewe_theme))
+}
+
+/// `[ -x FILE ]`, for a file.
+fn is_program(path: &str) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+}
+
+/// `"Ewe-<hex>"` at the start of `rest`, without its quotes.
+fn quoted_ewe_theme(rest: &str) -> Option<String> {
+    let r = rest.strip_prefix('"')?;
+    let hash = r.strip_prefix("Ewe-")?;
+    let end = hash.find(|c: char| !matches!(c, '0'..='9' | 'a'..='f')).unwrap_or(hash.len());
+    hash[end..].starts_with('"').then(|| r[.."Ewe-".len() + end].to_string())
 }
 
 /// The `toolkits` verb.
@@ -310,13 +309,12 @@ fn colorscheme(env: &Env, tok: &Tok, cfg: &str, scripts: &str, accent: Option<&s
         accent.unwrap_or("").chars().filter(char::is_ascii_hexdigit).collect::<String>().to_ascii_lowercase();
     let acc = if acc.len() >= 6 { acc[acc.len() - 6..].to_string() } else { "eeb407".to_string() };
     let (ar, ag, ab) = rgb(&acc);
-    let rc = reversal_color(ar, ag, ab);
     let mut cursor = "Mocu-White-Right";
     let mut cursor_size = "24".to_string();
     let mut gtk_theme = "adw-gtk3-dark";
     let mut prefer_dark = "1";
     let mut cs = "prefer-dark";
-    let mut icons = format!("Reversal-{rc}-dark");
+    let mut icons = "Papirus-Dark".to_string();
 
     let s_bg = tok.tok("surface-base", "0b0a08");
     let s_panel = tok.tok("surface-raised", "151411");
@@ -339,7 +337,7 @@ fn colorscheme(env: &Env, tok: &Tok, cfg: &str, scripts: &str, accent: Option<&s
         gtk_theme = "adw-gtk3";
         prefer_dark = "0";
         cs = "prefer-light";
-        icons = format!("Reversal-{rc}");
+        icons = "Papirus-Light".to_string();
         cursor = "Mocu-Black-Right";
         zed_appearance = "light";
         z_dim = tok.tok("text-disabled", "a8a49d");
@@ -347,6 +345,9 @@ fn colorscheme(env: &Env, tok: &Tok, cfg: &str, scripts: &str, accent: Option<&s
         s_danger = tok.tok("danger", "a04038");
         s_warn = tok.tok("warning", "964d09");
         s_ok = tok.tok("success", "047554");
+    }
+    if let Some(painted) = painted_icons(env, run) {
+        icons = painted;
     }
     // the pointer: [desktop.cursor], carried here by user-theme.json
     let ut = Tok {
@@ -1200,7 +1201,9 @@ mod tests {
         assert_eq!(pt("15"), "11.25");
         assert_eq!(pt("16"), "12");
         assert_eq!(pt("14"), "10.5");
-        assert_eq!(reversal_color(0xee, 0xb4, 0x07), "orange");
-        assert_eq!(reversal_color(0x80, 0x80, 0x80), "grey");
+        let said = |l: &str| last_match(l, "theme", quoted_ewe_theme);
+        assert_eq!(said(r#"{"ok": true, "theme": "Ewe-8a6a0f70", "dir": "/x"}"#).as_deref(), Some("Ewe-8a6a0f70"));
+        assert_eq!(said(r#"{"ok": false, "error": "no-base", "theme": ""}"#), None);
+        assert_eq!(said(r#"{"theme": "Ewe-8a6a0f70; rm"}"#), None);
     }
 }

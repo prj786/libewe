@@ -194,6 +194,20 @@ where
     start(&[dir], false, settle, counts, on_change)
 }
 
+/// Call `on_change` (on the watch's own thread) after one of `paths` changed
+/// and the burst settled. Only their folders are watched, never what is under
+/// them; folders that do not exist are skipped, `None` when none can be watched.
+pub(crate) fn watch_files<F>(paths: Vec<PathBuf>, settle: Duration, on_change: F) -> Option<Watch>
+where
+    F: FnMut() + Send + 'static,
+{
+    let mut dirs: Vec<PathBuf> = paths.iter().filter_map(|p| p.parent().map(Path::to_path_buf)).collect();
+    dirs.sort();
+    dirs.dedup();
+    let counts = move |p: Option<&Path>| p.is_none_or(|p| paths.iter().any(|w| w == p));
+    start(&dirs, false, settle, counts, on_change)
+}
+
 /// Call `on_change` (on the watch's own thread) after something in one of
 /// `dirs` (and their subfolders) changed that `wanted` says counts, once the
 /// burst settled. Folders that do not exist are skipped; `None` when none can

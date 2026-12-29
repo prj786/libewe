@@ -3,9 +3,11 @@
 //! `Inherits`, `hicolor`, then the pixmaps folders.
 //!
 //! The theme is the one ewe's `colorscheme.sh` writes for GTK
-//! (`gtk-icon-theme-name` in `gtk-3.0/settings.ini`, Reversal hue-matched to the
-//! accent) — read, never written. The lookup only `stat`s the candidate files
-//! the theme's `index.theme` names: **never walk an icon theme** (Reversal has
+//! (`gtk-icon-theme-name` in `gtk-3.0/settings.ini`) — read, never written. It
+//! is `Ewe-<hash>`: Papirus painted in the scheme's colours by ewe's
+//! `ewe-icons`, a new name for every scheme and accent, so a new look is a new
+//! theme ([`watch`] notices it). The lookup only `stat`s the candidate files
+//! the theme's `index.theme` names: **never walk an icon theme** (Reversal had
 //! 208,000 files — eep's lesson). Answers are cached per process.
 //!
 //! Draw the file with iced's `svg` / `image` widgets.
@@ -317,9 +319,79 @@ pub fn clear_cache() {
     *cached_theme_name().lock().unwrap_or_else(|e| e.into_inner()) = None;
 }
 
+/// The files that say which icons are on screen: GTK's settings (the theme's
+/// name) and what ewe's `ewe-icons` painted last (the same theme gains the
+/// icons of an app installed since).
+#[cfg(feature = "watch")]
+fn state_files(config: &Path) -> Vec<PathBuf> {
+    vec![config.join("gtk-3.0/settings.ini"), config.join("quickshell/icon-theme.json")]
+}
+
+/// Call `on_change` (on the watch's own thread) after the person's icons
+/// changed: another icon theme — every new scheme or accent is one — or new
+/// drawings in it. Call [`clear_cache`] then, and draw again. Rewriting those
+/// files as they were is no change. `None` when neither folder exists.
+#[cfg(feature = "watch")]
+pub fn watch<F>(on_change: F) -> Option<crate::conf::Watch>
+where
+    F: FnMut() + Send + 'static,
+{
+    watch_in(&xdg::config_home(), crate::conf::SETTLE, on_change)
+}
+
+#[cfg(feature = "watch")]
+fn watch_in<F>(config: &Path, settle: std::time::Duration, mut on_change: F) -> Option<crate::conf::Watch>
+where
+    F: FnMut() + Send + 'static,
+{
+    let files = state_files(config);
+    let read = {
+        let files = files.clone();
+        move || {
+            let name = std::fs::read_to_string(&files[0]).ok().and_then(|t| parse_gtk_settings(&t));
+            (name, std::fs::read(&files[1]).ok())
+        }
+    };
+    let mut last = read();
+    crate::watch::watch_files(files, settle, move || {
+        let now = read();
+        if now != last {
+            last = now;
+            on_change();
+        }
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "watch")]
+    #[test]
+    fn a_new_theme_name_or_new_drawings_wake_the_watch() {
+        use std::time::Duration;
+        let dir = tempfile::tempdir().unwrap();
+        let (gtk, qs) = (dir.path().join("gtk-3.0"), dir.path().join("quickshell"));
+        std::fs::create_dir_all(&gtk).unwrap();
+        std::fs::create_dir_all(&qs).unwrap();
+        let ini = |font: &str, theme: &str| format!("[Settings]\ngtk-font-name={font}\ngtk-icon-theme-name={theme}\n");
+        std::fs::write(gtk.join("settings.ini"), ini("Geist 11", "Ewe-aaaaaaaa")).unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let _w = watch_in(dir.path(), Duration::from_millis(50), move || {
+            let _ = tx.send(());
+        })
+        .expect("watched");
+        let woke = |ms| rx.recv_timeout(Duration::from_millis(ms)).is_ok();
+        std::fs::write(gtk.join("settings.ini"), ini("Geist 12", "Ewe-aaaaaaaa")).unwrap();
+        std::fs::write(qs.join("theme-tokens.json"), "{}").unwrap();
+        assert!(!woke(500), "the same icons");
+        std::fs::write(gtk.join("settings.ini"), ini("Geist 12", "Ewe-bbbbbbbb")).unwrap();
+        assert!(woke(3000), "another theme");
+        std::fs::write(qs.join("icon-theme.json"), "{\"apps\": {}}").unwrap();
+        assert!(woke(3000), "an app's icon came in");
+        std::fs::write(qs.join("icon-theme.json"), "{\"apps\": {}}").unwrap();
+        assert!(!woke(500), "written again as it was");
+    }
 
     const INDEX: &str = "[Icon Theme]
 Name=Test
@@ -424,8 +496,8 @@ Type=Fixed
 
     #[test]
     fn gtk_settings() {
-        let text = "[Settings]\ngtk-theme-name=adw-gtk3-dark\ngtk-icon-theme-name=Reversal-orange-dark\n";
-        assert_eq!(parse_gtk_settings(text).as_deref(), Some("Reversal-orange-dark"));
+        let text = "[Settings]\ngtk-theme-name=adw-gtk3-dark\ngtk-icon-theme-name=Ewe-8a6a0f70\n";
+        assert_eq!(parse_gtk_settings(text).as_deref(), Some("Ewe-8a6a0f70"));
         assert_eq!(parse_gtk_settings("[Other]\ngtk-icon-theme-name=X\n"), None);
         assert_eq!(parse_gtk_settings("[Settings]\ngtk-icon-theme-name = \"Papirus\"\n").as_deref(), Some("Papirus"));
     }
