@@ -57,7 +57,23 @@ impl Pipeline {
         let width_scale = bounds.width / image.width() as f32;
         let height_scale = bounds.height / image.height() as f32;
 
-        let transform = transform.pre_scale(width_scale, height_scale);
+        // ewe: `draw_pixmap` takes its place in whole pixels of the IMAGE. For
+        // a picture drawn bigger than it is those are several pixels of the
+        // screen: it sat that far off its bounds, and what lay outside them was
+        // never repainted. The place goes into the transform there.
+        let place = |at: f32, scale: f32| {
+            if scale > 1.0 {
+                (0, at)
+            } else {
+                ((at / scale) as i32, 0.0)
+            }
+        };
+        let (x, dx) = place(bounds.x, width_scale);
+        let (y, dy) = place(bounds.y, height_scale);
+
+        let transform = transform
+            .pre_translate(dx, dy)
+            .pre_scale(width_scale, height_scale);
 
         let quality = match filter_method {
             raster::FilterMethod::Linear => tiny_skia::FilterQuality::Bilinear,
@@ -65,8 +81,8 @@ impl Pipeline {
         };
 
         pixels.draw_pixmap(
-            (bounds.x / width_scale) as i32,
-            (bounds.y / height_scale) as i32,
+            x,
+            y,
             image,
             &tiny_skia::PixmapPaint {
                 quality,
@@ -157,4 +173,45 @@ struct Entry {
     width: u32,
     height: u32,
     pixels: Vec<u32>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The columns of a 32 × 32 page a red picture of `side` pixels touches
+    /// when it is drawn in `bounds`.
+    fn columns(side: u32, bounds: Rectangle) -> Vec<u32> {
+        let red = [255, 0, 0, 255].repeat((side * side) as usize);
+        let handle = raster::Handle::from_rgba(side, side, red);
+        let mut page = tiny_skia::Pixmap::new(32, 32).expect("a page");
+        Pipeline::new().draw(
+            &handle,
+            raster::FilterMethod::Linear,
+            bounds,
+            1.0,
+            &mut page.as_mut(),
+            tiny_skia::Transform::identity(),
+            None,
+        );
+        let y = bounds.center().y as u32;
+        (0..32)
+            .filter(|x| page.pixel(*x, y).is_some_and(|p| p.alpha() > 0))
+            .collect()
+    }
+
+    fn square(at: f32, side: f32) -> Rectangle {
+        Rectangle::new(crate::core::Point::new(at, at), Size::new(side, side))
+    }
+
+    #[test]
+    fn a_picture_drawn_bigger_than_it_is_stays_in_its_bounds() {
+        assert_eq!(columns(2, square(7.0, 16.0)), (7..23).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn a_picture_at_its_own_size_or_smaller_sits_on_whole_pixels() {
+        assert_eq!(columns(8, square(7.4, 8.0)), (7..15).collect::<Vec<_>>());
+        assert_eq!(columns(16, square(7.0, 8.0)), (7..15).collect::<Vec<_>>());
+    }
 }
