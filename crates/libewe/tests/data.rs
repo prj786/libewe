@@ -8,7 +8,7 @@ use std::sync::Once;
 use std::time::{Duration, Instant};
 
 use ewe::iced::keyboard::{self, Key, Modifiers, key::Named};
-use ewe::iced::{Event, Length, Point, Settings, Size, mouse};
+use ewe::iced::{Event, Length, Point, Settings, Size, mouse, window};
 use ewe::selection::{Pick, Selection};
 use ewe::widget::{button, column, list_row, scrollable, text, virtual_grid, virtual_list};
 use ewe::{Element, Renderer, Theme};
@@ -199,6 +199,8 @@ fn the_wheel_scrolls_by_pixels_and_lines() {
     let mut s = sim(plain(1000, &sel));
     s.point_at(Point::new(300.0, 160.0));
     s.simulate([Event::Mouse(mouse::Event::WheelScrolled { delta: mouse::ScrollDelta::Lines { x: 0.0, y: -10.0 } })]);
+    // a notch eases to its goal: let it arrive
+    s.simulate([Event::Window(window::Event::RedrawRequested(Instant::now() + Duration::from_secs(1)))]);
     assert!(s.find("Row 0").is_err(), "600px down: row 0 is gone");
     assert!(s.find("Row 20").is_ok());
     s.simulate([Event::Mouse(mouse::Event::WheelScrolled { delta: mouse::ScrollDelta::Pixels { x: 0.0, y: 600.0 } })]);

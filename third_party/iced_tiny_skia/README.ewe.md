@@ -61,6 +61,30 @@ The crates.io release of iced's software renderer with these changes:
   crate is outside the workspace, so its own tests would not run in CI);
   `Item` is exported for it.
 
+- **A quad costs what the clip sees of it** (`engine.rs`, `Reach`, `split`,
+  `fill_ground`). Upstream rasterised a quad's whole path through the clip
+  mask, however little of it the damage region held: a pane's rounded
+  background under a scrolling list was a window-sized anti-aliased fill for
+  every frame. The path is now cut to the clip (with a margin past the
+  corners and the border), and where the clip sees only ground — no corner, no
+  edge — a solid colour is a plain fill of those pixels with no path and no
+  mask. A large clip that sees an edge too is drawn in up to five pieces, cut
+  at whole pixels: the ground, and thin strips around it. A gradient keeps
+  upstream's way, and so does a quad (or a shadow) wholly inside the clip:
+  upstream draws that without the mask, and a mask rounds the coverage of a
+  corner's edge 1 or 2 levels of 255 differently. The pixels are the same,
+  byte for byte: the gallery's goldens hold, and the crate's own tests draw
+  random quads both ways and compare (run them here with `cargo test --lib`;
+  the crate is outside the workspace, so CI doesn't).
+- **A new clip wipes only the clip before it** (`engine::adjust_clip_mask`),
+  not the window-sized mask.
+- **A glyph with nothing to draw is cached as such** (`text.rs`): upstream
+  asked the font for every space again, in every frame.
+
+  Measured with ewe Safe's list (`window/tests/scroll.rs` there: 2880×1800 at
+  1.8, one wheel step a frame): 97–119 ms a frame → 5.4–5.6 ms, under the
+  8.3 ms of a 120 Hz screen.
+
 Search for `ewe:` to see the changes. libewe's workspace and the apps built on
 it patch crates.io with this copy (`[patch.crates-io]`) until iced ships the
 fix. Licence: MIT, iced's (`LICENSE`).

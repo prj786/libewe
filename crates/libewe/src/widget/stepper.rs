@@ -195,33 +195,6 @@ impl<'a, Message: Clone + 'a> From<NumberStepper<'a, Message>> for Element<'a, M
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn stepping_clamps_to_the_range() {
-        assert_eq!(step(4, 1, 1, 0, 32), 5);
-        assert_eq!(step(4, -1, 1, 0, 32), 3);
-        assert_eq!(step(0, -1, 1, 0, 32), 0, "the minimum holds");
-        assert_eq!(step(32, 1, 1, 0, 32), 32, "the maximum holds");
-        assert_eq!(step(30, 1, 4, 0, 32), 32, "a big step stops at the edge");
-        assert_eq!(step(5, 1, 0, 0, 32), 6, "a zero step counts as one");
-        assert_eq!(step(i64::MAX - 1, 1, 10, 0, i64::MAX), i64::MAX, "no overflow");
-        assert_eq!(step(5, 1, 1, 10, 1), 6, "a reversed range still clamps");
-    }
-
-    #[test]
-    fn typed_values_apply_only_in_range() {
-        assert_eq!(parse_typed("12", 0, 32), Some(12));
-        assert_eq!(parse_typed(" 8 ", 0, 32), Some(8));
-        assert_eq!(parse_typed("99", 0, 32), None);
-        assert_eq!(parse_typed("-1", 0, 32), None);
-        assert_eq!(parse_typed("", 0, 32), None);
-        assert_eq!(parse_typed("4px", 0, 32), None);
-    }
-}
-
 // ---------------------------------------------------------------------------
 // The typed number
 // ---------------------------------------------------------------------------
@@ -400,5 +373,32 @@ impl<'a, Message: 'a> Widget<Message, Theme, Renderer> for Draft<'a, Message> {
             (Some(child), Some(t)) => child.as_widget().mouse_interaction(t, layout, cursor, viewport, renderer),
             _ => mouse::Interaction::None,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stepping_clamps_to_the_range() {
+        assert_eq!(step(4, 1, 1, 0, 32), 5);
+        assert_eq!(step(4, -1, 1, 0, 32), 3);
+        assert_eq!(step(0, -1, 1, 0, 32), 0, "the minimum holds");
+        assert_eq!(step(32, 1, 1, 0, 32), 32, "the maximum holds");
+        assert_eq!(step(30, 1, 4, 0, 32), 32, "a big step stops at the edge");
+        assert_eq!(step(5, 1, 0, 0, 32), 6, "a zero step counts as one");
+        assert_eq!(step(i64::MAX - 1, 1, 10, 0, i64::MAX), i64::MAX, "no overflow");
+        assert_eq!(step(5, 1, 1, 10, 1), 6, "a reversed range still clamps");
+    }
+
+    #[test]
+    fn typed_values_apply_only_in_range() {
+        assert_eq!(parse_typed("12", 0, 32), Some(12));
+        assert_eq!(parse_typed(" 8 ", 0, 32), Some(8));
+        assert_eq!(parse_typed("99", 0, 32), None);
+        assert_eq!(parse_typed("-1", 0, 32), None);
+        assert_eq!(parse_typed("", 0, 32), None);
+        assert_eq!(parse_typed("4px", 0, 32), None);
     }
 }
