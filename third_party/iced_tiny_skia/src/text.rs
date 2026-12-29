@@ -274,14 +274,24 @@ impl GlyphCache {
 
         if let hash_map::Entry::Vacant(entry) = self.entries.entry(key) {
             // TODO: Outline support
-            let image = swash.get_image_uncached(font_system, cache_key)?;
+            // ewe: a glyph with nothing to draw (a space, one the font has
+            // no picture of) is remembered as such. Upstream asked the font
+            // again for every space of every frame, 0.1 ms each: 8 ms of a
+            // list's frame.
+            let image = swash.get_image_uncached(font_system, cache_key).filter(
+                |image| image.placement.width > 0 && image.placement.height > 0,
+            );
+            let Some(image) = image else {
+                let _ = entry.insert((
+                    Vec::new(),
+                    cosmic_text::Placement::default(),
+                ));
+                let _ = self.recently_used.insert(key);
+                return None;
+            };
 
             let glyph_size = image.placement.width as usize
                 * image.placement.height as usize;
-
-            if glyph_size == 0 {
-                return None;
-            }
 
             let mut buffer = vec![0u32; glyph_size];
 
@@ -337,9 +347,12 @@ impl GlyphCache {
 
         let _ = self.recently_used.insert(key);
 
-        self.entries.get(&key).map(|(buffer, placement)| {
-            (bytemuck::cast_slice(buffer.as_slice()), *placement)
-        })
+        self.entries
+            .get(&key)
+            .filter(|(buffer, _)| !buffer.is_empty())
+            .map(|(buffer, placement)| {
+                (bytemuck::cast_slice(buffer.as_slice()), *placement)
+            })
     }
 
     pub fn trim(&mut self) {

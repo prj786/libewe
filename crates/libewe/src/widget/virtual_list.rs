@@ -42,7 +42,12 @@
 //! - **Hover** is the List row card's `surface-hover` (the FilePicker grid's
 //!   too). On a glass surface the Glass card remaps that role for the whole
 //!   subtree, so the list needs no glass variant.
-//! - **Scrolling** is by pixel (the wheel, the thumb, keys); [`scroll_to`]
+//! - **Scrolling** is by pixel (the wheel, the thumb, keys). A wheel's notch
+//!   eases to where it goes (`durFast`; more notches move the goal), a
+//!   touchpad follows the fingers and glides to a stop when they lift; a
+//!   press, a key or a new touch stops it. Under Reduce motion both land at
+//!   once. The widget asks for its own frames: the app gets no message and
+//!   builds no view for them. [`scroll_to`]
 //!   brings an index into view with the least movement, and iced's
 //!   `scrollable::scroll_to` / `snap_to` work on the list's id too.
 //! - The **scrollbar** follows the Scrollbar card: a 4px thumb 2px from the
@@ -63,6 +68,7 @@ use iced::widget::{button, scrollable};
 use iced::{Background, Border, Event, Length, Point, Rectangle, Size, Task, Vector, border, mouse, touch, window};
 
 use crate::focus::{self, Ring};
+use crate::motion::{Duration, Easing, Instant};
 use crate::selection::{Pick, Selection, Step};
 use crate::theme::{self, Button as BtnClass, Theme, color};
 pub use crate::widget::list::Density;
@@ -196,6 +202,78 @@ fn grid_columns(width: f32, cell: f32, gap: f32) -> usize {
 }
 
 // ---------------------------------------------------------------------------
+// Movement
+// ---------------------------------------------------------------------------
+
+/// Fingers that have sent nothing for this long have left the touchpad (it
+/// reports every 7–16 ms while they move; Wayland's "axis stop" does not
+/// reach a widget).
+const LIFTED: Duration = Duration::from_millis(36);
+/// How far back the fingers' speed is measured.
+const SPEED_OVER: Duration = Duration::from_millis(60);
+/// Slower than this (pixels a second) the fingers were stopping: no glide,
+/// and a glide this slow has ended.
+const STILL: f32 = 80.0;
+/// The fastest glide, so one flick never crosses a long list in a blur.
+const FASTEST: f32 = 6000.0;
+
+/// What moves the list between two events.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Movement {
+    /// A wheel's notch on its way.
+    Step { from: f32, to: f32, start: Instant, lasts: Duration, easing: Easing },
+    /// The touchpad was let go at `speed` (pixels a second), which falls to
+    /// a third every `fades`.
+    Glide { from: f32, speed: f32, start: Instant, fades: Duration },
+}
+
+impl Movement {
+    /// Where it is at `now`, and whether it has arrived.
+    fn at(&self, now: Instant) -> (f32, bool) {
+        match *self {
+            Movement::Step { from, to, start, lasts, easing } => {
+                let t = now.saturating_duration_since(start).as_secs_f32() / lasts.as_secs_f32().max(f32::EPSILON);
+                if t >= 1.0 { (to, true) } else { (from + (to - from) * easing.apply(t), false) }
+            }
+            Movement::Glide { from, speed, start, fades } => {
+                let fades = fades.as_secs_f32().max(f32::EPSILON);
+                let left = (-now.saturating_duration_since(start).as_secs_f32() / fades).exp();
+                (from + speed * fades * (1.0 - left), (speed * left).abs() < STILL)
+            }
+        }
+    }
+}
+
+/// The touchpad's last moves, for the speed it is let go at.
+#[derive(Debug, Clone, Default)]
+struct Fingers(Vec<(Instant, f32)>);
+
+impl Fingers {
+    fn moved(&mut self, now: Instant, by: f32) {
+        self.0.retain(|(at, _)| now.saturating_duration_since(*at) <= SPEED_OVER);
+        self.0.push((now, by));
+    }
+
+    /// When they count as lifted, if they are down.
+    fn lifted_at(&self) -> Option<Instant> {
+        self.0.last().map(|(at, _)| *at + LIFTED)
+    }
+
+    /// The speed over the last moves, in pixels a second: 0 for a tap, for
+    /// fingers that were stopping, and for a change of direction.
+    fn speed(&self) -> f32 {
+        let (Some(first), Some(last)) = (self.0.first(), self.0.last()) else { return 0.0 };
+        let took = last.0.saturating_duration_since(first.0).as_secs_f32();
+        if self.0.len() < 3 || took <= 0.0 || self.0.iter().any(|(_, by)| by * last.1 < 0.0) {
+            return 0.0;
+        }
+        // the first move's distance was made before the first time
+        let speed = self.0.iter().skip(1).map(|(_, by)| by).sum::<f32>() / took;
+        if speed.abs() < STILL { 0.0 } else { speed.clamp(-FASTEST, FASTEST) }
+    }
+}
+
+// ---------------------------------------------------------------------------
 // State
 // ---------------------------------------------------------------------------
 
@@ -216,14 +294,79 @@ pub struct State {
     drag: Option<f32>,
     hovered: Option<usize>,
     bar_hovered: bool,
+    movement: Option<Movement>,
+    fingers: Fingers,
 }
 
 impl State {
+    /// Go to `offset` now; whatever was moving stops.
     fn set_offset(&mut self, offset: f32) -> bool {
+        self.movement = None;
+        self.fingers.0.clear();
+        self.place(offset)
+    }
+
+    fn place(&mut self, offset: f32) -> bool {
         let new = self.geometry.clamp(offset);
         let changed = new != self.offset;
         self.offset = new;
         changed
+    }
+
+    /// The wheel turned by `dy`: ease there. More notches add to the goal,
+    /// not to where the list happens to be. Whether anything moves.
+    fn step(&mut self, dy: f32, now: Instant) -> bool {
+        let goal = match self.movement {
+            // turned back: from here, not from a goal further on
+            Some(Movement::Step { to, .. }) if (to - self.offset) * dy >= 0.0 => to,
+            _ => self.offset,
+        };
+        let to = self.geometry.clamp(goal + dy);
+        let motion = &theme::tokens().motion;
+        let lasts = motion.travel(motion.fast());
+        if lasts.is_zero() {
+            return self.set_offset(to);
+        }
+        self.fingers.0.clear();
+        if to == self.offset {
+            self.movement = None;
+            return false;
+        }
+        self.movement = Some(Movement::Step { from: self.offset, to, start: now, lasts, easing: motion.ease_fast });
+        true
+    }
+
+    /// The fingers moved by `dy`: the list with them.
+    fn follow(&mut self, dy: f32, now: Instant) -> bool {
+        self.movement = None;
+        self.fingers.moved(now, dy);
+        self.place(self.offset + dy)
+    }
+
+    /// A frame at `now`: the movement goes on, or the lifted fingers start a
+    /// glide. When the next frame is needed, if one is.
+    fn frame(&mut self, now: Instant) -> Option<window::RedrawRequest> {
+        if let Some(lifted) = self.fingers.lifted_at() {
+            if now < lifted {
+                return Some(window::RedrawRequest::At(lifted));
+            }
+            let speed = self.fingers.speed();
+            self.fingers.0.clear();
+            let motion = &theme::tokens().motion;
+            let fades = motion.travel(motion.slow());
+            if speed != 0.0 && !fades.is_zero() {
+                self.movement = Some(Movement::Glide { from: self.offset, speed, start: now, fades });
+            }
+        }
+        let movement = self.movement?;
+        let (at, arrived) = movement.at(now);
+        self.place(at);
+        // the end of the list stops it too
+        if arrived || self.offset != at {
+            self.movement = None;
+            return None;
+        }
+        Some(window::RedrawRequest::NextFrame)
     }
 }
 
@@ -581,7 +724,12 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for VirtualList<'
         let state = tree.state.downcast_mut::<State>();
         let bar = self.bar(state, bounds);
         match event {
-            Event::Window(window::Event::RedrawRequested(_)) => {
+            Event::Window(window::Event::RedrawRequested(now)) => {
+                match state.frame(*now) {
+                    Some(window::RedrawRequest::NextFrame) => shell.request_redraw(),
+                    Some(window::RedrawRequest::At(at)) => shell.request_redraw_at(at),
+                    _ => {}
+                }
                 if state.offset != state.built_offset {
                     shell.invalidate_layout();
                 }
@@ -614,12 +762,15 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for VirtualList<'
             Event::Mouse(mouse::Event::WheelScrolled { delta })
                 if cursor.is_over(bounds) && !shell.is_event_captured() =>
             {
-                let dy = match delta {
-                    mouse::ScrollDelta::Lines { y, .. } => -y * WHEEL_LINE,
-                    mouse::ScrollDelta::Pixels { y, .. } => -y,
+                let now = Instant::now();
+                let moves = match delta {
+                    mouse::ScrollDelta::Lines { y, .. } => state.step(-y * WHEEL_LINE, now),
+                    mouse::ScrollDelta::Pixels { y, .. } => state.follow(-y, now),
                 };
-                if state.set_offset(state.offset + dy) {
-                    shell.invalidate_layout();
+                if moves {
+                    if state.offset != state.built_offset {
+                        shell.invalidate_layout();
+                    }
                     shell.request_redraw();
                     shell.capture_event();
                 }
@@ -630,6 +781,10 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for VirtualList<'
                     return;
                 }
                 let Some(p) = cursor.position() else { return };
+                if bounds.contains(p) {
+                    // a press stops the list where it is
+                    state.set_offset(state.offset);
+                }
                 if let Some((thumb, track)) = bar
                     && track.contains(p)
                 {
@@ -1014,6 +1169,74 @@ mod tests {
             let hover = button::Catalog::style(&theme, &BtnClass::Row { selected: false }, button::Status::Hovered);
             assert_eq!(hover.background, Some(Background::Color(color(theme.colors().surface_hover))));
         }
+    }
+
+    fn ms(n: u64) -> Duration {
+        Duration::from_millis(n)
+    }
+
+    #[test]
+    fn a_notch_eases_to_its_goal_and_more_notches_move_it() {
+        let start = Instant::now();
+        let step = Movement::Step { from: 0.0, to: 60.0, start, lasts: ms(150), easing: Easing::OutCubic };
+        assert_eq!(step.at(start), (0.0, false));
+        let (half, arrived) = step.at(start + ms(75));
+        assert!(half > 30.0 && half < 60.0 && !arrived, "{half}");
+        assert_eq!(step.at(start + ms(150)), (60.0, true));
+
+        let mut s = State { geometry: rows(1000, 320.0), ..State::default() };
+        s.movement = Some(step);
+        assert_eq!(s.frame(start + ms(75)), Some(window::RedrawRequest::NextFrame));
+        assert_eq!(s.offset, half);
+        assert_eq!(s.frame(start + ms(400)), None, "arrived: no more frames");
+        assert_eq!((s.offset, s.movement), (60.0, None));
+        // the end of the list ends the movement
+        s.movement = Some(Movement::Step { from: 60.0, to: -400.0, start, lasts: ms(150), easing: Easing::OutCubic });
+        assert_eq!(s.frame(start + ms(100)), None);
+        assert_eq!((s.offset, s.movement), (0.0, None));
+    }
+
+    #[test]
+    fn lifted_fingers_glide_and_stopping_ones_do_not() {
+        let start = Instant::now();
+        let mut f = Fingers::default();
+        for i in 0..6 {
+            f.moved(start + ms(10 * i), 12.0);
+        }
+        assert!((f.speed() - 1200.0).abs() < 1.0, "{}", f.speed());
+        assert_eq!(f.lifted_at(), Some(start + ms(50) + LIFTED));
+
+        // it covers speed × fade and slows all the way
+        let glide = Movement::Glide { from: 100.0, speed: f.speed(), start, fades: ms(250) };
+        let (a, b, c) = (glide.at(start + ms(100)).0, glide.at(start + ms(200)).0, glide.at(start + ms(300)).0);
+        assert!(100.0 < a && a < b && b < c && b - a > c - b, "{a} {b} {c}");
+        assert!(glide.at(start + ms(3000)).1 && glide.at(start + ms(3000)).0 <= 400.0);
+
+        // a tap, fingers coming to rest, a turn: nothing glides
+        let mut tap = Fingers::default();
+        tap.moved(start, 9.0);
+        assert_eq!(tap.speed(), 0.0);
+        let mut rest = Fingers::default();
+        for i in 0..6 {
+            rest.moved(start + ms(10 * i), 0.5);
+        }
+        assert_eq!(rest.speed(), 0.0);
+        let mut turn = Fingers::default();
+        for (i, by) in [14.0, 9.0, -6.0].into_iter().enumerate() {
+            turn.moved(start + ms(10 * i as u64), by);
+        }
+        assert_eq!(turn.speed(), 0.0);
+    }
+
+    #[test]
+    fn an_operation_stops_what_was_moving() {
+        let start = Instant::now();
+        let mut s = State { geometry: rows(1000, 320.0), ..State::default() };
+        s.movement = Some(Movement::Glide { from: 0.0, speed: 2000.0, start, fades: ms(250) });
+        s.fingers.moved(start, 4.0);
+        ScrollableState::scroll_to(&mut s, AbsoluteOffset { x: None, y: Some(640.0) });
+        assert_eq!(s.frame(start + ms(100)), None);
+        assert_eq!(s.offset, 640.0);
     }
 
     #[test]
