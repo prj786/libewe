@@ -20,8 +20,10 @@
 //! Lucide glyph at 55 % (the `.ewe-appicon` proportions).
 //!
 //! Lookups `stat` a few files the first time and are cached for the process
-//! (desktop entries here, icon files in `ewe_desktop::icon`); call
-//! [`clear_cache`] when the icon theme changes.
+//! (desktop entries here, icon files in `ewe_desktop::icon`). The runtimes
+//! call [`clear_cache`] when the icon theme changes (every scheme and accent
+//! has its own) and draw again; an app that keeps pictures of its own drops
+//! them in `icons_changed`.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
