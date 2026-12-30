@@ -515,12 +515,12 @@ fn a_vector_icon_draws_its_paths_with_the_stroke_and_fill_asked_for() {
     assert!(!near(at(&plain, 24.0, 41.5)), "and not 4px of it, as the font draws at 48px");
 }
 
-/// A settings row whose trailing part is wide: "Open ewe Safe" and a chevron.
+/// A settings row whose trailing part is wide: "Open Safe" and a chevron.
 fn safe_row<'a>(fold: bool) -> Element<'a, Msg> {
     ewe::widget::list([ewe::widget::list_row("Passwords")
-        .description("Kept by ewe Safe")
+        .description("Kept by Safe")
         .tile("lock")
-        .trailing(text("Open ewe Safe"))
+        .trailing(text("Open Safe"))
         .chevron()
         .wrap(true)
         .wrap_trailing(fold)
@@ -535,7 +535,7 @@ fn a_folding_row_drops_its_trailing_part_under_the_text_only_when_it_must() {
     for fold in [false, true] {
         let mut s = sim_sized(Size::new(600.0, 200.0), safe_row(fold));
         let title = s.find("Passwords").unwrap().bounds();
-        let open = s.find("Open ewe Safe").unwrap().bounds();
+        let open = s.find("Open Safe").unwrap().bounds();
         assert!(open.x > title.x + basis, "beside the text: {open:?}");
         assert!(open.y < title.y + title.height, "on the title's line: {open:?} vs {title:?}");
     }
@@ -543,18 +543,18 @@ fn a_folding_row_drops_its_trailing_part_under_the_text_only_when_it_must() {
     // its own under it, at the row's start (under the tile)
     let mut s = sim_sized(Size::new(300.0, 200.0), safe_row(true));
     let title = s.find("Passwords").unwrap().bounds();
-    let desc = s.find("Kept by ewe Safe").unwrap().bounds();
-    let open = s.find("Open ewe Safe").unwrap().bounds();
+    let desc = s.find("Kept by Safe").unwrap().bounds();
+    let open = s.find("Open Safe").unwrap().bounds();
     assert!(open.y > desc.y + desc.height, "under the text: {open:?} vs {desc:?}");
     assert!(open.x < title.x, "at the start of the row, not under the text: {open:?}");
     assert!(title.width + 1.0 >= basis.min(300.0 - title.x), "the text takes the line: {title:?}");
     // and the whole row is still the one button
-    s.click("Open ewe Safe").unwrap();
+    s.click("Open Safe").unwrap();
     assert_eq!(s.into_messages().collect::<Vec<_>>(), vec![Msg::Press("safe")]);
     // not folding, the same width keeps one line (and squeezes the text)
     let mut s = sim_sized(Size::new(300.0, 200.0), safe_row(false));
     let title = s.find("Passwords").unwrap().bounds();
-    let open = s.find("Open ewe Safe").unwrap().bounds();
+    let open = s.find("Open Safe").unwrap().bounds();
     assert!(open.y < title.y + title.height, "{open:?} vs {title:?}");
 }
 
@@ -567,9 +567,9 @@ fn a_folding_row_in_an_unbounded_parent_stays_finite() {
     use ewe::iced::widget::scrollable::{Direction, Scrollbar};
     let basis = ewe::widget::list::text_basis();
     let row: Element<'_, Msg> = ewe::widget::list_row("Passwords")
-        .description("Kept by ewe Safe")
+        .description("Kept by Safe")
         .tile("lock")
-        .trailing(text("Open ewe Safe"))
+        .trailing(text("Open Safe"))
         .chevron()
         .wrap(true)
         .wrap_trailing(true)
@@ -578,7 +578,7 @@ fn a_folding_row_in_an_unbounded_parent_stays_finite() {
     let unbounded = ewe::iced::widget::scrollable(row).direction(Direction::Horizontal(Scrollbar::default()));
     let mut s = sim_sized(Size::new(900.0, 200.0), unbounded);
     let title = s.find("Passwords").unwrap().bounds();
-    let open = s.find("Open ewe Safe").unwrap().bounds();
+    let open = s.find("Open Safe").unwrap().bounds();
     assert!(open.x.is_finite() && open.width.is_finite(), "{open:?}");
     assert!(open.x > title.x, "beside the text: {open:?} vs {title:?}");
     assert!(open.x < title.x + basis + 200.0, "right after the text's basis: {open:?}");

@@ -172,7 +172,7 @@ impl<'a> Avatar<'a> {
     }
     /// The accent wash (`accent-subtle` / `accent-text`) for an icon or an
     /// empty name too, which are neutral otherwise: the plain `.ewe-avatar`
-    /// around an icon (ewe Sync's rail when no one is signed in). The last of
+    /// around an icon (Sync's rail when no one is signed in). The last of
     /// `accent` and `neutral` wins.
     pub fn accent(mut self) -> Self {
         self.accent = true;

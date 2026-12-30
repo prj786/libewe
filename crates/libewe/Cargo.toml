@@ -64,7 +64,7 @@ wayland-scanner = { version = "0.31", optional = true }
 
 [features]
 # `ewe::system`: what the desktop is doing (ewe-system's models, watched as
-# iced subscriptions). For the shell, ewe Settings, and the gallery's System
+# iced subscriptions). For the shell, Settings, and the gallery's System
 # page; an app that needs none of it leaves it off.
 system = ["dep:ewe-system", "ewe-system/default"]
 # `ewe::test`: Simulator helpers, pinned schemes, screenshots and goldens.

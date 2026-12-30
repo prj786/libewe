@@ -57,7 +57,7 @@ libewe-open-folder = Open folder
 libewe-save-file = Save file
 
 ## About
-# The title of an About dialog: "About ewe Files".
+# The title of an About dialog: "About Files".
 libewe-about = About { $app }
 libewe-about-license = License
 libewe-copy-debug-info = Copy debug info

@@ -185,7 +185,7 @@ pub fn open_with(path: impl Into<PathBuf>) -> Task<Result<bool, PortalError>> {
     })
 }
 
-/// "Show in folder": the files selected in ewe Files (FileManager1), else the
+/// "Show in folder": the files selected in Files (FileManager1), else the
 /// portal opens their folder.
 pub fn show_in_folder(paths: Vec<PathBuf>) -> Task<Result<(), PortalError>> {
     Task::future(async move { ewe_desktop::portal::show_items(&paths).await })

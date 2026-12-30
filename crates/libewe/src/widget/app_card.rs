@@ -31,7 +31,7 @@
 //!
 //! **Featured:** `gradient-ewellow` with `on-accent` text, a 64px icon on
 //! `surface-base`, a kicker in `overline`, a 22px headline, a one-line reason
-//! and the button inverted (`on-accent` fill, `accent` text); the sheep mark
+//! and the button inverted (`on-accent` fill, `accent` text); ewe's logo
 //! at 8% in the corner. One per page at most.
 //!
 //! The card is one control that opens the app's page (`on_press`); its button
@@ -468,11 +468,11 @@ fn banner<'a, Message: Clone + 'a>(c: AppCard<'a, Message>) -> Element<'a, Messa
         }
     }
     let radius = t.shape.rounded + s.space_xs;
-    // the sheep at 8%, 144px, hanging off the bottom-right corner
-    let sheep_side = 3.0 * s.control_2xl;
-    let sheep = crate::widget::shell::faded_mark(sheep_side, false, TextClass::OnAccent, 0.08);
+    // the logo at 8%, 144px, hanging off the bottom-right corner
+    let logo_side = 3.0 * s.control_2xl;
+    let logo = crate::widget::shell::faded_mark(logo_side, TextClass::OnAccent, 0.08);
     let body = container(line).padding(Padding::from([s.space_md, s.space_lg])).width(Length::Fill);
-    let hero = container(anchored(body, sheep, Corner::BottomRight, Vector::new(s.space_md, s.space_lg)))
+    let hero = container(anchored(body, logo, Corner::BottomRight, Vector::new(s.space_md, s.space_lg)))
         .width(Length::Fill)
         .clip(true)
         .class(Container::Gradient { gradient: GradientRole::Ewellow, radius });

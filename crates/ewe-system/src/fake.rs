@@ -259,7 +259,7 @@ pub fn ssh_session(host: &str) -> ssh::Model {
     ssh::Model { available: true, sessions: vec![ssh::Session { host: host.into(), pid: 4242 }], tunnels: vec![] }
 }
 
-/// ewe Sync in this state.
+/// Sync in this state.
 pub fn sync(state: sync::SyncState, problems: u32) -> sync::Model {
     sync::Model { available: true, state, detail: String::new(), problems }
 }

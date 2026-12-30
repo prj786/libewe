@@ -47,7 +47,7 @@ pub enum Message {
     SaveName,
     /// What `ewe-conf` answered.
     NameSaved(Result<(), ConfError>),
-    /// `ewe.conf` changed: ewe Settings, another computer, a text editor.
+    /// `ewe.conf` changed: Settings, another computer, a text editor.
     ConfChanged(Arc<Conf>),
     /// A toast timed out or was closed.
     Toast(ToastEvent),

@@ -346,7 +346,7 @@ fn main_opening() -> bool {
 pub struct Core {
     /// The app id: binary name, Wayland app_id, `StartupWMClass`.
     pub id: &'static str,
-    /// The product name ("ewe Files").
+    /// The product name ("Files").
     pub name: &'static str,
     /// The app's version.
     pub version: &'static str,
@@ -473,7 +473,7 @@ pub trait App: Sized + 'static {
 
     /// Binary name = Wayland app_id = `StartupWMClass` (`"ewe-files"`).
     const ID: &'static str;
-    /// The product name (`"ewe Files"`).
+    /// The product name (`"Files"`).
     const NAME: &'static str;
     /// The app's version (`env!("CARGO_PKG_VERSION")`).
     const VERSION: &'static str;

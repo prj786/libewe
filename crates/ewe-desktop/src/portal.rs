@@ -6,7 +6,7 @@
 //! layer — above every window, never under the app (decision 73, RFC-011);
 //! the GTK dialog is only its fallback. So **apps never draw their own file
 //! dialog**: they call [`open_file`] / [`save_file`] and get paths back.
-//! "Show in folder" goes to `org.freedesktop.FileManager1`, which ewe Files
+//! "Show in folder" goes to `org.freedesktop.FileManager1`, which Files
 //! owns ([`show_items`]).
 //!
 //! Every call is an async fn on zbus's own executor: await it from iced
@@ -583,7 +583,7 @@ pub async fn open_directory(path: &Path, options: OpenUriOptions) -> Result<bool
 }
 
 /// Show files selected in their folder: `org.freedesktop.FileManager1`
-/// (ewe Files), else the portal's `OpenDirectory` for the first one.
+/// (Files), else the portal's `OpenDirectory` for the first one.
 pub async fn show_items(paths: &[PathBuf]) -> Result<(), PortalError> {
     let Some(first) = paths.first() else { return Ok(()) };
     let uris: Vec<String> = paths.iter().map(|p| xdg::file_uri(p)).collect();

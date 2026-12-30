@@ -1,6 +1,6 @@
 //! Bluetooth pairing (`design/system/components/BluetoothPairing`): the dialog
 //! that confirms codes, asks for PINs and grants access when a device
-//! connects — the app-side version, for ewe Settings → Bluetooth.
+//! connects — the app-side version, for Settings → Bluetooth.
 //!
 //! ```ignore
 //! use ewe::widget::{bluetooth_pairing, modal, BluetoothDevice, PairingRequest};

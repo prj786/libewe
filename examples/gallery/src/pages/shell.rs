@@ -187,7 +187,7 @@ fn notifications<'a>(g: &'a Gallery) -> Element<'a, Message> {
             .time("2 min")
             .body("8% left. Plug in your computer.")
             .urgency(Urgency::Critical),
-        notification("ewe Web", "Downloading ubuntu.iso")
+        notification("Web", "Downloading ubuntu.iso")
             .app_icon(icon("download").size(IconSize::Xs))
             .time("now")
             .progress(g.slide("download", 0.62)),
@@ -264,9 +264,9 @@ fn docks<'a>(g: &'a Gallery) -> Element<'a, Message> {
         dock_item("store", "Komble").on_press(Message::Press("komble")).into(),
         dock_item("folder", "Places").open(true).on_press(Message::Press("places")).into(),
         dock_separator(DockSize::Normal),
-        dock_app("org.example.NotInstalled", "ewe Files").on_press(Message::Press("files")).into(),
+        dock_app("org.example.NotInstalled", "Files").on_press(Message::Press("files")).into(),
         dock_window("org.example.Terminal", "kitty: ~/Projects").focused(true).on_press(Message::Press("w1")).into(),
-        dock_window("org.example.Browser", "ewe Web: Design system").on_press(Message::Press("w2")).into(),
+        dock_window("org.example.Browser", "Web: Design system").on_press(Message::Press("w2")).into(),
     ]);
     let small = dock([
         dock_item("layout-grid", "Apps").size(DockSize::Small).on_press(Message::Press("apps")).into(),

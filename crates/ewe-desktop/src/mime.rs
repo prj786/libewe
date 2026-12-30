@@ -8,7 +8,7 @@
 //! - **Default apps** come from **the one `mimeapps.list`** (ewe decision:
 //!   one list as the single source for defaults), read with the spec's
 //!   precedence — `$XDG_CONFIG_HOME/mimeapps.list` first. This module only
-//!   *reads* it: the person writes it (ewe Settings → Default apps, `xdg-mime`);
+//!   *reads* it: the person writes it (Settings → Default apps, `xdg-mime`);
 //!   ewe's setup only seeds it where no working choice exists.
 //!
 //! A type with no default of its own falls back along its parents

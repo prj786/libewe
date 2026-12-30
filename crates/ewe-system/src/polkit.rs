@@ -1,5 +1,5 @@
 //! The polkit authentication agent: asks for the password when an app needs
-//! administrator rights (`pkexec`, Komble, ewe Settings' `install_packages`).
+//! administrator rights (`pkexec`, Komble, Settings' `install_packages`).
 //!
 //! # Who does what
 //! polkitd (the *Authority*, on the system bus) decides who may do what.
@@ -120,7 +120,7 @@ pub enum Failure {
 /// one is found, else the process name and no icon.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct Requester {
-    /// "Komble", "ewe Settings", or a process name.
+    /// "Komble", "Settings", or a process name.
     pub name: String,
     /// The desktop entry's `Icon=` (empty: none known).
     pub icon: String,

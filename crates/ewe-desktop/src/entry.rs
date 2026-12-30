@@ -673,7 +673,7 @@ mod tests {
 
     const FILES: &str = "[Desktop Entry]\r
 Type=Application\r
-Name=ewe Files\r
+Name=Files\r
 Name[ka]=ewe ფაილები\r
 Name[sr@latin]=ewe Datoteke\r
 Name[pt_BR]=ewe Arquivos\r
@@ -714,15 +714,15 @@ Exec=ewe-files-app --new-window\r
     fn localized_values() {
         let e = entry(FILES, loc("ka_GE.UTF-8"));
         assert_eq!(e.name(), "ewe ფაილები");
-        assert_eq!(e.english_name().as_deref(), Some("ewe Files"));
+        assert_eq!(e.english_name().as_deref(), Some("Files"));
         assert_eq!(e.comment().as_deref(), Some("ფაილები და საქაღალდეები"));
         assert_eq!(e.keywords(), vec!["საქაღალდე", "ფაილი"]);
         assert_eq!(e.generic_name().as_deref(), Some("File manager"), "untranslated falls back");
         assert_eq!(entry(FILES, loc("sr_RS@latin")).name(), "ewe Datoteke");
         assert_eq!(entry(FILES, loc("pt_BR.UTF-8")).name(), "ewe Arquivos");
-        assert_eq!(entry(FILES, loc("pt_PT.UTF-8")).name(), "ewe Files");
+        assert_eq!(entry(FILES, loc("pt_PT.UTF-8")).name(), "Files");
         let en = entry(FILES, vec![]);
-        assert_eq!(en.name(), "ewe Files");
+        assert_eq!(en.name(), "Files");
         assert_eq!(en.comment().as_deref(), Some("Browse your files and folders"));
         // LANGUAGE order: the first that has a translation wins
         let two: Vec<Locale> = ["de", "ka"].iter().filter_map(|s| Locale::parse(s)).collect();

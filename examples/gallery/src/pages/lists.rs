@@ -1,5 +1,5 @@
 //! Lists and settings: list wells, rows in every density, section headers — a
-//! settings page as ewe Settings would draw it.
+//! settings page as Settings would draw it.
 
 use ewe::app::Core;
 use ewe::prelude::*;
@@ -61,7 +61,7 @@ pub fn view<'a>(g: &'a Gallery, _core: &'a Core) -> Element<'a, Message> {
                 .into(),
             list_row("Default row — settings, devices").icon("laptop").on_press(Message::Press("default")).into(),
             list_row("Tall row — app icons, launcher results")
-                .description("ewe Files · Files and folders")
+                .description("Files · Files and folders")
                 .tile("folder")
                 .density(Density::Tall)
                 .trailing(button("Open").size(ControlSize::Sm).on_press(Message::Press("open")))

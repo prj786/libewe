@@ -1163,7 +1163,7 @@ mod tests {
     #[test]
     fn rows_hover_with_the_list_row_cards_surface_hover() {
         // the List row card and the FilePicker grid both say `surface-hover`
-        // (ewe Files 0.7's stylesheet used `glass-hover`; the card wins, and on
+        // (Files 0.7's stylesheet used `glass-hover`; the card wins, and on
         // a glass surface the Glass card remaps the role for the whole subtree)
         for theme in [Theme::ewe_dark(), Theme::ewe_light()] {
             let hover = button::Catalog::style(&theme, &BtnClass::Row { selected: false }, button::Status::Hovered);

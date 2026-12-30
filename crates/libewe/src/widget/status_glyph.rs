@@ -50,7 +50,7 @@ pub enum PowerProfile {
     Performance,
 }
 
-/// ewe Sync's state ([`Indicator::Sync`]).
+/// Sync's state ([`Indicator::Sync`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SyncState {
     /// Syncing now: `refresh-cw` in `accent-text`.

@@ -11,13 +11,13 @@ use ewe::widget::{app_shell, list, list_row, page, side_nav, switch};
 impl App for Settings {
     type Message = Message;
     const ID: &'static str = "ewe-settings";
-    const NAME: &'static str = "ewe Settings";
+    const NAME: &'static str = "Settings";
     const VERSION: &'static str = env!("CARGO_PKG_VERSION");
     fn init(core: &Core) -> (Self, Task<Message>) { … }
     fn update(&mut self, core: &Core, m: Message) -> Task<Message> { … }
     fn view<'a>(&'a self, core: &'a Core) -> Element<'a, Message> {
         app_shell(
-            side_nav(&SECTIONS, self.section).on_select(Message::Go).brand("ewe Settings").compact(core.compact()),
+            side_nav(&SECTIONS, self.section).on_select(Message::Go).brand("Settings").compact(core.compact()),
             page().title("Displays").push(list([
                 list_row("Night light").tile("moon").trailing(switch(self.night).on_toggle(Message::Night)).into(),
             ])),
@@ -32,7 +32,7 @@ fn main() -> iced::Result { ewe::app::run::<Settings>() }
 
 - **The look, live.** Every colour, size, radius, type style and duration comes
   from the person's `theme-tokens.json` (scheme, accent, look presets, Text
-  size, Increase contrast, Reduce motion). Change it in ewe Settings and every
+  size, Increase contrast, Reduce motion). Change it in Settings and every
   libewe window repaints, like the shell.
 - **The design system's components** as iced widgets, every iced widget drawn
   with ewe classes.

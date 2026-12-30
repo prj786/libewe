@@ -20,7 +20,7 @@ fn folders_path() -> std::path::PathBuf {
         .join("ewe/ewe-sync.json")
 }
 
-/// Watch ewe Sync: the whole model now and whenever either file changes.
+/// Watch Sync: the whole model now and whenever either file changes.
 pub fn watch(emit: impl Fn(Model) + Send + Sync + 'static) -> Watch {
     watch_paths(announced_path(), folders_path(), emit)
 }
@@ -56,7 +56,7 @@ fn watch_paths(
     })
 }
 
-/// Announces ewe Sync's state (what `qs ipc call sync state <state> <detail>`
+/// Announces Sync's state (what `qs ipc call sync state <state> <detail>`
 /// did): every watcher sees it at once.
 pub fn publish(state: SyncState, detail: &str) -> Result<(), Error> {
     publish_to(&announced_path(), state, detail)

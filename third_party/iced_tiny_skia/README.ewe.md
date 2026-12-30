@@ -86,7 +86,7 @@ The crates.io release of iced's software renderer with these changes:
 - **A glyph with nothing to draw is cached as such** (`text.rs`): upstream
   asked the font for every space again, in every frame.
 
-  Measured with ewe Safe's list (`window/tests/scroll.rs` there: 2880×1800 at
+  Measured with Safe's list (`window/tests/scroll.rs` there: 2880×1800 at
   1.8, one wheel step a frame): 97–119 ms a frame → 5.4–5.6 ms, under the
   8.3 ms of a 120 Hz screen.
 

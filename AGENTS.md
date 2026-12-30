@@ -144,7 +144,7 @@ it (`one_tooltip_takes_a_plain_label_or_a_rich_tip`).
   every device, so cage hides it). A libewe app has exactly one — the
   transfer worker's, which also serves iced's text clipboard through the
   patched `third_party/clipboard_wayland`; never make a second data device
-  on the app's connection. An app with a runtime of its own (ewe Player's,
+  on the app's connection. An app with a runtime of its own (Player's,
   for its transparent window) calls `transfer::serve_text_clipboard()` in
   `main` and `transfer::attach` / `detach` per window, as `ewe::app::run`
   does — the worker refuses drags over a surface it was not told about.
@@ -186,8 +186,8 @@ it (`one_tooltip_takes_a_plain_label_or_a_rich_tip`).
 - zbus's default `RequestName` flags are `AllowReplacement | ReplaceExisting |
   DoNotQueue`: a `connection::Builder::name()` that does not clear the first
   two lets every new process steal the name (`app/single.rs` clears them).
-- The regular sheep mark's strokes vanish below ~48px; use the bold cut
-  (`widget::shell::mark(size, true, …)`) for brand marks in rails and headers.
+- The logo (`widget::shell::mark(size)`) stands for the whole system; an app's rail
+  shows the app's own icon (`SideNav::app`). One drawing for every size.
 - **Widget operations never relayout or redraw.** After `widget::operate(..)`
   (a `scroll_to`, a focus task) iced draws with the layout it has. A widget
   whose layout depends on state an operation changed (the virtual list's

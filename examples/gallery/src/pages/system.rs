@@ -497,7 +497,7 @@ fn small_rows<'a>(
     let mut r = Vec::new();
     if let Some(s) = sync {
         r.push(kv(
-            "ewe Sync",
+            "Sync",
             if s.available {
                 format!(
                     "{:?}{}",

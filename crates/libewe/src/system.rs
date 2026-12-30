@@ -1,6 +1,6 @@
 //! What the desktop is doing (feature `system`): `ewe-system`'s models — sound,
 //! privacy, the network, Bluetooth, power, the session, the tray, media
-//! players, notifications, Hyprland, ewe sharing, SSH, ewe Sync, game mode,
+//! players, notifications, Hyprland, ewe sharing, SSH, Sync, game mode,
 //! the input method, updates — and, in [`subscribe`], each one as an iced
 //! subscription.
 //!
@@ -90,7 +90,7 @@ pub mod subscribe {
         sharing: ewe_system::sharing::Model = ewe_system::sharing::watch;
         /// SSH sessions and tunnels out of this computer.
         ssh: ewe_system::ssh::Model = ewe_system::ssh::watch;
-        /// ewe Sync's state.
+        /// Sync's state.
         sync: ewe_system::sync::Model = ewe_system::sync::watch;
         /// Game mode.
         game: ewe_system::game::Model = ewe_system::game::watch;

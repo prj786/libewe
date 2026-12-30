@@ -129,7 +129,7 @@ fn main() -> ewe::iced::Result {
 - **The window**: the app id, no client decorations (Hyprland draws borders;
   the app draws its header), Geist and Lucide loaded.
 - **The live theme**: when the person changes scheme, accent or text size in
-  ewe Settings, every window repaints.
+  Settings, every window repaints.
 - **Tab, Shift+Tab and Escape** work in every view.
 
 An app that must keep running with no window (a sync service, a tray-less
@@ -391,7 +391,7 @@ notes-count = { $count ->
 and syncs; it refuses a key or value that names a secret before `ewe-conf`
 even runs. Follow the file while the app runs with
 `ewe::desktop::conf_changes().map(Message::ConfChanged)` — the person may
-change it from ewe Settings or another computer. `apps.<app-id>.*` keys go to
+change it from Settings or another computer. `apps.<app-id>.*` keys go to
 ewe-conf's `apps` domain, which stores them and applies nothing heavy.
 
 ### Opening things
@@ -399,7 +399,7 @@ ewe-conf's `apps` domain, which stores them and applies nothing heavy.
 - `ewe::desktop::open(path_or_uri)` — the default app (`mimeapps.list`), else
   ewe's own chooser.
 - `ewe::desktop::open_with(path)` — ask which app, every time.
-- `ewe::desktop::show_in_folder(paths)` — select them in ewe Files.
+- `ewe::desktop::show_in_folder(paths)` — select them in Files.
 - `ewe::desktop::add_recent(path, mime)` — Recent in the file picker.
 
 ### Files: open and save
@@ -577,7 +577,7 @@ and the licences of the faces libewe embeds (Geist: OFL, Lucide: ISC).
 
 ## 12. Porting a Tauri ewe app
 
-The Tauri apps (ewe Settings, Komble, ewe Sync …) are Svelte + shadcn-svelte
+The Tauri apps (Settings, Komble, Sync …) are Svelte + shadcn-svelte
 in a WebKit window with a Rust back end. On libewe the whole app is Rust: the
 back end stays, the front end becomes `view` + `update`.
 

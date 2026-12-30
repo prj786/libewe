@@ -5,7 +5,7 @@
 //!
 //! ```ignore
 //! use ewe::widget::about;
-//! about("ewe Files", env!("CARGO_PKG_VERSION"))
+//! about("Files", env!("CARGO_PKG_VERSION"))
 //!     .icon("ewe-files")                                   // desktop id or icon name
 //!     .description("Files and folders, on this computer and in your account.")
 //!     .link("Website", Msg::Open(WEBSITE))
@@ -109,7 +109,7 @@ impl<'a, Message: Clone + 'a> About<'a, Message> {
         self
     }
 
-    /// The same content in a dialog ("About ewe Files") with a close button.
+    /// The same content in a dialog ("About Files") with a close button.
     pub fn dialog(self, on_close: Message) -> Dialog<'a, Message> {
         let title = crate::tr!("libewe-about", app = self.name.clone());
         dialog(title).push(self).on_close(on_close).close_button(true)
@@ -229,9 +229,9 @@ mod tests {
 
     #[test]
     fn debug_info_names_the_stack() {
-        let info = debug_info("ewe Files", "0.4.1", &["Sync: off".to_string()]);
+        let info = debug_info("Files", "0.4.1", &["Sync: off".to_string()]);
         let lines: Vec<&str> = info.lines().collect();
-        assert_eq!(lines[0], "ewe Files 0.4.1");
+        assert_eq!(lines[0], "Files 0.4.1");
         assert!(lines[1].starts_with("libewe "));
         assert_eq!(lines[2], format!("iced {ICED_VERSION}"));
         assert!(lines.iter().any(|l| l.starts_with("Scheme: ")));
