@@ -4,7 +4,7 @@
 //! Hyprland's effects, GameMode's CPU boost, the power profile, the
 //! background apps it closes and opens again — and its state file
 //! (`$XDG_RUNTIME_DIR/ewe/game.json`, written atomically) is the one truth,
-//! whoever changed it: the Quick settings tile, ewe Settings, Shaun, or a game
+//! whoever changed it: the Quick settings tile, Settings, Shaun, or a game
 //! asking Feral GameMode. So this watches the file (inotify) and keeps no
 //! second copy. While it is on the shell holds banners (both levels); Ultra
 //! also hides desktop widgets and freezes a video wallpaper.
@@ -24,7 +24,7 @@ pub struct Model {
     pub reasons: Vec<Reason>,
     /// When it went on (Unix seconds).
     pub since: Option<u64>,
-    /// What it changed, in ewe-game's words (for ewe Settings' details).
+    /// What it changed, in ewe-game's words (for Settings' details).
     pub steps: Vec<String>,
 }
 
@@ -60,7 +60,7 @@ pub enum Level {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Reason {
-    /// The person (the tile, ewe Settings, a key).
+    /// The person (the tile, Settings, a key).
     Manual,
     /// A game window is on screen (`ewe-game scan`).
     Window,

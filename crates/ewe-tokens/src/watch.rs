@@ -5,7 +5,7 @@
 //! as a burst of events; one read happens 200 ms after the last of them.
 //!
 //! notify's inotify mask includes OPEN and CLOSE_NOWRITE, so our own read of the
-//! file is an event too. Unfiltered, every read asks for the next one (ewe Files
+//! file is an event too. Unfiltered, every read asks for the next one (Files
 //! re-themed five times a second until ewe-app-core learned this) — access
 //! events are dropped.
 

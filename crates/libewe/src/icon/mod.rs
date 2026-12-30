@@ -14,7 +14,7 @@
 //! The font has one stroke, which grows with the glyph: at 48px its lines are
 //! 4px, where the Icon card keeps 2px. [`vector_icon`] draws the file-kind
 //! icons as paths instead, with the card's stroke, or a `stroke_width` and an
-//! optional `fill` (ewe Files' grid).
+//! optional `fill` (Files' grid).
 
 mod lucide;
 mod paths;

@@ -1,4 +1,4 @@
-//! ewe Sync: is my stuff safe?
+//! Sync: is my stuff safe?
 //!
 //! The account app owns the state machine (ewe-sync's `bar.rs`: signed-out ·
 //! offline · syncing · conflict · idle) and announces every change. The QML
@@ -13,15 +13,15 @@
 
 use serde::Serialize;
 
-/// ewe Sync's state.
+/// Sync's state.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct Model {
-    /// ewe Sync runs on this computer (it has announced a state, or its
+    /// Sync runs on this computer (it has announced a state, or its
     /// folder record exists).
     pub available: bool,
     /// What the bar says.
     pub state: SyncState,
-    /// ewe Sync's words for it ("3 files waiting").
+    /// Sync's words for it ("3 files waiting").
     pub detail: String,
     /// How many things need the person (conflicts, folders that keep
     /// failing).
@@ -35,7 +35,7 @@ impl Model {
     }
 }
 
-/// ewe Sync's state, as the bar shows it.
+/// Sync's state, as the bar shows it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum SyncState {

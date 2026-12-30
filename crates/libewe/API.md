@@ -247,7 +247,7 @@ Anything else goes in `field(control)`, which has the same setters.
 The box's looks are adjectives taking a `bool`, not field props:
 `read_only`, `secure`, `mono` (Text field) and `borderless` (Text field,
 Search field: `surface-sunken` with no outline until focused or in error —
-not in the card, it is ewe Files' filter and path field, `files.css`
+not in the card, it is Files' filter and path field, `files.css`
 `.fm-filter`).
 A card that holds a Text field with other side padding than its size's says
 so in pixels: `padding_x(px)` (the Notification card's reply field,
@@ -294,7 +294,7 @@ tab chip's `ellipsis` label truncates, its close button keeps its room —
   to open one (the runtime frames it); `core.windows` lists them, the main one
   first. Sizes are remembered per kind (`Settings::remember_windows`,
   `WindowSpec::remember`).
-- **Resident apps** (ewe Sync: a folder runner and the bar's feed for the
+- **Resident apps** (Sync: a folder runner and the bar's feed for the
   whole session): `App::start_hidden(&Args)` starts with no window,
   `Settings::exit_on_close = false` keeps the process when the last window
   closes, `Core::open_main_window()` opens the main window again (or raises

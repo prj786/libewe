@@ -1,6 +1,6 @@
 //! The two artefacts the desktop reads, and the specimen page:
 //!
-//! - `theme-tokens.json` (the shell, ewe Web's chrome, libewe's fallback);
+//! - `theme-tokens.json` (the shell, Web's chrome, libewe's fallback);
 //! - `tokens.css` (the apps): every token as a custom property, the type
 //!   styles as classes;
 //! - `preview`: a specimen page generated from the tokens.

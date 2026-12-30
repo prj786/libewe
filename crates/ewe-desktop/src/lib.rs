@@ -82,7 +82,7 @@ use std::sync::OnceLock;
 pub struct Identity {
     /// Binary name = Wayland app_id = desktop file name (`"ewe-files-app"`).
     pub id: &'static str,
-    /// The product name (`"ewe Files"`).
+    /// The product name (`"Files"`).
     pub name: &'static str,
     /// The app's version (`"0.1.0-beta"`).
     pub version: &'static str,

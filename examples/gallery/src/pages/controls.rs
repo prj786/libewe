@@ -510,7 +510,7 @@ fn checks(g: &Gallery) -> Element<'_, Message> {
     .spacing(s.space_s);
     let labelled = column![
         checkbox("Show battery percentage", g.toggle("battery")).on_toggle(tog("battery")),
-        checkbox("Start ewe Files on login", g.toggle("files-login")).on_toggle(tog("files-login")),
+        checkbox("Start Files on login", g.toggle("files-login")).on_toggle(tog("files-login")),
         checkbox("Send anonymous usage data", g.toggle("usage"))
             .description("Helps improve ewe. Nothing personal is collected.")
             .on_toggle(tog("usage")),

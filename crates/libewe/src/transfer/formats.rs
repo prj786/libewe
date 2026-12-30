@@ -7,7 +7,7 @@
 //!   empty host both meaning this machine; a URI with another host is not a
 //!   local file and is skipped. Paths are percent-decoded bytewise, so a
 //!   name that is not UTF-8 survives.
-//! - `x-special/gnome-copied-files` (Nautilus, Nemo, Caja, ewe Files): the
+//! - `x-special/gnome-copied-files` (Nautilus, Nemo, Caja, Files): the
 //!   word `copy` or `cut` on the first line, then URIs one per line.
 //! - `application/x-kde-cutselection` (Dolphin): `1` when the files were cut.
 //! - `text/plain`: a last resort both ways — read only when every non-empty

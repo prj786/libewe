@@ -303,7 +303,7 @@ pub fn get<T: DeserializeOwned>(key: &str) -> Option<T> {
 
 /// Where `ewe-conf` (or another of ewe's tools) is: `$EWE_BIN/<name>`, the
 /// deployed payload's `bin/` (the dotfile farm, `~/.config/quickshell/../../bin`
-/// — what ewe Settings runs), then `PATH`, then `/usr/bin`.
+/// — what Settings runs), then `PATH`, then `/usr/bin`.
 pub fn find_tool(name: &str) -> Option<PathBuf> {
     find_tool_in(name, std::env::var_os("EWE_BIN").as_deref(), &xdg::home(), std::env::var_os("PATH").as_deref())
 }

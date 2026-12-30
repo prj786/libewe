@@ -34,12 +34,12 @@ use ewe::widget::{
 /// Pinned apps: Icon names from the icon theme (the dock falls back to a
 /// glyph for one that is not installed).
 const DOCK_APPS: &[(&str, &str)] = &[
-    ("ewe-files-app", "ewe Files"),
-    ("ewe-browser", "ewe Web"),
+    ("ewe-files-app", "Files"),
+    ("ewe-browser", "Web"),
     ("kitty", "kitty"),
-    ("ewe-settings", "ewe Settings"),
+    ("ewe-settings", "Settings"),
     ("komble", "Komble"),
-    ("ewe-player", "ewe Player"),
+    ("ewe-player", "Player"),
 ];
 
 #[derive(Default)]
@@ -207,7 +207,7 @@ impl Demo {
             .into()
         };
         let merged = if self.merged { "Split bar and dock" } else { "Merged bar" };
-        container(column![item("Open ewe Files", "folder"), item(merged, "panel-bottom"), item("Lock", "lock")])
+        container(column![item("Open Files", "folder"), item(merged, "panel-bottom"), item("Lock", "lock")])
             .padding(s.space_xs)
             .width(s.panel_sm * 0.66)
             .class(Ctr::Menu)
@@ -218,7 +218,7 @@ impl Demo {
         let s = ewe::theme::tokens().size;
         container(
             column![
-                ewe::widget::shell::mark(s.icon_4xl, true, Txt::Primary),
+                ewe::widget::shell::mark(s.icon_4xl),
                 ewe::typography::title(self.clock.clone()),
                 button("Unlock").primary().on_press(Msg::Unlock),
             ]

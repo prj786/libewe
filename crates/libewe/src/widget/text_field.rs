@@ -17,7 +17,7 @@
 //! ```
 //!
 //! **Borderless** is not in the Text field or Search field card (their box
-//! always has a 1px `border-strong` outline). It is ewe Files' filter and
+//! always has a 1px `border-strong` outline). It is Files' filter and
 //! path field (`files.css`, `.fm-filter`): `surface-sunken` with a
 //! transparent outline at rest and on hover, the `focus-ring` outline while
 //! focused and the `danger` one on an error, as the card's states have it —
@@ -192,7 +192,7 @@ impl<'a, Message: Clone + 'a> TextField<'a, Message> {
     }
     /// A sunken well with no outline until it is focused (`focus-ring`) or
     /// in error (`danger`); no hover outline. Not in the Text field card:
-    /// ewe Files' filter and path field (see the [module](self) docs).
+    /// Files' filter and path field (see the [module](self) docs).
     pub fn borderless(mut self, borderless: bool) -> Self {
         self.borderless = borderless;
         self

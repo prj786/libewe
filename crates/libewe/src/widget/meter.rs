@@ -144,7 +144,7 @@ impl<'a> Meter<'a> {
         self
     }
     /// The track alone, no label or value line: a small meter inside a row
-    /// whose own words say the amount (ewe Sync's "4.1 GB free of 5.4 GB").
+    /// whose own words say the amount (Sync's "4.1 GB free of 5.4 GB").
     /// The label stays the meter's name for assistive technology.
     pub fn bare(mut self) -> Self {
         self.bare = true;

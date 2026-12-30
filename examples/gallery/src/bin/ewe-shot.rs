@@ -31,7 +31,7 @@ fn main() {
     let mut shots = Shots::<Gallery>::new()
         .size(Size::new(1100.0, 760.0))
         .golden_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/golden"));
-    // read before the runner points the XDG folders at its sandbox: ewe Sync
+    // read before the runner points the XDG folders at its sandbox: Sync
     // and updates live under XDG_STATE_HOME
     let live = std::env::var_os("EWE_SHOT_LIVE")
         .is_some_and(|v| v == "1")

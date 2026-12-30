@@ -1,7 +1,7 @@
 //! The messages locale and the language list, the way glibc reads them.
 //!
 //! In ewe the display language is the **machine's locale** (`LANG`, set by
-//! `localectl` from ewe Settings → Language), never a key in `ewe.conf` —
+//! `localectl` from Settings → Language), never a key in `ewe.conf` —
 //! a synced file must not push one computer's language onto another
 //! (decision 66, "Language lives in two places"). So an app's language comes
 //! from the environment only: `LANGUAGE` (a colon list of preferences), then

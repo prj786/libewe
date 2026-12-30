@@ -142,7 +142,7 @@ mod tests {
         let first = format!(
             "[{},{}]\n",
             node(61, "alsa_output.x", "Audio/Sink", "", 0),
-            node(79, "ewe Web", "Stream/Output/Audio", "Song", 0)
+            node(79, "Web", "Stream/Output/Audio", "Song", 0)
         );
         let bytes: Vec<u8> = pieces(&first).concat();
         assert!(pieces(&first).len() > 3);

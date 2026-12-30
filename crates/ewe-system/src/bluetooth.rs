@@ -7,7 +7,7 @@
 //!
 //! - **One pairing agent for the whole desktop** ([`agent`]): the default
 //!   `org.bluez.Agent1`, capability KeyboardDisplay, so a pairing started by
-//!   anything (this shell, ewe Settings, a GTK app) asks its question here:
+//!   anything (this shell, Settings, a GTK app) asks its question here:
 //!   does 123456 match, type this PIN, may this phone pair. A device we paired
 //!   or trust may use any profile without a question.
 //! - **Pair = pair, trust, connect** ([`pair`]): BlueZ accepts ONE connection

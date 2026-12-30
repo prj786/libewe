@@ -5,7 +5,7 @@
 //! which link carries traffic and whether there is internet behind it; Wi-Fi,
 //! VPNs, Bluetooth and its batteries, the battery and the power profile; the
 //! lid, sleep and the lock; whether this computer is shared (ewe sharing), SSH
-//! connections out of it; whether ewe Sync has everything safe; game mode,
+//! connections out of it; whether Sync has everything safe; game mode,
 //! the input method, pending updates; Hyprland's monitors, workspaces and
 //! windows. And the shell's servers: notifications, the tray, media players,
 //! the polkit agent, the lock screen's password check.

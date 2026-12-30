@@ -32,7 +32,7 @@ fn swatch<'a>(name: &'static str, c: Rgba) -> Element<'a, Message> {
 }
 
 /// The file kinds as paths: the Icon card's 48px (2px lines, where the font's
-/// glyph has 4px ones), and ewe Files' tile (36px, stroke 1.5, folders filled
+/// glyph has 4px ones), and Files' tile (36px, stroke 1.5, folders filled
 /// with 22 % accent).
 fn vector_icons<'a>() -> Element<'a, Message> {
     use ewe::icon::{vector_icon, vector_names};

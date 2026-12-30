@@ -9,7 +9,7 @@
 //! `[[desktop.theme.schemes]]`.
 //!
 //! One scheme + one accent in, the whole token set out, as the artefacts the
-//! desktop reads: `~/.config/quickshell/theme-tokens.json` (the shell, ewe
+//! desktop reads: `~/.config/quickshell/theme-tokens.json` (the shell,
 //! Web's chrome) and `design/tokens.css` (the apps) — and, through
 //! [`toolkits`], every toolkit ewe does not draw (GTK, Qt, KDE, kitty, Zed,
 //! zathura, mpv, fcitx5, the cursor, Helium).

@@ -439,7 +439,7 @@ mod tests {
         std::fs::write(&xbel, GTK_SAMPLE).unwrap();
         let now = at("2026-11-19T15:00:00Z");
 
-        add_at(&xbel, Path::new("/home/me/new file.mkv"), Some("video/x-matroska"), "ewe Player", "ewe-player", now)
+        add_at(&xbel, Path::new("/home/me/new file.mkv"), Some("video/x-matroska"), "Player", "ewe-player", now)
             .unwrap();
         let items = parse(&std::fs::read_to_string(&xbel).unwrap());
         assert_eq!(items.len(), 2, "the 2020 entry is older than 30 days");
@@ -450,8 +450,8 @@ mod tests {
         assert_eq!(n.applications[0].exec, "'ewe-player %u'");
 
         let later = now + Duration::from_secs(300);
-        add_at(&xbel, Path::new("/home/me/a b.png"), None, "ewe Viewer", "ewe-viewer", later).unwrap();
-        add_at(&xbel, Path::new("/home/me/a b.png"), None, "ewe Viewer", "ewe-viewer", later).unwrap();
+        add_at(&xbel, Path::new("/home/me/a b.png"), None, "Viewer", "ewe-viewer", later).unwrap();
+        add_at(&xbel, Path::new("/home/me/a b.png"), None, "Viewer", "ewe-viewer", later).unwrap();
         let items = parse(&std::fs::read_to_string(&xbel).unwrap());
         let p = &items[1];
         assert_eq!(p.href, "file:///home/me/a%20b.png");
@@ -466,7 +466,7 @@ mod tests {
         assert_eq!(std::fs::read_dir(xbel.parent().unwrap()).unwrap().count(), 1, "no temp left");
 
         let fresh = dir.path().join("fresh").join("recently-used.xbel");
-        add_at(&fresh, Path::new("/x/y.txt"), Some("text/plain"), "ewe Viewer", "ewe-viewer", now).unwrap();
+        add_at(&fresh, Path::new("/x/y.txt"), Some("text/plain"), "Viewer", "ewe-viewer", now).unwrap();
         assert_eq!(parse(&std::fs::read_to_string(&fresh).unwrap()).len(), 1);
     }
 }

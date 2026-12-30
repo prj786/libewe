@@ -157,7 +157,7 @@ impl<'a, Message: Clone + 'a> Card<'a, Message> {
     }
     /// On `surface-overlay` instead of `surface-raised`: a card inside an app
     /// shell's pane, which sits on the pane's raised surface as its lists do
-    /// (ewe Settings', Komble's and ewe Sync's `.ewe-appwin__pane .ewe-card`).
+    /// (Settings', Komble's and Sync's `.ewe-appwin__pane .ewe-card`).
     /// Hover and selection look the same.
     pub fn in_pane(mut self, pane: bool) -> Self {
         self.pane = pane;

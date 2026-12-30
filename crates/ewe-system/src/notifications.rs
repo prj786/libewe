@@ -18,7 +18,7 @@
 //! - **Phone notifications** ([`Notification::phone`], `Globals.phoneNote`):
 //!   one is the phone's when it has `x-kdeconnect-source-device` or
 //!   `x-kde-origin-name`, or comes from `org.kde.kdeconnect.daemon` / "KDE
-//!   Connect"; its app is `x-kde-display-appname` ("ewe Mobile" when none),
+//!   Connect"; its app is `x-kde-display-appname` ("Mobile" when none),
 //!   its phone the origin name, else the device, else "Phone"; grouped by
 //!   `phone + U+001F + app`.
 //! - **Pictures**: `image-data` (`image_data`, `icon_data`) decoded to RGBA,
@@ -144,7 +144,7 @@ pub struct Reply {
 /// A notification from a phone (KDE Connect), as `Globals.phoneNote` reads it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Phone {
-    /// The phone app ("ewe Mobile" when the phone does not say).
+    /// The phone app ("Mobile" when the phone does not say).
     pub app: String,
     /// The phone's name.
     pub phone: String,
@@ -267,7 +267,7 @@ pub fn phone_note(
     if !from {
         return None;
     }
-    let app = if display_app.is_empty() { "ewe Mobile" } else { display_app };
+    let app = if display_app.is_empty() { "Mobile" } else { display_app };
     let phone = if !origin.is_empty() {
         origin
     } else if !source_device.is_empty() {
@@ -430,15 +430,12 @@ mod tests {
         // the device id alone
         let p = phone_note("KDE Connect", "", "a1b2c3", "", "WhatsApp").unwrap();
         assert_eq!((p.app.as_str(), p.phone.as_str(), p.key.as_str()), ("WhatsApp", "a1b2c3", "a1b2c3\u{1f}WhatsApp"));
-        // the origin name beats the device id; no app → ewe Mobile
+        // the origin name beats the device id; no app → Mobile
         let p = phone_note("x", "", "a1b2c3", "Pixel 8", "").unwrap();
-        assert_eq!(
-            (p.app.as_str(), p.phone.as_str(), p.key.as_str()),
-            ("ewe Mobile", "Pixel 8", "Pixel 8\u{1f}ewe Mobile")
-        );
+        assert_eq!((p.app.as_str(), p.phone.as_str(), p.key.as_str()), ("Mobile", "Pixel 8", "Pixel 8\u{1f}Mobile"));
         // only the daemon's desktop entry, or only the app name
         assert_eq!(phone_note("x", "org.kde.kdeconnect.daemon", "", "", "").unwrap().phone, "Phone");
-        assert_eq!(phone_note("KDE Connect", "", "", "", "").unwrap().key, "Phone\u{1f}ewe Mobile");
+        assert_eq!(phone_note("KDE Connect", "", "", "", "").unwrap().key, "Phone\u{1f}Mobile");
     }
 
     #[test]

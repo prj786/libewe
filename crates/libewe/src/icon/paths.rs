@@ -2,7 +2,7 @@
 //! the file kinds a file manager shows big (Files' grid, the FilePicker's).
 //!
 //! Lucide is ISC-licensed (`assets/fonts/LUCIDE-LICENSE`). These are the
-//! path data ewe's web kit (`ewe-apps`, `packages/ui`, `Icon.tsx`) drew ewe
+//! path data ewe's web kit (`ewe-apps`, `packages/ui`, `Icon.tsx`) drew
 //! Files 0.7 with, copied as they are, on Lucide's 24-unit grid. The film
 //! strip is `film` here as in the font: the kit also drew it under the name
 //! `video`, which Lucide (and the font) keep for the video camera. Names are

@@ -4,7 +4,7 @@
 //! ONE indicator: the bar's keyboard-layout module shows the engine's mark
 //! ("拼", "あ", "한") while an engine is on, and fcitx5's own tray icon is
 //! hidden. No polling: fcitx5's tray item changes its icon whenever the input
-//! method changes (Ctrl+Space, a click, ewe Settings), so this follows the
+//! method changes (Ctrl+Space, a click, Settings), so this follows the
 //! signals of fcitx5's StatusNotifierItem — from whoever owns
 //! `org.fcitx.Fcitx5`, read-only, no tray host needed — and asks `ewe-ime
 //! current` once per change. No fcitx5 running = nothing to show.

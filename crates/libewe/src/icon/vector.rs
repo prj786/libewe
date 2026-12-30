@@ -38,7 +38,7 @@ pub(crate) enum Shape {
 /// ```ignore
 /// use ewe::icon::{vector_icon, IconSize};
 /// use ewe::theme::{Text, Tone};
-/// // a folder tile as ewe Files 0.7 drew it: 36px, 1.5 stroke, a 22 % accent fill
+/// // a folder tile as Files 0.7 drew it: 36px, 1.5 stroke, a 22 % accent fill
 /// vector_icon("folder").px(36.0).stroke_width(1.5).fill(Tone::Accent, 0.22).class(Text::Accent)
 /// // the Icon card's default: from 32px up the line stays 2px
 /// vector_icon("file-text").size(IconSize::Xxxl).class(Text::Secondary)
@@ -52,7 +52,7 @@ pub(crate) enum Shape {
 ///   icon like CSS `stroke-width` on the SVG (1.5 at 36px draws 2.25px lines).
 ///   Round caps and joins, as Lucide draws.
 /// - **Fill.** None by default — the Icon card says never to fill Lucide
-///   icons. [`VectorIcon::fill`] exists for ewe Files' grid, whose folders
+///   icons. [`VectorIcon::fill`] exists for Files' grid, whose folders
 ///   were filled with `color-mix(in srgb, var(--accent) 22%, transparent)`
 ///   (`files.css`, `.fm-tile .fm-icon.folder .icon`): the tone's solid colour
 ///   at that share, inside each shape, painted before its stroke as SVG does.
@@ -128,7 +128,7 @@ impl VectorIcon {
     }
     /// Fill each shape with `tone`'s solid colour (`accent`, `info`, …) at
     /// `amount` (0‥1) — CSS `color-mix(in srgb, <tone> <amount>, transparent)`.
-    /// Not in the Icon card ("never fill Lucide icons"): ewe Files' folder
+    /// Not in the Icon card ("never fill Lucide icons"): Files' folder
     /// tiles, `.fill(Tone::Accent, 0.22)`.
     pub fn fill(mut self, tone: Tone, amount: f32) -> Self {
         self.fill = Some((tone, amount.clamp(0.0, 1.0)));

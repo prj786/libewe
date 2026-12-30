@@ -2,7 +2,7 @@
 //! domain (what a write regenerates), whether it is this machine's own
 //! (never synced) or shared, how a list merges item by item, and the notes
 //! written above each section. `ewe-conf schema` publishes it as a JSON
-//! Schema (draft 2020-12) for ewe Settings' forms, plugins and editors.
+//! Schema (draft 2020-12) for Settings' forms, plugins and editors.
 //!
 //! The tool's behaviour reads these tables: [`theme_map`] (the keys mirrored
 //! into the shell's `user-theme.json`), [`enum_values`] (the keys `set`
@@ -142,7 +142,7 @@ pub const KEYS: &[Key] = &[
     key("desktop.theme.surface", Ty::Choice(&["solid", "glass"]), "0.12.8's one-release knob: glass reads as bar_opacity 80 while bar_opacity is unset"),
     key("desktop.animations.detail", Ty::Table, "Per-leaf tuning as the Animations pane writes it: enabled, global {ms, curve}, anims {leaf: {on, ms, curve, style, pct}}; a retired overshooting curve is saved as the default preset"),
     // ── displays, windows, input ──
-    key("desktop.displays", Ty::Table, "Per-monitor-set profiles, owned by ewe Settings → Displays"),
+    key("desktop.displays", Ty::Table, "Per-monitor-set profiles, owned by Settings → Displays"),
     key("desktop.displays.lastKey", Ty::Str, "The monitor set plugged in on this machine"),
     key("desktop.window_rules", Ty::Records(&["name", "class", "workspace", "mode"]), "One per app: class (matched case-insensitively), workspace (0 = any), mode (float | tile | \"\")"),
     key("desktop.input.kb_layout", Ty::Str, "Keyboard layouts, comma-joined").d("\"us\""),
@@ -205,7 +205,7 @@ pub const KEYS: &[Key] = &[
     key("sync.folder", Ty::Str, "The account folder that holds ewe.conf").d("\"ewe\""),
     key("sync.enabled", Ty::Bool, "Auto-sync: every write schedules a sync").d("false"),
     key("sync.browser", Ty::Bool, "This computer syncs its browser").d("true"),
-    key("sync.folders", Ty::Records(&["remote", "local", "mode", "trigger", "interval", "exclude", "hidden"]), "ewe Sync's folder pairs, shared by every machine; mode two-way | upload | download"),
+    key("sync.folders", Ty::Records(&["remote", "local", "mode", "trigger", "interval", "exclude", "hidden"]), "Sync's folder pairs, shared by every machine; mode two-way | upload | download"),
     // ── network ──
     key("network.ssh.hosts", Ty::Records(&["host", "options"]), "~/.ssh/config host definitions: host (one plain word), options [[keyword, value]…]; options that run something never travel"),
     key("network.vpn", Ty::Records(&["name", "type", "service", "data"]), "NetworkManager VPN profile definitions (no secrets, no *-flags)"),
@@ -223,7 +223,7 @@ pub const KEYS: &[Key] = &[
     key("safe.generator_words", Ty::Int, "Generated passphrase words").d("5"),
     key("safe.unlock_at_login", Ty::Bool, "Unlock the safe at login").d("true"),
     key("safe.confirm_cards", Ty::Bool, "Ask for the password before filling a card").d("true"),
-    key("safe.ssh_agent", Ty::Bool, "ewe Safe answers ssh and git (the SSH gate)").d("false"),
+    key("safe.ssh_agent", Ty::Bool, "Safe answers ssh and git (the SSH gate)").d("false"),
     key("safe.ssh_confirm", Ty::Enum(&["once", "first-use", "every-time", "never"]), "When the agent asks before a key is used").d("\"once\""),
     key("safe.git_sign", Ty::Str, "Fingerprint of the SSH key that signs Git commits; empty for none").d("\"\""),
     key("passwords.provider", Ty::Choice(&["auto", "ewe", "1password", "bitwarden", "pass"]), "The fill picker's fallback provider").d("\"auto\""),
@@ -235,7 +235,7 @@ pub const KEYS: &[Key] = &[
     key("mail.signatures", Ty::Table, "Signature text per sender address"),
     key("remote.sharing", Ty::Bool, "Share this computer; true or false (also 1/0, yes/no, on/off)"),
     key("remote.port", Ty::IntRange(1024, 65535), "The sharing port").d("3933"),
-    key("mobile", Ty::Table, "ewe Mobile's settings (older than apps.<id>)"),
+    key("mobile", Ty::Table, "Mobile's settings (older than apps.<id>)"),
 ];
 
 /// The notes written above each section of the file (and the descriptions
@@ -256,7 +256,7 @@ pub const SECTION_NOTES: &[(&str, &str)] = &[
     ),
     ("desktop.dock", "the bottom dock (autohide = intelligent hide)"),
     ("desktop.animations", "speed multiplies every duration; detail = per-leaf tuning"),
-    ("desktop.displays", "per-monitor-set profiles (ewe Settings → Displays owns this)"),
+    ("desktop.displays", "per-monitor-set profiles (Settings → Displays owns this)"),
     (
         "desktop.workspaces",
         "with two or more displays: mode = separate (each display has its own workspaces 1, 2, 3 …) | shared (one set across every display; switching one switches all)",
@@ -288,7 +288,7 @@ pub const SECTION_NOTES: &[(&str, &str)] = &[
     ("system", "what this MACHINE is — read by the installer/OS tooling only"),
     (
         "sync",
-        "where the file syncs: provider (nextcloud | google), server, user, folder; enabled; browser (this computer syncs its browser, default true); folders = the folder pairs ewe Sync keeps in step, shared by every machine; credentials never live here",
+        "where the file syncs: provider (nextcloud | google), server, user, folder; enabled; browser (this computer syncs its browser, default true); folders = the folder pairs Sync keeps in step, shared by every machine; credentials never live here",
     ),
     ("network", "connection DEFINITIONS only — keys and passwords never sync"),
     ("network.ssh", "~/.ssh/config host aliases (the ewe-managed block)"),
@@ -301,16 +301,16 @@ pub const SECTION_NOTES: &[(&str, &str)] = &[
     ),
     (
         "safe",
-        "ewe Safe, the password manager (ewe-safed, RFC-008): place = local | nextcloud | webdav | folder | sftp | dropbox | gdrive; location; webdav_url, webdav_user; lock_after_minutes, lock_on_screen_lock, lock_on_sleep; clipboard_clear_seconds; generator_length, generator_words; ssh_agent (ewe Safe answers ssh and git), ssh_confirm = once | first-use | every-time | never; unlock_at_login (unlock the safe at login), confirm_cards (ask for the password before filling a card) — both bools, default true. The safe itself and every password live elsewhere, never here",
+        "Safe, the password manager (ewe-safed, RFC-008): place = local | nextcloud | webdav | folder | sftp | dropbox | gdrive; location; webdav_url, webdav_user; lock_after_minutes, lock_on_screen_lock, lock_on_sleep; clipboard_clear_seconds; generator_length, generator_words; ssh_agent (Safe answers ssh and git), ssh_confirm = once | first-use | every-time | never; unlock_at_login (unlock the safe at login), confirm_cards (ask for the password before filling a card) — both bools, default true. The safe itself and every password live elsewhere, never here",
     ),
     ("accounts", "accounts other apps own; the passwords are in the keyring, never here"),
     (
         "accounts.mail",
-        "mail accounts (ewe Sync adds them, ewe Mail and the mail plugin read them): email, name, host, port, starttls, user (incoming IMAP); smtp_host, smtp_port, smtp_security = tls | starttls, smtp_user (outgoing). A single [accounts.mail] table from older versions still reads as one account. Passwords live in the keyring",
+        "mail accounts (Sync adds them, Mail and the mail plugin read them): email, name, host, port, starttls, user (incoming IMAP); smtp_host, smtp_port, smtp_security = tls | starttls, smtp_user (outgoing). A single [accounts.mail] table from older versions still reads as one account. Passwords live in the keyring",
     ),
     (
         "mail",
-        "ewe Mail's settings: remote_images = ask | always; mark_read = open | manual; signatures = per-address text. Nothing secret",
+        "Mail's settings: remote_images = ask | always; mark_read = open | manual; signatures = per-address text. Nothing secret",
     ),
     (
         "remote",
@@ -356,7 +356,7 @@ pub enum ListKey {
     /// These fields of a table item, stripped (and lower-cased with `fold`);
     /// the first field must be present.
     By(&'static [&'static str], bool),
-    /// ewe Sync's pair key: `remote` (slashes stripped) + `mode` (default two-way).
+    /// Sync's pair key: `remote` (slashes stripped) + `mode` (default two-way).
     Folder,
     /// The item itself (strings, numbers, booleans).
     Scalar,

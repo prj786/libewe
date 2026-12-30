@@ -16,7 +16,7 @@
 //! ```
 //!
 //! **Window:** `surface-base`, 1px `border-subtle`, `rounded`. **Top:** the
-//! sheep mark and a horizontal Step indicator (`space-md` × `space-lg`
+//! logo and a horizontal Step indicator (`space-md` × `space-lg`
 //! padding, a rule under it). **Body:** a 28px 600 title, a 15px
 //! `text-secondary` description, then the step's choices and fields `space-md`
 //! apart, with 48px side padding. **Footer:** on `surface-raised` under a
@@ -144,9 +144,7 @@ impl<'a, Message: Clone + 'a> From<InstallWizard<'a, Message>> for Element<'a, M
             indicator = indicator.on_select(f);
         }
         let top = container(
-            row![crate::widget::shell::mark(s.icon_xl, true, TextClass::Primary), indicator]
-                .spacing(s.space_md)
-                .align_y(Alignment::Center),
+            row![crate::widget::shell::mark(s.icon_xl), indicator].spacing(s.space_md).align_y(Alignment::Center),
         )
         .padding(Padding::from([s.space_md, s.space_lg]))
         .width(Length::Fill);

@@ -1,12 +1,13 @@
 //! The app shell: Side navigation, Header bar, the pane and the page
-//! (`AppShell`, `SideNav`, `HeaderBar` cards) — the window layout ewe Settings,
-//! Komble and ewe Sync share.
+//! (`AppShell`, `SideNav`, `HeaderBar` cards) — the window layout Settings,
+//! Komble and Sync share.
 //!
 //! ```text
 //! app_shell(
 //!     side_nav(&GROUPS, self.section)
 //!         .on_select(Message::Navigate)
-//!         .brand("ewe Settings")
+//!         .brand("Settings")
+//!         .app("ewe-settings")
 //!         .version(env!("CARGO_PKG_VERSION"))
 //!         .compact(core.compact()),
 //!     page()
@@ -29,10 +30,12 @@ use crate::focus::{self, Ring, focusable};
 use crate::icon::icon;
 use crate::theme::{self, Button as BtnClass, Container, Svg, Text as TextClass, Tone};
 use crate::typography::{Type, apply};
+use crate::widget::app_icon::app_icon;
 use crate::widget::button::{ControlSize, icon_button};
 use crate::widget::ellipsis::ellipsis;
 use crate::widget::tooltip::tooltip;
 use crate::{Element, font};
+use ewe_tokens::Mode;
 
 /// Below this window width the rail collapses to icons (AppShell, SideNav).
 pub const RAIL_COMPACT_BELOW: f32 = 720.0;
@@ -43,20 +46,33 @@ pub const RAIL_COMPACT_BELOW: f32 = 720.0;
 /// — ewe's settings pages' `@media (max-width: 480px)`.
 pub const NARROW_BELOW: f32 = 480.0;
 
-/// The ewe sheep mark (one line-art logo, decision 13), tinted with a text role.
-/// Use the bold cut below ~48px: the regular cut's strokes fall under a pixel at
-/// 24px and blend to grey on either scheme.
-pub fn mark<'a, Message: 'a>(size: f32, bold: bool, tint: TextClass) -> Element<'a, Message> {
-    faded_mark(size, bold, tint, 1.0)
+/// ewe's logo: five tiled windows, the head, an earring. The windows and the ring
+/// are `text-primary`, the head is the accent (`accent-pressed` on a light scheme:
+/// plain gold is too pale there). It stands for the whole system; an app shows its
+/// own icon ([`SideNav::app`]). One drawing for every size.
+pub fn mark<'a, Message: 'a>(size: f32) -> Element<'a, Message> {
+    static LOGO: &str = include_str!("../../../../assets/logos/ewe-mark-accent.svg");
+    let t = theme::tokens();
+    let head = if t.mode == Mode::Light { t.color.accent_pressed } else { t.color.accent };
+    let art = LOGO.replace("#faf9f6", &t.color.text_primary.to_hex()).replace("#eeb407", &head.to_hex());
+    svg(svg::Handle::from_memory(art.into_bytes())).width(size).height(size).into()
 }
 
-/// The sheep mark at an opacity a card states (the App card's featured banner
-/// carries it at 8% in the corner). A tint's alpha does not reach an SVG.
-pub fn faded_mark<'a, Message: 'a>(size: f32, bold: bool, tint: TextClass, opacity: f32) -> Element<'a, Message> {
-    static REGULAR: &[u8] = include_bytes!("../../../../assets/logos/ewe-mark.svg");
-    static BOLD: &[u8] = include_bytes!("../../../../assets/logos/ewe-mark-bold.svg");
-    let handle = svg::Handle::from_memory(if bold { BOLD } else { REGULAR });
+/// The logo in one ink, a text role, at an opacity a card states (the App card's
+/// featured banner carries it at 8% in the corner). A tint's alpha does not reach
+/// an SVG.
+pub fn faded_mark<'a, Message: 'a>(size: f32, tint: TextClass, opacity: f32) -> Element<'a, Message> {
+    static ONE_INK: &[u8] = include_bytes!("../../../../assets/logos/ewe-mark.svg");
+    let handle = svg::Handle::from_memory(ONE_INK);
     svg(handle).width(size).height(size).class(Svg::Tint(tint)).opacity(opacity).into()
+}
+
+/// What stands before the name in the rail: the app's icon, else ewe's logo.
+fn brand_art<'a, Message: 'a>(app: Option<&str>, size: f32) -> Element<'a, Message> {
+    match app {
+        Some(name) => app_icon(name).px(size).into(),
+        None => mark(size),
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -195,6 +211,7 @@ pub struct SideNav<'a, Id, Message> {
     value: Id,
     on_select: Option<Box<dyn Fn(Id) -> Message + 'a>>,
     brand: Option<String>,
+    app: Option<String>,
     version: Option<String>,
     footer: Vec<Element<'a, Message>>,
     compact: bool,
@@ -203,7 +220,16 @@ pub struct SideNav<'a, Id, Message> {
 /// The side navigation for `groups`, with `value` selected. Without
 /// [`SideNav::on_select`] the items are disabled.
 pub fn side_nav<'a, Id, Message>(groups: &'a [NavGroup<Id>], value: Id) -> SideNav<'a, Id, Message> {
-    SideNav { groups, value, on_select: None, brand: None, version: None, footer: Vec::new(), compact: false }
+    SideNav {
+        groups,
+        value,
+        on_select: None,
+        brand: None,
+        app: None,
+        version: None,
+        footer: Vec::new(),
+        compact: false,
+    }
 }
 
 impl<'a, Id: Clone + PartialEq + 'a, Message: Clone + 'a> SideNav<'a, Id, Message> {
@@ -212,9 +238,15 @@ impl<'a, Id: Clone + PartialEq + 'a, Message: Clone + 'a> SideNav<'a, Id, Messag
         self.on_select = Some(Box::new(f));
         self
     }
-    /// The sheep mark and the app name ("ewe Settings").
+    /// The app name ("Settings"), after its icon ([`SideNav::app`]) or, without one, ewe's logo.
     pub fn brand(mut self, name: impl Into<String>) -> Self {
         self.brand = Some(name.into());
+        self
+    }
+    /// The app's icon in front of its name: a desktop file id or an icon name
+    /// ("ewe-settings"), drawn from the person's icon theme.
+    pub fn app(mut self, icon: impl Into<String>) -> Self {
+        self.app = Some(icon.into());
         self
     }
     /// The version, shown in Geist Mono at the foot.
@@ -251,7 +283,7 @@ impl<'a, Id: Clone + PartialEq + 'a, Message: Clone + 'a> From<SideNav<'a, Id, M
 
         if let Some(name) = &nav.brand {
             let brand: Element<'a, Message> = if nav.compact {
-                container(mark(s.icon_xl, true, TextClass::Primary))
+                container(brand_art(nav.app.as_deref(), s.icon_xl))
                     .center_x(Length::Fill)
                     .height(s.control_lg)
                     .center_y(s.control_lg)
@@ -259,7 +291,7 @@ impl<'a, Id: Clone + PartialEq + 'a, Message: Clone + 'a> From<SideNav<'a, Id, M
             } else {
                 container(
                     row![
-                        mark(s.icon_xl, true, TextClass::Primary),
+                        brand_art(nav.app.as_deref(), s.icon_xl),
                         apply(text(name.clone()), Type::H4).wrapping(text::Wrapping::None),
                     ]
                     .spacing(s.space_s)
