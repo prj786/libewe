@@ -194,7 +194,7 @@ pub const KEYS: &[Key] = &[
     key("plugins.sources", Ty::Table, "Plugin id → where it came from: a git URL (credentials stripped), \"bundled\" or \"local\""),
     key("plugins.removed", Ty::StrList, "Bundled plugins removed here, so an update does not bring them back"),
     key("plugins.widgets", Ty::Table, "Desktop widget placement on this machine's screens, by plugin id: {x, y, output, layer, visible, pin_level, locked}"),
-    key("plugins.settings", Ty::Table, "Each plugin's settings, by plugin id (quoted: ids carry a dot)"),
+    key("plugins.settings", Ty::Table, "Each plugin's settings, by plugin id (quoted: ids carry a dot); the ewe.companion server address (base_url) is this machine's own, never synced"),
     // ── this machine ──
     key("system.gaming", Ty::Bool, "This machine carries the gaming profile (Steam + multilib)"),
     key("system.development", Ty::Bool, "This machine carries the development profile"),
@@ -342,6 +342,9 @@ pub const LOCAL_ONLY: &[&[&str]] = &[
     &["plugins", "sources"],
     &["plugins", "removed"],
     &["plugins", "widgets"],
+    // where Shaun's questions and the API key go: an address from the account
+    // would send both to whoever wrote it there
+    &["plugins", "settings", "ewe.companion", "base_url"],
     &["remote"],
 ];
 

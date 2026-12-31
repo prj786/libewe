@@ -18,7 +18,7 @@
 # PATH (a suite that brings its own fakes puts them before these). Sync only
 # ever talks to the suites' own mock servers on loopback.
 #
-# Three places reach into the Python source rather than run the CLI (the
+# Four places reach into the Python source rather than run the CLI (the
 # couplings the port report lists). In Rust mode they are patched, in the
 # copy only (--no-patch runs without, to show what breaks):
 #   * bin/ewe-mail runs `python3 bin/ewe-conf …` (sys.executable + the path)
@@ -30,6 +30,10 @@
 #   * ewe-workspaces-test.sh §3–4 call gen_windowrules_lua, gen_keybinds_lua
 #     and parse_keybinds_lua directly — replaced by the same checks through
 #     the CLI (set → the generated file; import → the parsed keybinds).
+#   * ewe-conf-untrusted-test.sh §2 and one line of §4 call the ssh and number
+#     checks and the HTTP client of the Python module: §2 is left out (the
+#     crate's own tests hold those), §4 asks the redirecting server through
+#     the CLI.
 #
 # The roundtrip suite compares its output with the live machine's generated
 # files when it finds them. They are COPIED (read-only) into the sandbox and
@@ -66,7 +70,7 @@ if [ ${#SUITES[@]} -eq 0 ]; then
     SUITES=(
         ewe-conf-app-tables-test ewe-conf-companion-test ewe-conf-keys-test
         ewe-conf-merge-test ewe-conf-network-test ewe-conf-roundtrip
-        ewe-conf-safe-test ewe-conf-sync-test
+        ewe-conf-safe-test ewe-conf-sync-test ewe-conf-untrusted-test
         # the other suites that run bin/ewe-conf
         ewe-ime-test ewe-mail-test ewe-plugin-test ewe-remote-test
         ewe-startup-migration-test ewe-theme-test ewe-wallpaper-test
@@ -145,6 +149,22 @@ print('PARSE', m.parse_keybinds_lua(out + old))")''',
   && printf 'hl.bind("SUPER + Y", hl.dsp.exec_cmd("nemo"))\\n' >> "$XDG_CONFIG_HOME/hypr/generated/keybinds.lua" \\
   && bin/ewe-conf import >/dev/null \\
   && bin/ewe-conf get desktop.keybinds | python3 -c "import json,sys; print('PARSE', json.load(sys.stdin))")''')
+
+# untrusted §2: the Python module's own functions; §4: its HTTP client
+name = "ewe-conf-untrusted-test.sh"
+if (tests / name).exists():
+    s = (tests / name).read_text()
+    a, b = s.find("# ── 2 · "), s.find("# ── 3 · ")
+    if not 0 < a < b:
+        sys.exit("%s: section 2 is not there" % name)
+    (tests / name).write_text(s[:a] + s[b:])
+    patch(name, 'load("ewe-conf")._Nc(base + "/", ("u", "secret")).req("GET", "ewe.conf")\n', "")
+    patch(name, 'python3 - "$HERE/bin" "$RPORT" <<',
+          '''machine r
+printf '{"server": "http://127.0.0.1:%s", "login_name": "tester"}\\n' "$RPORT" > "$WORK/r/config/ewe/cloud.json"
+for v in sync-status pull "push --force" "sync --join --no-hooks"; do on r $v >"$WORK/redirect" 2>&1 || true; done
+[ -s "$WORK/redirect" ] || no "sync said nothing to a redirect"
+python3 - "$HERE/bin" "$RPORT" <<''')
 PY
 fi
 

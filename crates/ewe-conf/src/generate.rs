@@ -8,7 +8,7 @@ use std::sync::OnceLock;
 
 use regex::Regex;
 
-use crate::doc::{gv, gv_or};
+use crate::doc::{gv, gv_or, table};
 use crate::obj;
 use crate::py;
 use crate::schema;
@@ -18,33 +18,76 @@ fn re(cell: &'static OnceLock<Regex>, pat: &str) -> &'static Regex {
     cell.get_or_init(|| Regex::new(pat).expect("a valid pattern"))
 }
 
-/// `str(v)` for a Lua string body: `\` and `"` escaped.
+/// `str(v)` for a Lua string body: `\` and `"` escaped, a line break as `\n`
+/// (it would end the string, and with it the file), no other control character.
 pub fn lua_esc(v: &Value) -> String {
     lua_esc_str(&v.py_str())
 }
 
 fn lua_esc_str(s: &str) -> String {
-    s.replace('\\', "\\\\").replace('"', "\\\"")
+    let s = s.replace('\\', "\\\\").replace('"', "\\\"").replace('\n', "\\n");
+    s.chars().filter(|c| !is_control(*c)).collect()
 }
 
 fn lua_unesc(s: &str) -> String {
-    s.replace("\\\"", "\"").replace("\\\\", "\\")
+    let mut out = String::with_capacity(s.len());
+    let mut it = s.chars().peekable();
+    while let Some(c) = it.next() {
+        match it.peek() {
+            Some(&next) if c == '\\' && next != '\n' => {
+                out.push(if next == 'n' { '\n' } else { next });
+                it.next();
+            }
+            _ => out.push(c),
+        }
+    }
+    out
 }
 
-/// A number as JavaScript prints it: 1.0 → 1, 0.5 → 0.5 (`_lua_num`, `_n`).
-pub fn lua_num(v: &Value) -> String {
+fn is_control(c: char) -> bool {
+    (c as u32) < 32 || c as u32 == 127
+}
+
+/// The number at `v`, whatever arrived: `"6"` is one too; a boolean, ∞, NaN
+/// and anything else is none.
+fn number(v: &Value) -> Option<Value> {
+    static NUM: OnceLock<Regex> = OnceLock::new();
     match v {
-        Value::Float(f) if f.is_finite() && f.fract() == 0.0 => py::float_int_digits(*f),
-        other => other.py_str(),
+        Value::Int(_) | Value::BigInt(_) => Some(v.clone()),
+        Value::Float(f) if f.is_finite() => Some(v.clone()),
+        Value::Str(s) => {
+            let s = py::strip(s);
+            if !re(&NUM, r"^-?[0-9]{1,9}(\.[0-9]{1,9})?$").is_match(s) {
+                return None;
+            }
+            if s.contains('.') { s.parse().ok().map(Value::Float) } else { s.parse().ok().map(Value::Int) }
+        }
+        _ => None,
+    }
+}
+
+fn num(v: Option<&Value>, default: f64) -> f64 {
+    v.and_then(number).and_then(|n| n.as_f64()).filter(|f| f.is_finite()).unwrap_or(default)
+}
+
+/// A float as JavaScript prints it: 1.0 → 1, 0.5 → 0.5 (`_n`).
+fn js_num(f: f64) -> String {
+    if f.fract() == 0.0 { py::float_int_digits(f) } else { py::float_repr(f) }
+}
+
+/// A number in generated Lua — never the text that stood in the file: the
+/// document comes from the account, and Hyprland RUNS these files (a string
+/// `gaps_in` was code on every signed-in computer, 2026-12-31).
+pub fn lua_num(v: &Value, default: f64) -> String {
+    match number(v) {
+        Some(Value::Float(f)) => js_num(f),
+        Some(n) => n.py_str(),
+        None => js_num(default),
     }
 }
 
 fn lua_bool(v: &Value) -> &'static str {
     if v.truthy() { "true" } else { "false" }
-}
-
-fn num(v: &Value) -> R<f64> {
-    v.as_f64().ok_or_else(|| Fail(format!("TypeError: not a number: {}", v.py_repr())))
 }
 
 // ── animations.lua ──────────────────────────────────────────────────────────
@@ -123,38 +166,49 @@ pub fn no_overshoot(detail: Option<&Value>) -> Option<Value> {
     Some(Value::Table(out))
 }
 
-fn anim_leaf(leaf: &str, a: &Map, mult: f64) -> R<String> {
-    if !a.get("on").is_some_and(Value::truthy) {
-        return Ok(format!("hl.animation({{ leaf = \"{leaf}\", enabled = false }})"));
+/// What the file may say in an animation: the document syncs, and this text is
+/// Lua that Hyprland runs — a name that is not one of these is not written.
+fn anim_curve(v: Option<&Value>) -> (&'static str, bool) {
+    let name = v.and_then(Value::as_str).unwrap_or("snap");
+    if name == "default" {
+        return ("default", false);
     }
-    let ms = num(a.get("ms").ok_or_else(|| Fail("KeyError: 'ms'".into()))?)?;
-    let sp = f64::max(0.1, ms / 100.0 / if mult > 0.0 { mult } else { 1.0 });
-    let curve = a.get("curve").ok_or_else(|| Fail("KeyError: 'curve'".into()))?;
+    ANIM_CURVES.iter().find(|(id, _)| *id == name).map_or(("snap", false), |(id, pts)| (*id, pts.is_none()))
+}
+
+fn anim_style_ok(style: &str) -> bool {
+    static STYLE: OnceLock<Regex> = OnceLock::new();
+    re(&STYLE, r"^[A-Za-z]{1,20}( [A-Za-z0-9%]{1,10})?$").is_match(style)
+}
+
+fn anim_leaf(leaf: &str, a: &Map, mult: f64) -> String {
+    if !a.get("on").is_some_and(Value::truthy) {
+        return format!("hl.animation({{ leaf = \"{leaf}\", enabled = false }})");
+    }
+    let sp = f64::max(0.1, num(a.get("ms"), 300.0) / 100.0 / if mult > 0.0 { mult } else { 1.0 });
+    let (curve, spring) = anim_curve(a.get("curve"));
     let mut s = format!("hl.animation({{ leaf = \"{leaf}\", enabled = true, speed = {sp:.2}");
-    let spring = matches!(curve, Value::Str(c) if ANIM_CURVES.iter().any(|(id, pts)| pts.is_none() && id == c));
-    s.push_str(&format!(", {} = \"{}\"", if spring { "spring" } else { "bezier" }, curve.py_str()));
+    s.push_str(&format!(", {} = \"{curve}\"", if spring { "spring" } else { "bezier" }));
     let mut style = match a.get("style") {
         Some(v) if v.truthy() => v.py_str(),
         _ => String::new(),
     };
     if style == "popin" {
-        let pct = a.get("pct").cloned().unwrap_or(Value::Int(88));
-        let n = match pct {
-            Value::Int(i) => i.to_string(),
-            Value::Bool(b) => (b as i64).to_string(),
-            Value::Float(f) => py::float_int_digits(f.round_ties_even()),
-            other => return Err(Fail(format!("TypeError: round() of {}", other.type_name()))),
+        let pct = match a.get("pct").and_then(number) {
+            Some(Value::Float(f)) => py::float_int_digits(f.round_ties_even()),
+            Some(n) => n.py_str(),
+            None => "88".into(),
         };
-        style = format!("popin {n}%");
+        style = format!("popin {pct}%");
     }
-    if !style.is_empty() {
+    if anim_style_ok(&style) {
         s.push_str(&format!(", style = \"{style}\""));
     }
-    Ok(s + " })")
+    s + " })"
 }
 
 /// `generated/animations.lua` from `desktop.animations.detail` and the speed.
-pub fn animations_lua(detail: &Map, mult: &Value) -> R<String> {
+pub fn animations_lua(detail: &Map, mult: &Value) -> String {
     let mut lines = Vec::new();
     for (id, pts) in ANIM_CURVES {
         match pts {
@@ -162,47 +216,37 @@ pub fn animations_lua(detail: &Map, mult: &Value) -> R<String> {
                 "hl.curve(\"{id}\", {{ type = \"spring\", mass = {}, stiffness = {}, dampening = {} }})",
                 SPRING.0, SPRING.1, SPRING.2
             )),
-            Some(p) => {
-                let n = |x: f64| lua_num(&Value::Float(x));
-                lines.push(format!(
-                    "hl.curve(\"{id}\", {{ type = \"bezier\", points = {{ {{{}, {}}}, {{{}, {}}} }} }})",
-                    n(p[0][0]),
-                    n(p[0][1]),
-                    n(p[1][0]),
-                    n(p[1][1])
-                ));
-            }
+            Some(p) => lines.push(format!(
+                "hl.curve(\"{id}\", {{ type = \"bezier\", points = {{ {{{}, {}}}, {{{}, {}}} }} }})",
+                js_num(p[0][0]),
+                js_num(p[0][1]),
+                js_num(p[1][0]),
+                js_num(p[1][1])
+            )),
         }
     }
-    let mult = num(mult)?;
+    let mult = num(Some(mult), 1.0);
     let on = detail.get("enabled").is_none_or(Value::truthy) && mult > 0.0;
     lines.push(format!("hl.config({{ animations = {{ enabled = {} }} }})", if on { "true" } else { "false" }));
     if on {
-        let g = match detail.get("global") {
-            Some(Value::Table(g)) => g.clone(),
-            Some(other) => return Err(Fail(format!("TypeError: global is a {}", other.type_name()))),
-            None => obj![("ms", 300), ("curve", "snap")],
-        };
-        let get = |k: &str| g.get(k).cloned().ok_or_else(|| Fail(format!("KeyError: '{k}'")));
-        let global = obj![("on", true), ("ms", get("ms")?), ("curve", get("curve")?)];
-        lines.push(anim_leaf("global", &global, mult)?);
-        let anims = match detail.get("anims") {
-            Some(Value::Table(a)) => Some(a),
-            Some(other) => return Err(Fail(format!("AttributeError: anims is a {}", other.type_name()))),
-            None => None,
-        };
+        // global has no switch and no style of its own
+        let g = table(detail.get("global"));
+        let mut global = obj![("on", true)];
+        global.extend(["ms", "curve"].iter().filter_map(|k| Some((k.to_string(), g.get(*k)?.clone()))));
+        lines.push(anim_leaf("global", &global, mult));
+        let anims = table(detail.get("anims"));
         for leaf in ANIM_LEAVES {
-            if let Some(a) = anims.and_then(|a| a.get(*leaf)).filter(|a| a.truthy()) {
-                let a = a.as_table().ok_or_else(|| Fail(format!("AttributeError: {leaf} is not a table")))?;
-                lines.push(anim_leaf(leaf, a, mult)?);
+            let a = table(anims.get(*leaf));
+            if !a.is_empty() {
+                lines.push(anim_leaf(leaf, a, mult));
             }
         }
     }
-    Ok(format!(
+    format!(
         "-- AUTO-GENERATED by Settings → Animations (ewe-settings). Do not edit by hand.\n\
          -- Sourced after user.lua, so these win over the fallback speed-multiplier block.\n{}\n",
         lines.join("\n")
-    ))
+    )
 }
 
 // ── windowrules.lua ─────────────────────────────────────────────────────────
@@ -269,30 +313,30 @@ pub fn windowrules_lua(rules: &Value) -> R<String> {
 
 // ── wallpapers.conf ─────────────────────────────────────────────────────────
 
-/// `generated/wallpapers.conf` from `[desktop.wallpapers]`.
-pub fn wallpapers_conf(w: &Value) -> R<String> {
-    let w = w.as_table().ok_or_else(|| Fail("AttributeError: wallpapers is not a table".into()))?;
+/// `generated/wallpapers.conf` from `[desktop.wallpapers]`: one line per
+/// setting, whatever a value holds.
+pub fn wallpapers_conf(w: &Value) -> String {
+    let w = table(Some(w));
     let mut s = String::from("# AUTO-GENERATED by Settings → Wallpaper. Do not edit by hand.\n");
-    s.push_str(&format!("mode={}\n", w.get("mode").map_or_else(|| "fill".into(), Value::py_str)));
-    s.push_str(&format!("mute={}\n", if w.get("mute").is_none_or(Value::truthy) { 1 } else { 0 }));
+    let mut line = |k: &str, v: String| {
+        s.extend(format!("{k}={v}").chars().filter(|c| !is_control(*c)));
+        s.push('\n');
+    };
+    line("mode", w.get("mode").map_or_else(|| "fill".into(), Value::py_str));
+    line("mute", if w.get("mute").is_none_or(Value::truthy) { "1" } else { "0" }.into());
     if let Some(b) = w.get("backend").filter(|v| v.truthy()) {
-        s.push_str(&format!("backend={}\n", b.py_str()));
+        line("backend", b.py_str());
     }
     if let Some(d) = w.get("default").filter(|v| v.truthy()) {
-        s.push_str(&format!("*={}\n", d.py_str()));
+        line("*", d.py_str());
     }
-    match w.get("outputs").filter(|v| v.truthy()) {
-        Some(Value::Table(o)) => {
-            let mut keys: Vec<&String> = o.keys().collect();
-            keys.sort();
-            for k in keys {
-                s.push_str(&format!("{k}={}\n", o[k].py_str()));
-            }
-        }
-        Some(other) => return Err(Fail(format!("TypeError: outputs is a {}", other.type_name()))),
-        None => {}
+    let outputs = table(w.get("outputs"));
+    let mut keys: Vec<&String> = outputs.keys().collect();
+    keys.sort();
+    for k in keys {
+        line(k, outputs[k].py_str());
     }
-    Ok(s)
+    s
 }
 
 /// `wallpapers.conf` read back (import, and what this machine shows now).
@@ -330,7 +374,7 @@ pub fn parse_wallpapers_conf(text: &str) -> Map {
 // ── input.lua ───────────────────────────────────────────────────────────────
 
 /// `generated/input.lua` from `[desktop.input]` (devices apart).
-pub fn input_lua(inp: &Map, devices: &Value) -> R<String> {
+pub fn input_lua(inp: &Map, devices: &Value) -> String {
     let mut p = schema::input_defaults().clone();
     for (k, v) in inp {
         p.insert(k.clone(), v.clone());
@@ -342,9 +386,13 @@ pub fn input_lua(inp: &Map, devices: &Value) -> R<String> {
         lua_esc(&g("kb_variant")),
         lua_esc(&g("kb_options"))
     );
-    line += &format!(", repeat_rate = {}, repeat_delay = {}", lua_num(&g("repeat_rate")), lua_num(&g("repeat_delay")));
+    line += &format!(
+        ", repeat_rate = {}, repeat_delay = {}",
+        lua_num(&g("repeat_rate"), 25.0),
+        lua_num(&g("repeat_delay"), 600.0)
+    );
     line += &format!(", numlock_by_default = {}", lua_bool(&g("numlock_by_default")));
-    line += &format!(", sensitivity = {}", lua_num(&g("sensitivity")));
+    line += &format!(", sensitivity = {}", lua_num(&g("sensitivity"), 0.0));
     let accel = g("accel_profile");
     if !matches!(&accel, Value::Str(s) if s.is_empty()) {
         line += &format!(", accel_profile = \"{}\"", lua_esc(&accel));
@@ -354,7 +402,7 @@ pub fn input_lua(inp: &Map, devices: &Value) -> R<String> {
         lua_bool(&g("natural_scroll")),
         lua_bool(&g("left_handed"))
     );
-    line += &format!(", scroll_factor = {}", lua_num(&g("scroll_factor")));
+    line += &format!(", scroll_factor = {}", lua_num(&g("scroll_factor"), 1.0));
     line += &format!(
         ", touchpad = {{ natural_scroll = {}, tap_to_click = {}",
         lua_bool(&g("tp_natural_scroll")),
@@ -367,7 +415,7 @@ pub fn input_lua(inp: &Map, devices: &Value) -> R<String> {
     );
     line += &format!(
         ", scroll_factor = {}, middle_button_emulation = {}",
-        lua_num(&g("tp_scroll_factor")),
+        lua_num(&g("tp_scroll_factor"), 1.0),
         lua_bool(&g("tp_mbe"))
     );
     line += &format!(
@@ -376,33 +424,27 @@ pub fn input_lua(inp: &Map, devices: &Value) -> R<String> {
         lua_bool(&g("tp_tap_drag"))
     );
     let mut out = format!("-- AUTO-GENERATED by Settings → Keyboard & Mouse. Do not edit by hand.\n{line}\n");
-    let devices = match devices {
-        Value::Table(d) => Some(d),
-        v if !v.truthy() => None,
-        other => return Err(Fail(format!("TypeError: devices is a {}", other.type_name()))),
-    };
-    if let Some(d) = devices {
-        let mut names: Vec<&String> = d.keys().collect();
-        names.sort();
-        for name in names {
-            let o = d[name].as_table().ok_or_else(|| Fail(format!("TypeError: device {name} is not a table")))?;
-            let mut l = format!("hl.device({{ name = \"{}\"", lua_esc_str(name));
-            if let Some(v) = o.get("sensitivity") {
-                l += &format!(", sensitivity = {}", lua_num(v));
-            }
-            if let Some(v) = o.get("natural_scroll") {
-                l += &format!(", natural_scroll = {}", lua_bool(v));
-            }
-            if let Some(v) = o.get("left_handed") {
-                l += &format!(", left_handed = {}", lua_bool(v));
-            }
-            if let Some(v) = o.get("accel_profile").filter(|v| v.truthy()) {
-                l += &format!(", accel_profile = \"{}\"", lua_esc(v));
-            }
-            out += &format!("{l} }})\n");
+    let devices = table(Some(devices));
+    let mut names: Vec<&String> = devices.keys().collect();
+    names.sort();
+    for name in names {
+        let o = table(devices.get(name));
+        let mut l = format!("hl.device({{ name = \"{}\"", lua_esc_str(name));
+        if let Some(v) = o.get("sensitivity") {
+            l += &format!(", sensitivity = {}", lua_num(v, 0.0));
         }
+        if let Some(v) = o.get("natural_scroll") {
+            l += &format!(", natural_scroll = {}", lua_bool(v));
+        }
+        if let Some(v) = o.get("left_handed") {
+            l += &format!(", left_handed = {}", lua_bool(v));
+        }
+        if let Some(v) = o.get("accel_profile").filter(|v| v.truthy()) {
+            l += &format!(", accel_profile = \"{}\"", lua_esc(v));
+        }
+        out += &format!("{l} }})\n");
     }
-    Ok(out)
+    out
 }
 
 /// `input.lua` read back (the file is machine-written, so the format is exact).
@@ -496,9 +538,11 @@ fn anim_lua_lines(m: f64) -> Vec<String> {
     l
 }
 
+/// Six hex digits (this is Lua too), ewe's gold when the accent is not a colour.
 fn hex6(c: &Value) -> String {
     let s = c.py_str().replace('#', "");
-    if s.chars().count() == 8 { s.chars().skip(2).collect() } else { s }
+    let s = if s.chars().count() == 8 { s.chars().skip(2).collect() } else { s };
+    if s.len() == 6 && s.bytes().all(|b| b.is_ascii_hexdigit()) { s } else { "eeb407".into() }
 }
 
 /// The bar's blur stops being worth it below this opacity.
@@ -526,27 +570,23 @@ pub fn on(v: Option<&Value>, default: bool) -> bool {
 /// window opacity and blur, the speed fallback, tiling off, shared workspaces.
 pub fn user_lua(doc: &Map, accent: &Value) -> R<String> {
     let mut lay: Map = schema::LAYOUT_DEFAULTS.iter().map(|(k, v)| (k.to_string(), Value::Int(*v))).collect();
-    match gv(doc, "desktop.layout") {
-        Some(Value::Table(t)) => {
-            for (k, v) in t {
-                lay.insert(k.clone(), v.clone());
-            }
-        }
-        Some(v) if v.truthy() => return Err(Fail(format!("TypeError: desktop.layout is a {}", v.type_name()))),
-        _ => {}
-    }
+    lay.extend(table(gv(doc, "desktop.layout")).clone());
+    let px = |k: &str| {
+        let default = schema::LAYOUT_DEFAULTS.iter().find(|(d, _)| *d == k).map_or(0, |(_, v)| *v);
+        lua_num(&lay[k], default as f64)
+    };
     let mut s = String::from("-- AUTO-GENERATED by the Quickshell Settings app. Do not edit by hand.\n");
     let mut general = format!(
         "hl.config({{ general = {{ gaps_in = {}, gaps_out = {}, border_size = {}",
-        lua_num(&lay["gaps_in"]),
-        lua_num(&lay["gaps_out"]),
-        lua_num(&lay["border_size"])
+        px("gaps_in"),
+        px("gaps_out"),
+        px("border_size")
     );
     if gv_or(doc, "desktop.theme.tint_borders", Value::Bool(true)).truthy() {
         general += &format!(", col = {{ active_border = \"rgba({}ff)\" }}", hex6(accent));
     }
     s += &format!("{general} }} }})\n");
-    s += &format!("hl.config({{ decoration = {{ rounding = {} }} }})\n", lua_num(&lay["rounding"]));
+    s += &format!("hl.config({{ decoration = {{ rounding = {} }} }})\n", px("rounding"));
     let mode = lay.get("mode").map_or_else(|| "dwindle".into(), Value::py_str);
     if matches!(mode.as_str(), "master" | "scrolling" | "monocle") {
         s += &format!("hl.config({{ general = {{ layout = \"{mode}\" }} }})\n");
@@ -554,15 +594,11 @@ pub fn user_lua(doc: &Map, accent: &Value) -> R<String> {
     if mode == "scrolling" {
         s += &format!(
             "hl.config({{ scrolling = {{ column_width = {}, follow_focus = true, fullscreen_on_one_column = true }} }})\n",
-            lua_num(lay.get("column_width").unwrap_or(&Value::Float(0.5)))
+            lua_num(lay.get("column_width").unwrap_or(&Value::Null), 0.5)
         );
     }
     let mut app_blur = on(Some(&gv_or(doc, "desktop.theme.app_blur", Value::Bool(false))), false);
-    let a11y = match gv(doc, "desktop.accessibility") {
-        Some(Value::Table(t)) => t.clone(),
-        Some(v) if v.truthy() => return Err(Fail("AttributeError: desktop.accessibility is not a table".into())),
-        _ => Map::new(),
-    };
+    let a11y = table(gv(doc, "desktop.accessibility"));
     let reduce_t = on(Some(a11y.get("reduce_transparency").unwrap_or(&Value::Bool(false))), false);
     let inc_c = on(Some(a11y.get("increase_contrast").unwrap_or(&Value::Bool(false))), false);
     if reduce_t {
@@ -602,16 +638,11 @@ pub fn user_lua(doc: &Map, accent: &Value) -> R<String> {
             s += APP_NO_BLUR_LUA;
         }
     }
-    let speed = num(&gv_or(doc, "desktop.animations.speed", Value::Int(1)))?;
+    let speed = num(gv(doc, "desktop.animations.speed"), 1.0);
     if (speed - 1.0).abs() >= 0.001 {
         s += &(anim_lua_lines(speed).join("\n") + "\n");
     }
-    let tiling_enabled = match gv(doc, "desktop.tiling") {
-        Some(Value::Table(t)) => t.get("enabled").is_none_or(Value::truthy),
-        Some(v) if v.truthy() => return Err(Fail("AttributeError: desktop.tiling is not a table".into())),
-        _ => true,
-    };
-    if !tiling_enabled {
+    if !table(gv(doc, "desktop.tiling")).get("enabled").is_none_or(Value::truthy) {
         s += "hl.window_rule({ name = \"float-all\", match = { class = \".*\" }, float = true })\n";
     }
     if matches!(gv(doc, "desktop.workspaces.mode"), Some(Value::Str(m)) if m == "shared") {
@@ -688,7 +719,9 @@ pub const SSH_MARK_A: &str = "# >>> ewe managed hosts (ewe-conf writes this bloc
 /// The managed block's last line.
 pub const SSH_MARK_B: &str = "# <<< ewe managed hosts <<<";
 
-/// Options that run something or pull in more config never travel.
+/// Options that never travel: the ones that run something or pull in more
+/// config, and the ones that would make another computer's host look like
+/// yours without a question, or lend it your keys (2026-12-31).
 const SSH_NEVER_SYNC: &[&str] = &[
     "host",
     "match",
@@ -700,25 +733,26 @@ const SSH_NEVER_SYNC: &[&str] = &[
     "knownhostscommand",
     "pkcs11provider",
     "securitykeyprovider",
+    "stricthostkeychecking",
+    "userknownhostsfile",
+    "globalknownhostsfile",
+    "verifyhostkeydns",
+    "checkhostip",
+    "nohostauthenticationforlocalhost",
+    "updatehostkeys",
+    "forwardagent",
+    "forwardx11",
+    "forwardx11trusted",
 ];
 
-/// `$` the Python way: the end, or a final newline before it.
-fn body_before_final_newline(s: &str) -> &str {
-    s.strip_suffix('\n').unwrap_or(s)
-}
-
+/// The whole name, a last line break included: "SendEnv\n" as an option
+/// opened a line of its own in `~/.ssh/config` (2026-12-31).
 fn ssh_host_ok(name: &str) -> bool {
-    let b = body_before_final_newline(name);
-    let n = b.chars().count();
-    (1..=253).contains(&n) && b.chars().all(|c| c.is_ascii_alphanumeric() || "._@:[]-".contains(c))
+    (1..=253).contains(&name.len()) && name.chars().all(|c| c.is_ascii_alphanumeric() || "._@:[]-".contains(c))
 }
 
 fn ssh_key_ok(k: &str) -> bool {
-    let b = body_before_final_newline(k);
-    let mut it = b.chars();
-    it.next().is_some_and(|c| c.is_ascii_alphabetic())
-        && b.chars().count() <= 64
-        && it.all(|c| c.is_ascii_alphanumeric())
+    k.len() <= 64 && k.starts_with(|c: char| c.is_ascii_alphabetic()) && k.chars().all(|c| c.is_ascii_alphanumeric())
 }
 
 /// One line of plain text: a string or number, no control character, at
@@ -728,7 +762,7 @@ pub fn ssh_text_ok(v: &Value) -> bool {
         return false;
     }
     let s = v.py_str();
-    !s.chars().any(|c| (c as u32) < 32 || c as u32 == 127) && s.chars().count() <= 1024
+    !s.chars().any(is_control) && s.chars().count() <= 1024
 }
 
 /// Every single-name, non-wildcard Host block → {host, options: [[k, v]…]}.
@@ -831,6 +865,142 @@ mod tests {
         );
     }
 
+    const EVIL: &str = "1 } }) os.execute(\"touch /tmp/PWNED\") hl.config({ general = { a = 1";
+
+    /// The Lua outside every string literal: what of it runs.
+    fn code(lua: &str) -> String {
+        let strings = Regex::new(r#""(\\.|[^"\\])*""#).unwrap();
+        let lines = lua.lines().filter(|l| !l.starts_with("--")).map(|l| strings.replace_all(l, "S").into_owned());
+        lines.collect::<Vec<_>>().join("\n")
+    }
+
+    #[test]
+    fn a_number_in_lua_is_a_number() {
+        for (v, want) in [
+            (Value::str("6"), "6"),
+            (Value::str(" -0.5 "), "-0.5"),
+            (Value::Int(7), "7"),
+            (Value::Float(1.0), "1"),
+            (Value::Float(0.65), "0.65"),
+            (Value::str(EVIL), "3"),
+            (Value::str("6\n"), "6"),
+            (Value::str("0x10"), "3"),
+            (Value::str("1e9"), "3"),
+            (Value::str("1234567890"), "3"),
+            (Value::Bool(true), "3"),
+            (Value::Null, "3"),
+            (Value::Float(f64::INFINITY), "3"),
+            (Value::Float(f64::NAN), "3"),
+            (Value::List(vec![Value::Int(1)]), "3"),
+        ] {
+            assert_eq!(lua_num(&v, 3.0), want, "{v:?}");
+        }
+        assert_eq!(lua_num(&Value::Null, 0.5), "0.5");
+    }
+
+    #[test]
+    fn a_string_in_lua_stays_a_string() {
+        assert_eq!(lua_esc_str("a\\b\"c\nd\r\u{1b}\u{7f}é"), "a\\\\b\\\"c\\ndé");
+        for s in ["a\\b\"c\nd", "\\n", "\\", "\"", "x\\\n", ""] {
+            assert_eq!(lua_unesc(&lua_esc_str(s)), s, "{s:?}");
+        }
+        let binds = keybinds_lua(&[Value::Table(obj![("combo", "A\n]]"), ("exec", "x\nos.execute(\"PWNED\")\n")])]);
+        let binds = binds.unwrap();
+        assert!(!code(&binds).contains("os.execute"), "{binds}");
+        assert_eq!(
+            Value::List(parse_keybinds_lua(&binds)).py_repr(),
+            "[{'combo': 'A\\n]]', 'exec': 'x\\nos.execute(\"PWNED\")'}]"
+        );
+    }
+
+    #[test]
+    fn no_value_of_the_document_is_code() {
+        let evil = || Value::str(EVIL);
+        let leaf =
+            |ms: Value, curve: Value, style: Value| obj![("on", true), ("ms", ms), ("curve", curve), ("style", style)];
+        let detail = obj![
+            ("global", Value::Table(obj![("ms", evil()), ("curve", evil())])),
+            (
+                "anims",
+                Value::Table(obj![
+                    ("windows", leaf(evil(), evil(), evil())),
+                    ("layers", leaf(200.into(), "spring".into(), "slidefade 20%".into())),
+                    ("fade", leaf(200.into(), "default".into(), "popin".into())),
+                    ("border", evil()),
+                    ("workspaces", leaf(200.into(), Value::List(vec![]), "slide\" })".into())),
+                ])
+            ),
+        ];
+        let lua = animations_lua(&detail, &evil());
+        assert!(!code(&lua).contains("os."), "{lua}");
+        for line in [
+            "hl.animation({ leaf = \"global\", enabled = true, speed = 3.00, bezier = \"snap\" })",
+            "hl.animation({ leaf = \"windows\", enabled = true, speed = 3.00, bezier = \"snap\" })",
+            "hl.animation({ leaf = \"layers\", enabled = true, speed = 2.00, spring = \"spring\", style = \"slidefade 20%\" })",
+            "hl.animation({ leaf = \"fade\", enabled = true, speed = 2.00, bezier = \"default\", style = \"popin 88%\" })",
+            "hl.animation({ leaf = \"workspaces\", enabled = true, speed = 2.00, bezier = \"snap\" })",
+        ] {
+            assert!(lua.lines().any(|l| l == line), "{line}\n{lua}");
+        }
+        assert!(!lua.contains("leaf = \"border\""), "{lua}");
+        // tables that are not tables, numbers that are not numbers
+        let doc = obj![(
+            "desktop",
+            Value::Table(obj![
+                ("layout", Value::Table(obj![("gaps_in", evil()), ("mode", "scrolling"), ("column_width", evil())])),
+                ("animations", Value::Table(obj![("speed", evil())])),
+                ("accessibility", evil()),
+                ("tiling", evil()),
+            ])
+        )];
+        let lua = user_lua(&doc, &evil()).unwrap();
+        assert!(!code(&lua).contains("os.execute"), "{lua}");
+        assert!(
+            lua.contains("gaps_in = 6, gaps_out = 14, border_size = 1, col = { active_border = \"rgba(eeb407ff)\" }"),
+            "{lua}"
+        );
+        assert!(lua.contains("column_width = 0.5,"), "{lua}");
+        let inp = obj![("kb_layout", "x\n]] os.execute(1)\n"), ("repeat_rate", evil()), ("sensitivity", evil())];
+        let devices = Value::Table(obj![("m\"x", Value::Table(obj![("sensitivity", evil())])), ("n", evil())]);
+        let lua = input_lua(&inp, &devices);
+        assert!(!code(&lua).contains("os."), "{lua}");
+        assert!(lua.contains("repeat_rate = 25, repeat_delay = 600"), "{lua}");
+        assert!(
+            lua.contains("hl.device({ name = \"m\\\"x\", sensitivity = 0 })\nhl.device({ name = \"n\" })\n"),
+            "{lua}"
+        );
+    }
+
+    #[test]
+    fn a_colour_is_six_hex_digits() {
+        for (c, want) in [
+            ("#7E9cd8", "7E9cd8"),
+            ("ff7e9cd8", "7e9cd8"),
+            ("red", "eeb407"),
+            ("abcdef\n", "eeb407"),
+            ("1234é", "eeb407"),
+        ] {
+            assert_eq!(hex6(&c.into()), want, "{c:?}");
+        }
+    }
+
+    #[test]
+    fn a_wallpaper_setting_is_one_line() {
+        let w = obj![
+            ("mode", "fill\nbackend=evil"),
+            ("default", "/a.png\r\n*=/b"),
+            ("outputs", Value::Table(obj![("DP-1\nmute", "/c.png")])),
+        ];
+        assert_eq!(
+            wallpapers_conf(&Value::Table(w)),
+            "# AUTO-GENERATED by Settings → Wallpaper. Do not edit by hand.\n\
+             mode=fillbackend=evil\nmute=1\n*=/a.png*=/b\nDP-1mute=/c.png\n"
+        );
+        let plain = "# AUTO-GENERATED by Settings → Wallpaper. Do not edit by hand.\nmode=fill\nmute=1\n";
+        assert_eq!(wallpapers_conf(&"x".into()), plain);
+        assert_eq!(wallpapers_conf(&Value::Table(obj![("outputs", "x")])), plain);
+    }
+
     #[test]
     fn window_rules_tag_never_a_raw_id() {
         let r = windowrules_lua(&Value::List(vec![Value::Table(obj![("class", "kitty"), ("workspace", 3)])])).unwrap();
@@ -875,5 +1045,18 @@ mod tests {
         let c = ssh_host_clean(&bad).unwrap();
         assert_eq!(Value::Table(c).py_repr(), "{'host': 'ok', 'options': [['Port', '22'], ['HostName', 'h']]}");
         assert!(ssh_host_clean(&json::loads(r#"{"host": "-oProxyCommand=x"}"#).unwrap()).is_none());
+    }
+
+    #[test]
+    fn no_ssh_option_opens_a_line_or_weakens_the_host_check() {
+        assert!(!ssh_key_ok("SendEnv\n") && ssh_key_ok("SendEnv") && !ssh_key_ok("1x") && !ssh_key_ok(""));
+        assert!(!ssh_host_ok("host\n") && ssh_host_ok("host.example.org") && !ssh_host_ok(""));
+        let h = json::loads(
+            r#"{"host": "h", "options": [["StrictHostKeyChecking", "no"], ["userknownhostsfile", "/dev/null"],
+                ["ForwardAgent", "yes"], ["SendEnv\n", "ProxyCommand evil"], ["Port", "22"]]}"#,
+        )
+        .unwrap();
+        let block = ssh_block(&[h], &Default::default());
+        assert_eq!(block, format!("{SSH_MARK_A}\nHost h\n    Port 22\n{SSH_MARK_B}\n"));
     }
 }

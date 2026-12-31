@@ -8,7 +8,7 @@ use crate::json;
 use crate::obj;
 use crate::py;
 use crate::value::{Fail, Value};
-use crate::{Error, schema};
+use crate::{Error, held, schema};
 
 /// The usage text (printed on stderr, exit 2).
 pub const USAGE: &str = "\
@@ -41,6 +41,9 @@ artifact of `ewe-conf apply`.
                                       account holds a file (remote-exists): pull, push
                                       --force, or --join to merge the two
     ewe-conf sync-status              the remote copy + this machine's sync record
+    ewe-conf held                     commands another computer put in the file
+                                      (startup apps, shortcuts): off here until allowed
+    ewe-conf allow <command>|--all    … allow them on this computer
     ewe-conf schema                   every key as a JSON Schema (types, defaults,
                                       enums, domains, local or shared, list keys)
 
@@ -135,6 +138,17 @@ pub fn main(argv: &[String], env: &Env) -> i32 {
             }
             ("sync-status" | "sync" | "push" | "pull", _) => {
                 out(&json::dumps(&Value::Table(sync_cmd(cmd, &argv, env, hooks)?)));
+            }
+            ("held", _) if argv.contains(&"--ask") => out(&json::dumps(&Value::Table(held::ask(env)?))),
+            ("held", _) => out(&json::dumps(&Value::Table(held::list(env)?))),
+            ("allow", _) => {
+                let which = argv[1..].iter().copied().find(|a| *a != "--all");
+                let res = if which.is_none() && !argv.contains(&"--all") {
+                    obj![("ok", false), ("error", "usage"), ("message", "ewe-conf allow <command> | --all")]
+                } else {
+                    held::allow(env, which, hooks)?
+                };
+                out(&json::dumps(&Value::Table(res)));
             }
             ("import", _) => {
                 crate::import(env).map_err(|e| Fail(e.to_string()))?;

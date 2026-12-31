@@ -263,12 +263,12 @@ fn wait_thread<T: Send + 'static>(h: std::thread::JoinHandle<T>, grace: Duration
 }
 
 /// Start `argv` in a session of its own (`start_new_session=True`), stdout
-/// and stderr to /dev/null, and do not wait for it.
-pub fn spawn_detached(argv: &[&OsStr]) -> std::io::Result<()> {
+/// and stderr to /dev/null, and do not wait for it. `env` adds variables.
+pub fn spawn_detached(argv: &[&OsStr], env: &[(&str, &OsStr)]) -> std::io::Result<()> {
     use std::os::unix::process::CommandExt;
     let (prog, args) = argv.split_first().ok_or(std::io::ErrorKind::InvalidInput)?;
     let mut cmd = Command::new(prog);
-    cmd.args(args).stdout(Stdio::null()).stderr(Stdio::null());
+    cmd.args(args).envs(env.iter().copied()).stdout(Stdio::null()).stderr(Stdio::null());
     // SAFETY: setsid is async-signal-safe; nothing else runs between fork and exec.
     unsafe {
         cmd.pre_exec(|| {
@@ -305,7 +305,15 @@ mod tests {
         let held = Lock::exclusive(&p).unwrap();
         assert!(Lock::try_exclusive(&p).unwrap().is_none());
         drop(held);
-        assert!(Lock::try_exclusive(&p).unwrap().is_some());
+        // a child that another test forks right now shares the lock until it execs
+        let free = (0..100).any(|_| {
+            let got = Lock::try_exclusive(&p).unwrap().is_some();
+            if !got {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            got
+        });
+        assert!(free);
     }
 
     #[test]

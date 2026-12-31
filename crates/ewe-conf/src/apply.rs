@@ -6,10 +6,14 @@
 use std::collections::HashSet;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 use std::time::Duration;
+
+use regex::Regex;
 
 use crate::doc::{self, Env, dig_mut, gv, gv_or, set_at};
 use crate::generate as gn;
+use crate::held;
 use crate::json;
 use crate::obj;
 use crate::py;
@@ -97,7 +101,8 @@ fn build_theme_tokens(env: &Env) {
     let _ = sys::run(
         &[exe.as_os_str(), OsStr::new("build"), OsStr::new("--css"), OsStr::new("/dev/null")],
         Duration::from_secs(30),
-        &[],
+        // the tokens of THIS document, not of the session the caller runs in
+        &[("XDG_CONFIG_HOME", &env.config_home.to_string_lossy())],
     );
 }
 
@@ -267,13 +272,18 @@ fn nmcli(args: &[&str]) -> Option<String> {
 }
 
 /// `vpn.data` minus the `*-flags` entries (where THIS machine stores a
-/// secret is machine state, not a definition).
+/// secret is machine state, not a definition) and minus the secrets
+/// themselves (an old L2TP profile keeps its shared key here).
 pub fn vpn_data_definition(data: &str) -> String {
+    static SECRET: OnceLock<Regex> = OnceLock::new();
+    let secret = SECRET.get_or_init(|| {
+        Regex::new(r"(?i)(password|passwd|secret|psk|passphrase|private-key-data|token)$").expect("a valid pattern")
+    });
     let mut keep = Vec::new();
     for part in data.split(',') {
         let Some((k, v)) = part.split_once('=') else { continue };
         let k = py::strip(k);
-        if k.is_empty() || k.ends_with("-flags") {
+        if k.is_empty() || k.ends_with("-flags") || secret.is_match(k) {
             continue;
         }
         keep.push(format!("{k} = {}", py::strip(v)));
@@ -366,6 +376,7 @@ pub fn apply_vpn(profiles: &[Value]) -> R<()> {
 pub fn apply(env: &Env, doc: &Map, only: Option<&str>, hooks: bool) -> R<()> {
     let want = |d: &str| only.is_none_or(|o| o == d);
     let gen_dir = env.hypr_gen();
+    held::allow_what_is_here(env, doc)?;
 
     if want("theme") {
         let mut ut = user_theme(env)?;
@@ -377,19 +388,19 @@ pub fn apply(env: &Env, doc: &Map, only: Option<&str>, hooks: bool) -> R<()> {
     }
     if want("animations") {
         let detail = gn::no_overshoot(gv(doc, "desktop.animations.detail"));
-        if let Some(d) = detail.filter(Value::truthy) {
-            write_json(env, "animations.json", &d)?;
+        if let Some(Value::Table(d)) = detail.filter(Value::truthy) {
             let mult = gv_or(doc, "desktop.animations.speed", Value::Int(1));
-            let table = d.as_table().ok_or_else(|| Fail("AttributeError: animations.detail is not a table".into()))?;
-            write_text(&gen_dir.join("animations.lua"), &(gn::animations_lua(table, &mult)? + "\n"))?;
+            let lua = gn::animations_lua(&d, &mult) + "\n";
+            write_json(env, "animations.json", &Value::Table(d))?;
+            write_text(&gen_dir.join("animations.lua"), &lua)?;
         }
     }
     if want("apps") {
         if let Some(v) = gv(doc, "apps.pinned") {
             write_json(env, "pinned-apps.json", v)?;
         }
-        if let Some(v) = gv(doc, "apps.startup") {
-            write_json(env, "startup-apps.json", &Value::Table(obj![("apps", v.clone())]))?;
+        if gv(doc, "apps.startup").is_some() {
+            write_json(env, "startup-apps.json", &Value::Table(obj![("apps", held::startup_here(env, doc))]))?;
         }
         if let Some(v) = gv(doc, "apps.places") {
             write_json(env, "places.json", v)?;
@@ -410,7 +421,7 @@ pub fn apply(env: &Env, doc: &Map, only: Option<&str>, hooks: bool) -> R<()> {
         && let Some(v) = gv(doc, "desktop.wallpapers")
     {
         let here = wallpapers_here(env, v);
-        write_text(&gen_dir.join("wallpapers.conf"), &(gn::wallpapers_conf(&here)? + "\n"))?;
+        write_text(&gen_dir.join("wallpapers.conf"), &(gn::wallpapers_conf(&here) + "\n"))?;
     }
     if want("workspaces") && !want("theme") {
         // only the shell's copy of the mode: a workspace switch must not re-run the theme
@@ -434,18 +445,21 @@ pub fn apply(env: &Env, doc: &Map, only: Option<&str>, hooks: bool) -> R<()> {
         }
     }
     if want("keybinds")
-        && let Some(Value::List(binds)) = gv(doc, "desktop.keybinds")
+        && let Some(Value::List(_)) = gv(doc, "desktop.keybinds")
     {
-        write_text(&gen_dir.join("keybinds.lua"), &(gn::keybinds_lua(binds)? + "\n"))?;
+        let binds = held::keybinds_here(env, doc);
+        write_text(&gen_dir.join("keybinds.lua"), &(gn::keybinds_lua(&binds)? + "\n"))?;
     }
     if want("input")
         && let Some(v) = gv(doc, "desktop.input")
     {
-        let mut st =
-            v.as_table().cloned().ok_or_else(|| Fail(format!("TypeError: desktop.input is a {}", v.type_name())))?;
+        let mut st = doc::table(Some(v)).clone();
         let devices = st.shift_remove("devices").filter(Value::truthy).unwrap_or(Value::Table(Map::new()));
         write_json(env, "input-devices.json", &devices)?;
-        write_text(&gen_dir.join("input.lua"), &(gn::input_lua(&st, &devices)? + "\n"))?;
+        write_text(&gen_dir.join("input.lua"), &(gn::input_lua(&st, &devices) + "\n"))?;
+    }
+    if want("apps") || want("keybinds") {
+        held::tell(env, doc)?;
     }
     // fcitx5's group follows the FIRST keyboard layout: a layout change
     // re-applies it too (Settings writes desktop.input with --no-hooks)
@@ -555,6 +569,7 @@ fn read_gen(env: &Env, name: &str) -> R<Option<String>> {
 /// and seed what a fresh machine lacks. The caller holds the lock.
 pub fn import(env: &Env) -> R<Map> {
     let mut doc = doc::load(env)?;
+    let before = doc.clone();
     let ut = user_theme(env)?;
     for (ck, jk, dflt) in schema::theme_map() {
         let parts: Vec<&str> = ck.split('.').collect();
@@ -657,6 +672,24 @@ pub fn import(env: &Env) -> R<Map> {
     if !s.contains_key("enabled") {
         s.insert("enabled".into(), false.into());
     }
+    held::after_import(env, &before, &mut doc)?;
     doc::save(env, &mut doc)?;
     Ok(doc)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_vpn_definition_holds_no_secret() {
+        assert_eq!(
+            vpn_data_definition(
+                "gateway = vpn.example.org, ipsec-psk = s3cret, IPsec-Secret=x, password-flags = 1, xauth-password = y, \
+                 cert-pass = kept, user = me, http-proxy-token=z"
+            ),
+            "gateway = vpn.example.org, cert-pass = kept, user = me"
+        );
+        assert_eq!(vpn_data_definition("junk, = x, ipsec-enabled = yes"), "ipsec-enabled = yes");
+    }
 }
