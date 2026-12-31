@@ -12,6 +12,8 @@
 //!   validated, saved atomically under the lock, applied (its domain's files
 //!   regenerated, the hooks run) and, with auto-sync on, synced.
 //! - [`apply()`] / [`import()`]: the document → the runtime files, and back.
+//! - [`held`]: the commands in the file that another computer wrote: off here
+//!   until this one says yes.
 //! - [`merge`]: the key-by-key merge with item-by-item lists.
 //! - [`sync`] (feature `sync`): push, pull, sync and status against the
 //!   account (Nextcloud or Google Drive).
@@ -23,6 +25,7 @@ pub mod apply;
 pub mod cli;
 pub mod doc;
 pub mod generate;
+pub mod held;
 pub mod json;
 pub mod merge;
 pub mod py;
@@ -112,7 +115,8 @@ pub fn get(env: &Env, key: &str) -> Result<Option<Value>, Error> {
 }
 
 /// `ewe-conf set`: validate (and normalise) the value, save it under the
-/// lock, apply its domain, and sync when auto-sync is on.
+/// lock, apply its domain, and sync when auto-sync is on. A startup command or
+/// shortcut it adds was written here, so it runs here ([`held`]).
 pub fn set(env: &Env, key: &str, value: Value, hooks: bool) -> Result<(), Error> {
     let p = parts(key)?;
     let val = match validate::validate(key, &value)? {
@@ -124,7 +128,13 @@ pub fn set(env: &Env, key: &str, value: Value, hooks: bool) -> Result<(), Error>
     }
     let _lock = doc::lock(env)?;
     let mut d = doc::load(env)?;
+    let before = d.clone();
+    held::allow_what_is_here(env, &before)?;
     doc::set_at(&mut d, &p, val);
+    if p[0] == "apps" {
+        held::startup_answers(env, &before, &mut d)?;
+    }
+    held::allow_written_here(env, &before, &d)?;
     doc::save(env, &mut d)?;
     apply::apply(env, &d, schema::domain(&p), hooks)?;
     auto_push(env, &d, hooks);
@@ -213,5 +223,5 @@ pub fn auto_push(env: &Env, doc: &Map, hooks: bool) {
     if !hooks {
         argv.push(OsStr::new("--no-hooks"));
     }
-    let _ = sys::spawn_detached(&argv);
+    let _ = sys::spawn_detached(&argv, &[]);
 }

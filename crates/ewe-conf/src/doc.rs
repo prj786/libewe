@@ -46,6 +46,11 @@ pub struct Env {
     pub hyprland: bool,
     /// `$EWE_IME_SELF=1`: ewe-ime is the writer and applies next.
     pub ime_self: bool,
+    /// `$XDG_DATA_HOME` and `$XDG_DATA_DIRS`: the installed apps' launcher
+    /// entries ([`crate::held`]).
+    pub data_dirs: Vec<PathBuf>,
+    /// `$EWE_CONF_NO_NOTIFY` (tests): no notification about held commands.
+    pub no_notify: bool,
 }
 
 fn var(name: &str) -> Option<String> {
@@ -64,6 +69,10 @@ impl Env {
         let state_home = nonempty("XDG_STATE_HOME").map_or_else(|| home.join(".local").join("state"), PathBuf::from);
         let runtime_dir = PathBuf::from(nonempty("XDG_RUNTIME_DIR").unwrap_or_else(|| "/tmp".into()));
         let ssh_config = var("EWE_CONF_SSH_CONFIG").map_or_else(|| home.join(".ssh").join("config"), PathBuf::from);
+        let data_home = nonempty("XDG_DATA_HOME").map_or_else(|| home.join(".local").join("share"), PathBuf::from);
+        let data_dirs = nonempty("XDG_DATA_DIRS").unwrap_or_else(|| "/usr/local/share:/usr/share".into());
+        let data_dirs = data_dirs.split(':').filter(|d| !d.is_empty()).map(PathBuf::from);
+        let data_dirs = std::iter::once(data_home).chain(data_dirs).collect();
         Env {
             home,
             config_home,
@@ -77,12 +86,20 @@ impl Env {
             test_token: nonempty("EWE_CONF_TEST_TOKEN"),
             hyprland: nonempty("HYPRLAND_INSTANCE_SIGNATURE").is_some(),
             ime_self: var("EWE_IME_SELF").as_deref() == Some("1"),
+            data_dirs,
+            no_notify: nonempty("EWE_CONF_NO_NOTIFY").is_some(),
         }
     }
 
     /// The same environment with another `XDG_CONFIG_HOME`.
     pub fn with_config_home(mut self, dir: impl Into<PathBuf>) -> Env {
         self.config_home = dir.into();
+        self
+    }
+
+    /// The same environment with another `XDG_STATE_HOME`.
+    pub fn with_state_home(mut self, dir: impl Into<PathBuf>) -> Env {
+        self.state_dir = dir.into().join("ewe");
         self
     }
 
@@ -125,6 +142,10 @@ impl Env {
     /// The copy this machine and the account last agreed on.
     pub fn sync_base(&self) -> PathBuf {
         self.state_dir.join("sync-base.conf")
+    }
+    /// The commands this computer said yes to ([`crate::held`]).
+    pub fn commands_allowed(&self) -> PathBuf {
+        self.state_dir.join("commands-allowed.json")
     }
     /// One JSON line per sync verb.
     pub fn sync_log(&self) -> PathBuf {
@@ -229,6 +250,14 @@ pub fn get_at<'a, S: AsRef<str>>(doc: &'a Map, parts: &[S]) -> Option<&'a Value>
 /// The value at a dotted key (unquoted parts only; for the tool's own keys).
 pub fn gv<'a>(doc: &'a Map, dotted: &str) -> Option<&'a Value> {
     get_at(doc, &dotted.split('.').collect::<Vec<_>>())
+}
+
+/// The table at `v`, or an empty one: the document may come from another
+/// computer, and a value of another type where a table belongs is as good as
+/// none.
+pub fn table(v: Option<&Value>) -> &Map {
+    static EMPTY: std::sync::OnceLock<Map> = std::sync::OnceLock::new();
+    v.and_then(Value::as_table).unwrap_or_else(|| EMPTY.get_or_init(Map::new))
 }
 
 /// `(node or {}).get(last, default) if node else default` — the value at a

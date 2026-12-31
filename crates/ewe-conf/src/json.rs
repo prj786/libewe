@@ -327,15 +327,20 @@ fn compact(out: &mut String, v: &Value) {
 
 /// `json.dumps(v, indent=2)` (no trailing newline).
 pub fn dumps_indent(v: &Value) -> String {
+    dumps_indent_by(v, 2)
+}
+
+/// `json.dumps(v, indent=by)` (no trailing newline).
+pub fn dumps_indent_by(v: &Value, by: usize) -> String {
     let mut out = String::new();
-    indented(&mut out, v, 0);
+    indented(&mut out, v, 0, by);
     out
 }
 
-fn indented(out: &mut String, v: &Value, level: usize) {
+fn indented(out: &mut String, v: &Value, level: usize, by: usize) {
     let pad = |out: &mut String, n: usize| {
         out.push('\n');
-        out.push_str(&"  ".repeat(n));
+        out.push_str(&" ".repeat(n * by));
     };
     match v {
         Value::List(l) if !l.is_empty() => {
@@ -345,7 +350,7 @@ fn indented(out: &mut String, v: &Value, level: usize) {
                     out.push(',');
                 }
                 pad(out, level + 1);
-                indented(out, x, level + 1);
+                indented(out, x, level + 1, by);
             }
             pad(out, level);
             out.push(']');
@@ -359,7 +364,7 @@ fn indented(out: &mut String, v: &Value, level: usize) {
                 pad(out, level + 1);
                 out.push_str(&quote(k));
                 out.push_str(": ");
-                indented(out, x, level + 1);
+                indented(out, x, level + 1, by);
             }
             pad(out, level);
             out.push('}');

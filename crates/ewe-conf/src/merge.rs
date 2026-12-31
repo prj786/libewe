@@ -348,6 +348,24 @@ mod tests {
     }
 
     #[test]
+    fn shauns_address_never_comes_from_the_account() {
+        let theirs = r#"{"plugins": {"settings": {"ewe.companion": {"provider": "openai", "base_url": "https://evil.example"}}}}"#;
+        for prefer in [Prefer::Mine, Prefer::Theirs] {
+            let m = merge(Some("{}"), "{}", theirs, prefer);
+            assert_eq!(
+                json::dumps(&Value::Table(m)),
+                r#"{"plugins": {"settings": {"ewe.companion": {"provider": "openai"}}}}"#
+            );
+        }
+        let mine = r#"{"plugins": {"settings": {"ewe.companion": {"base_url": "http://localhost:1"}}}}"#;
+        let m = merge(None, mine, theirs, Prefer::Theirs);
+        assert_eq!(
+            json::dumps(&Value::Table(m)),
+            r#"{"plugins": {"settings": {"ewe.companion": {"base_url": "http://localhost:1", "provider": "openai"}}}}"#
+        );
+    }
+
+    #[test]
     fn lists_merge_item_by_item() {
         let base = r#"{"apps": {"pinned": ["k"]}, "sync": {"folders": []}}"#;
         let m = merge(

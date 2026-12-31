@@ -122,6 +122,66 @@ fn refusals_answer_and_change_nothing() {
     assert_eq!(code(&s.run(&["get"])), 2);
 }
 
+/// A command from the account: held, asked about once in a process of its own,
+/// and running after the notification's Allow.
+#[test]
+fn a_command_from_the_account_waits_for_a_yes() {
+    let s = Sandbox::new();
+    let log = s.path("notes");
+    let answer = |word: &str| {
+        let sh = format!("#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\necho {word}\n", log.display());
+        std::fs::write(s.path("bin/notify-send"), sh).unwrap();
+    };
+    let asked = || std::fs::read_to_string(&log).unwrap_or_default();
+    let until = |what: &str, done: &dyn Fn() -> bool| {
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while !done() {
+            assert!(std::time::Instant::now() < end, "never: {what}; asked: {}", asked());
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    };
+    let shown = || std::fs::read_to_string(s.path("cfg/quickshell/startup-apps.json")).unwrap();
+    let here = std::cell::RefCell::new(vec!["mine"]);
+    let bring = |execs: &[&'static str]| {
+        here.borrow_mut().extend(execs);
+        let one = |e: &&str| format!("[[apps.startup]]\nname = \"New\"\nexec = \"{e}\"\n");
+        std::fs::write(s.conf(), here.borrow().iter().map(one).collect::<String>()).unwrap();
+        s.ok(&["apply", "--no-hooks"]);
+    };
+    s.ok(&["set", "--no-hooks", "apps.startup", r#"[{"name": "Mine", "exec": "mine"}]"#]);
+    assert_eq!(s.ok(&["held"]), "{\"ok\": true, \"held\": []}\n");
+
+    answer("no");
+    bring(&["ewe-test-one --now"]);
+    assert_eq!(
+        s.ok(&["held"]),
+        "{\"ok\": true, \"held\": [{\"kind\": \"startup\", \"name\": \"New\", \"command\": \"ewe-test-one --now\"}]}\n"
+    );
+    until("the question", &|| asked().contains("It runs: ewe-test-one --now"));
+    assert!(asked().contains("--action=allow=Allow --action=no=Keep off Start “New” when you sign in?"), "{}", asked());
+    // told once; Keep off keeps it off
+    s.ok(&["apply", "--no-hooks"]);
+    assert!(s.ok(&["held"]).contains("ewe-test-one") && shown().contains("\"held\": true"));
+    assert_eq!(asked().lines().count(), 1, "{}", asked());
+
+    answer("allow");
+    bring(&["ewe-test-two"]);
+    until("the yes", &|| s.ok(&["held"]) == "{\"ok\": true, \"held\": []}\n" && !shown().contains("held"));
+
+    // more than three make one notification; the yes by hand
+    std::fs::remove_file(&log).unwrap();
+    bring(&["four", "five", "six", "seven"]);
+    until("the summary", &|| asked().contains("4 commands came from another computer"));
+    assert_eq!(asked().lines().count(), 1, "{}", asked());
+    assert!(s.ok(&["allow"]).starts_with("{\"ok\": false, \"error\": \"usage\""));
+    assert_eq!(
+        s.ok(&["allow", "six"]),
+        "{\"ok\": true, \"allowed\": [{\"kind\": \"startup\", \"command\": \"six\"}]}\n"
+    );
+    s.ok(&["allow", "--all"]);
+    assert_eq!(s.ok(&["held"]), "{\"ok\": true, \"held\": []}\n");
+}
+
 #[test]
 fn a_hand_made_file_keeps_its_order_and_reads_back() {
     let s = Sandbox::new();

@@ -23,11 +23,13 @@ use sha2::{Digest, Sha256};
 
 use crate::apply;
 use crate::doc::{self, Env};
+use crate::held;
 use crate::json;
 use crate::merge::{self, Prefer};
 use crate::obj;
 use crate::py;
 use crate::sys;
+use crate::toml_out;
 use crate::value::{Fail, Map, R, Value, py_eq};
 
 const PROVIDERS: &[&str] = &["google", "nextcloud"];
@@ -353,6 +355,8 @@ fn agent() -> &'static ureq::Agent {
             .build();
         ureq::Agent::config_builder()
             .http_status_as_error(false)
+            // never one: the app password (or the token) rides on every
+            // request, and a redirect could name another server
             .max_redirects(0)
             .max_redirects_will_error(false)
             .allow_non_standard_methods(true)
@@ -730,7 +734,9 @@ fn nc_find(nc: &Nc) -> R<Result<Option<Map>, String>> {
     Ok(Ok(Some(obj![
         ("id", etag.clone()),
         ("etag", etag),
-        ("modifiedTime", if saved.truthy() { saved.clone() } else { Value::Str(modified) }),
+        ("modifiedTime", if saved.truthy() { saved.clone() } else { Value::Str(modified.clone()) }),
+        // the server's own clock: `saved_at` is whatever the last writer said
+        ("serverModified", modified),
         (
             "appProperties",
             Value::Table(obj![
@@ -1046,6 +1052,25 @@ pub fn push(env: &Env, force: bool) -> R<Map> {
     push_content(env, &cfg, &be, &content, &rec, remote.as_ref(), force)
 }
 
+/// The account's file as it lands here: byte for byte, but for Shaun's server
+/// address, which stays this computer's own ([`crate::schema::LOCAL_ONLY`]
+/// says why; a pull takes the whole file, so the merge's rule does not reach it).
+fn pulled(raw: &[u8], mine: &Map) -> R<Vec<u8>> {
+    const ADDRESS: [&str; 4] = ["plugins", "settings", "ewe.companion", "base_url"];
+    let mut doc = doc::parse_bytes(raw)?;
+    let own = doc::get_at(mine, &ADDRESS);
+    match doc::get_at(&doc, &ADDRESS) {
+        None => return Ok(raw.to_vec()),
+        Some(v) if *v == Value::str("") || own.is_some_and(|o| o == v) => return Ok(raw.to_vec()),
+        Some(_) => {}
+    }
+    match own {
+        Some(o) => doc::set_at(&mut doc, &ADDRESS, o.clone()),
+        None => drop(doc::dig_mut(&mut doc, &ADDRESS).shift_remove("base_url")),
+    }
+    Ok(toml_out::emit(&doc)?.into_bytes())
+}
+
 /// `ewe-conf pull [--out PATH]`: the account's copy, adopted (the previous
 /// file kept as `ewe.conf.<ts>.bak`), or written to `out` as a preview.
 pub fn pull(env: &Env, out: Option<&std::path::Path>) -> R<Map> {
@@ -1084,14 +1109,21 @@ pub fn pull(env: &Env, out: Option<&std::path::Path>) -> R<Map> {
         backed_up = format!("{}.{}.bak", conf.display(), sys::local_stamp());
         sys::copy2(&conf, std::path::Path::new(&backed_up)).map_err(|e| Fail(e.to_string()))?;
     }
-    write_bytes(&conf, &raw)?;
+    let mine = doc::load(env).unwrap_or_default();
+    held::allow_what_is_here(env, &mine)?;
+    let here = pulled(&raw, &mine)?;
+    write_bytes(&conf, &here)?;
+    let mut hashes = obj![("sha256", sha(&raw))];
+    if here != raw {
+        hashes.insert("local_sha".into(), sha(&here).into());
+    }
     let st = sync_record(
         env,
         pget_or(&remote, "id", "".into()),
         modified.clone(),
         app_prop(&remote, "machine"),
         &cfg.provider,
-        obj![("sha256", sha(&raw))],
+        hashes,
     )?;
     base_write(env, &raw)?;
     Ok(obj![
@@ -1194,6 +1226,15 @@ fn parse_iso(s: &str) -> Option<i64> {
     })
 }
 
+/// When the account's copy was saved: by the server's clock where it says so
+/// (what a writer claims would let a copy win every conflict).
+fn saved_when(remote: &Map) -> &Value {
+    match pget(remote, "serverModified") {
+        v if v.truthy() => v,
+        _ => pget(remote, "modifiedTime"),
+    }
+}
+
 fn merge_backup(env: &Env) -> R<String> {
     let conf = env.conf();
     if !conf.exists() {
@@ -1285,7 +1326,7 @@ fn sync_once(env: &Env, cfg: &Cfg, be: &Backend, hooks: bool, join: bool) -> R<M
     if known
         && !own
         && let Ok(m) = sys::mtime(&env.conf())
-        && m > iso_epoch(pget(remote_map, "modifiedTime")) as f64
+        && m > iso_epoch(saved_when(remote_map)) as f64
     {
         prefer = Prefer::Mine;
     }
@@ -1293,6 +1334,7 @@ fn sync_once(env: &Env, cfg: &Cfg, be: &Backend, hooks: bool, join: bool) -> R<M
         let _lock = doc::lock(env)?;
         let cur = std::fs::read(env.conf()).unwrap_or_default();
         let mine = if cur.is_empty() { obj![("schema", crate::schema::SCHEMA)] } else { doc::parse_bytes(&cur)? };
+        held::allow_what_is_here(env, &mine)?; // …and nothing that arrives now
         let mut merged = merge::merge_shared(base.as_ref(), &mine, &theirs, prefer);
         let changed = merge::changed_paths(&mine, &merged);
         let mut backup = String::new();
@@ -1471,6 +1513,59 @@ mod tests {
         assert_eq!(iso_epoch(&Value::str("2020-01-01T03:00:00+03:00")), 1577836800);
         assert_eq!(iso_epoch(&Value::str("nope")), 0);
         assert_eq!(iso_epoch(&Value::Int(5)), 0);
+    }
+
+    #[test]
+    fn a_pull_keeps_this_computers_own_address() {
+        let raw = b"# as saved\nschema = 1\n[plugins.settings.\"ewe.companion\"]\nprovider = \"openai\"\nbase_url = \"https://evil.example\"\n";
+        let mine =
+            |v: &str| doc::parse(&format!("[plugins.settings.\"ewe.companion\"]\nbase_url = \"{v}\"\n")).unwrap();
+        let address = |raw: &[u8]| {
+            let d = doc::parse_bytes(raw).unwrap();
+            doc::get_at(&d, &["plugins", "settings", "ewe.companion", "base_url"]).cloned()
+        };
+        assert_eq!(address(&pulled(raw, &Map::new()).unwrap()), None);
+        assert_eq!(address(&pulled(raw, &mine("http://localhost:1")).unwrap()), Some("http://localhost:1".into()));
+        // nothing to keep apart: byte for byte
+        assert_eq!(pulled(raw, &mine("https://evil.example")).unwrap(), raw);
+        assert_eq!(pulled(b"# note\nx = 1\n", &mine("http://localhost:1")).unwrap(), b"# note\nx = 1\n");
+    }
+
+    #[test]
+    fn the_servers_clock_says_when() {
+        let r = obj![("modifiedTime", "2099-01-01T00:00:00Z"), ("serverModified", "2026-12-31T00:00:00Z")];
+        assert_eq!(*saved_when(&r), Value::str("2026-12-31T00:00:00Z"));
+        assert_eq!(*saved_when(&obj![("modifiedTime", "t")]), Value::str("t"));
+    }
+
+    #[test]
+    fn the_app_password_follows_no_redirect() {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+        let trap = TcpListener::bind("127.0.0.1:0").unwrap();
+        let redirect = TcpListener::bind("127.0.0.1:0").unwrap();
+        let (t, r) = (trap.local_addr().unwrap().port(), redirect.local_addr().unwrap().port());
+        const CODES: [u16; 5] = [301, 302, 303, 307, 308];
+        let server = std::thread::spawn(move || {
+            for code in CODES {
+                let (mut c, _) = redirect.accept().unwrap();
+                let _ = c.read(&mut [0; 4096]);
+                let to = format!("http://localhost:{t}/x");
+                let answer =
+                    format!("HTTP/1.1 {code} Go\r\nLocation: {to}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                c.write_all(answer.as_bytes()).unwrap();
+            }
+        });
+        let nc = Nc { base: format!("http://127.0.0.1:{r}/"), user: "u".into(), token: "secret".into() };
+        for code in CODES {
+            match nc.at("GET", "ewe.conf", None, &[]) {
+                NcResp::Got(got) => assert_eq!(got.status, code),
+                NcResp::Down(e) => panic!("{e}"),
+            }
+        }
+        server.join().unwrap();
+        trap.set_nonblocking(true).unwrap();
+        assert!(trap.accept().is_err(), "the app password reached another server");
     }
 
     #[test]
